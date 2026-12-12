@@ -47,7 +47,11 @@ goal of any kind ends the one under way.
 Parameters: `brain`, `brain_args`, `replan_s` (0.4), `kp` (1.0),
 `relocalise` (false: when the scan stops fitting the map, as after a
 shove the odometry did not feel, find the pose nearby that fits and hand
-it to AMCL as `/initialpose`; `relocalise.py`),
+it to AMCL as `/initialpose`; `relocalise.py`), `slip_check` (false: when
+the odometry says the robot went 0.1 m in half a second and the scan has
+barely changed (under 15 % of its beams by 3 cm or more), the wheels are
+slipping, as when someone holds the robot: stand for a second rather
+than push on),
 `holonomic` (false), `max_speed` (1.0), `max_turn` (1.5), `goal_tolerance`
 (0.25), `pre_turn` (true: a differential drive that waits turns to face
 where the plan goes next), `lookahead_s` (0.5: a differential drive steers
@@ -70,6 +74,7 @@ where the robot is, as Nav2's speed filter does: 0 or unknown is no
 limit, otherwise `base + multiplier * value`).
 """
 
+import collections
 import json
 import math
 import shlex
@@ -185,6 +190,11 @@ class Brain(LifecycleNode):
         autostart = p("autostart", True).value
         filter_topics = [t.strip() for t in p("filter_info_topics", "").value.split(",") if t.strip()]
         self.relocalise = p("relocalise", False).value
+        self.slip_check = p("slip_check", False).value
+        self.odom_hist = collections.deque(maxlen=200)  # (t, x, y) of /odom
+        self.scan_hist = collections.deque(maxlen=40)  # (t, ranges)
+        self.slip_until = -math.inf
+        self.slips = 0
         self.filters = {}  # mask topic -> [type, base, multiplier, OccupancyGrid or None]
 
         self.proc = None
@@ -383,6 +393,37 @@ class Brain(LifecycleNode):
     def on_scan(self, msg):
         with self.lock:
             self.scan = msg
+        if self.slip_check:
+            self.check_slip(msg)
+
+    def check_slip(self, msg):
+        """With `slip_check`: wheels turning while the world stands still."""
+        t = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        r = np.asarray(msg.ranges, dtype=float)
+        self.scan_hist.append((t, r))
+        old = next((h for h in reversed(self.scan_hist) if t - h[0] >= 0.5), None)
+        with self.lock:
+            odom = list(self.odom_hist)
+        if old is None or len(odom) < 2 or len(old[1]) != len(r):
+            return
+        def at(when):
+            return min(odom, key=lambda o: abs(o[0] - when))
+        a, b = at(old[0]), at(t)
+        if abs(a[0] - old[0]) > 0.1 or abs(b[0] - t) > 0.1 or math.hypot(b[1] - a[1], b[2] - a[2]) < 0.1:
+            return
+        both = np.isfinite(r) & np.isfinite(old[1])
+        if both.sum() < 30:
+            return
+        changed = float(np.mean(np.abs(r[both] - old[1][both]) >= 0.03))
+        if changed < 0.15:
+            now = self.get_clock().now().nanoseconds * 1e-9
+            if now >= self.slip_until:
+                self.slips += 1
+                self.get_logger().warn(
+                    f"wheels slipping: odometry moved {math.hypot(b[1] - a[1], b[2] - a[2]):.2f} m in"
+                    f" {t - old[0]:.1f} s, {changed:.0%} of the scan changed: standing a second"
+                )
+            self.slip_until = now + 1.0
 
     def points(self, cloud):
         """The cloud in `base_frame`, in the height band, one point per
@@ -410,6 +451,8 @@ class Brain(LifecycleNode):
         with self.lock:
             self.twist = (msg.twist.twist.linear.x, msg.twist.twist.linear.y)
             self.odom_at = self.get_clock().now().nanoseconds * 1e-9
+            stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+            self.odom_hist.append((stamp, msg.pose.pose.position.x, msg.pose.pose.position.y))
 
     def on_goal_pose(self, msg):
         if not self.active:
@@ -743,6 +786,9 @@ class Brain(LifecycleNode):
             behaviour = self.behaviour
         if behaviour is not None:
             self.publish_cmd(*behaviour)
+            return
+        if self.get_clock().now().nanoseconds * 1e-9 < self.slip_until:
+            self.publish_cmd(0.0, 0.0, 0.0)  # wheels slipping: stop pushing
             return
         cmd = Twist()
         with self.lock:

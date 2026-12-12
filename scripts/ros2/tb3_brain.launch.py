@@ -18,19 +18,21 @@ motion, backing away too), and in the walking people's way
 (`results/tb3_people_compare.txt`).
 
 `imu:=true` takes the robot's heading from its IMU: the bridge leaves out
-the wheels' odom -> base_footprint transform (and joins the IMU to the
-body: the robot's SDF leaves it lying loose), and robot_localization's
+the wheels' odom -> base_footprint transform, and robot_localization's
 EKF publishes it instead, from the wheels' forward speed and the IMU's
 turn rate (as Nav2 setups commonly do). Held by a person, the TB3's
 wheels kept turning, and its wheel odometry's heading came round 180
 degrees while the robot stood still.
+
+The robot is `tb3_robot.py`'s waffle: its IMU joined to the body (the
+SDF leaves it lying loose), and Gazebo publishing where it really is.
 """
 
 import os
+import sys
 import tempfile
 
 import yaml
-
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription, OpaqueFunction, RegisterEventHandler
@@ -42,6 +44,8 @@ from launch.substitutions import Command, LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import tb3_robot  # noqa: E402 (next to this file)
 # Nav2's collision monitor as `nav2_params.yaml` has it for the TB3 (an
 # "approach" zone: slow or stop 1.2 s before the footprint would meet a
 # laser return), with the footprint given as a circle, since there is no
@@ -98,7 +102,7 @@ EKF = """ekf_filter_node:
 """
 
 
-def imu_actions(sim, imu):
+def imu_actions(sim, imu, robot_sdf):
     """The robot's spawn and bridge, as `spawn_tb3.launch.py` has them,
     less the wheels' transform; and the EKF that publishes it instead."""
     with open(os.path.join(sim, "configs", "turtlebot3_waffle_bridge.yaml")) as f:
@@ -109,18 +113,6 @@ def imu_actions(sim, imu):
     ekf_yaml = tempfile.mktemp(prefix="tb3_ekf_", suffix=".yaml")
     with open(ekf_yaml, "w") as f:
         f.write(EKF)
-    # The robot's SDF leaves its IMU's link unjoined: a body of its own
-    # left lying where the robot started, it reads no turn at all. Join
-    # it to base_link, as the URDF has it.
-    with open(os.path.join(sim, "urdf", "gz_waffle.sdf.xacro")) as f:
-        sdf = f.read()
-    lidar = '<joint name="lidar_joint" type="fixed">'
-    assert sdf.count(lidar) == 1 and "imu_joint" not in sdf
-    sdf = sdf.replace(lidar, '<joint name="imu_joint" type="fixed">\n        <parent>base_link</parent>\n'
-                      '        <child>imu_link</child>\n      </joint>\n\n      ' + lidar)
-    robot_sdf = tempfile.mktemp(prefix="tb3_waffle_", suffix=".sdf.xacro")
-    with open(robot_sdf, "w") as f:
-        f.write(sdf)
     return [
         AppendEnvironmentVariable("GZ_SIM_RESOURCE_PATH", os.path.join(sim, "models"), condition=imu),
         AppendEnvironmentVariable("GZ_SIM_RESOURCE_PATH", os.path.dirname(sim), condition=imu),
@@ -150,6 +142,7 @@ def generate_launch_description():
         f.write(MONITOR)
     monitor = IfCondition(arg("collision_monitor"))
     imu = IfCondition(arg("imu"))
+    robot_sdf = tb3_robot.robot_sdf()  # IMU joined; Gazebo's pose of it for scoring
     return LaunchDescription(
         [
             DeclareLaunchArgument("brain", default_value="target/release/examples/nav_brain"),
@@ -158,6 +151,7 @@ def generate_launch_description():
             DeclareLaunchArgument("max_turn", default_value="1.9"),
             DeclareLaunchArgument("lookahead_s", default_value="0.8"),
             DeclareLaunchArgument("relocalise", default_value="false"),
+            DeclareLaunchArgument("slip_check", default_value="false"),
             # As Nav2's TB3 bringup: Nav2's collision monitor between the
             # brain's velocity and the robot.
             DeclareLaunchArgument("collision_monitor", default_value="false"),
@@ -176,10 +170,10 @@ def generate_launch_description():
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(os.path.join(sim, "launch", "spawn_tb3.launch.py")),
                 launch_arguments={"use_sim_time": "True", "robot_name": "turtlebot3_waffle",
-                                  "robot_sdf": os.path.join(sim, "urdf", "gz_waffle.sdf.xacro")}.items(),
+                                  "robot_sdf": robot_sdf}.items(),
                 condition=UnlessCondition(arg("imu")),
             ),
-            *imu_actions(sim, imu),
+            *imu_actions(sim, imu, robot_sdf),
             # After the spawn include, which sets GZ_SIM_RESOURCE_PATH (as Nav2's).
             ExecuteProcess(cmd=["gz", "sim", "-r", "-s", world_sdf], output="screen"),
             Node(
@@ -197,7 +191,7 @@ def generate_launch_description():
                     "-p", "use_sim_time:=true", "-p", ["brain:=", arg("brain")], "-p", ["brain_args:=", arg("brain_args")],
                     "-p", "base_frame:=base_footprint", "-p", ["max_speed:=", arg("max_speed")],
                     "-p", ["max_turn:=", arg("max_turn")], "-p", ["lookahead_s:=", arg("lookahead_s")],
-                    "-p", ["relocalise:=", arg("relocalise")],
+                    "-p", ["relocalise:=", arg("relocalise")], "-p", ["slip_check:=", arg("slip_check")],
                     "-p", ["cmd_vel_topic:=", PythonExpression(["'cmd_vel_smoothed' if '", arg("collision_monitor"), "'.lower() == 'true' else '/cmd_vel'"])],
                 ],
                 output="screen",

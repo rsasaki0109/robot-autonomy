@@ -73,7 +73,8 @@
 //!   (0: off; someone may be where the laser cannot see: at each edge of
 //!   what is hidden within `--blind-range M`, 3, deep enough to hide a
 //!   person, someone is there with probability `--blind-p P`, 0.5, walking
-//!   out at M/S in any direction the map leaves open; `support/blind.rs`). On real lidar in a crowd `--gate 0.5
+//!   out at M/S in any direction the map leaves open for `--blind-run M`,
+//!   0.4; `support/blind.rs`). On real lidar in a crowd `--gate 0.5
 //!   --accel 0.3 --confirm 3` keeps tracks from jumping between people.
 //!
 //! ```bash
@@ -318,6 +319,7 @@ impl Options {
                 speed_mps: flag("--blind-speed", 0.0),
                 p: flag("--blind-p", 0.5),
                 range_m: flag("--blind-range", 3.0),
+                run_m: flag("--blind-run", 0.4),
                 body_m: 0.2,
             },
             detect: Detect {

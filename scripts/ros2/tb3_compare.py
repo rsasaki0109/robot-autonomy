@@ -14,8 +14,10 @@ Nav2's map, map_server and AMCL from `nav2_bringup`, and either
 then, through Nav2's `BasicNavigator`, sets AMCL's initial pose where the
 robot is spawned and sends the same goals one after another with
 `goToPose`. Per goal it measures: the result, the sim time taken, the path
-length (the robot's pose in the map, by TF) and the nearest the laser saw
-anything (m, a measure of clearance).
+length and how far from the goal it stopped (where the robot really is,
+Gazebo's pose of it: `tb3_robot.py`; `believed_off_m` is AMCL's), and the
+nearest the laser saw anything (m, a measure of clearance). Both
+navigators drive `tb3_robot.py`'s waffle (Nav2's gets it as `robot_sdf`).
 
 There are no people in this world: this is the static baseline, where Nav2
 is on home ground.
@@ -24,6 +26,9 @@ is on home ground.
     python3.12 scripts/ros2/tb3_compare.py brain OUT.jsonl --brain target/release/examples/nav_brain \\
         [--brain-args "--radius 0.25 --speed 0.5 --cell 0.1 --gate 0.5 --accel 0.3 --confirm 3 --wall-margin 0.15"]
     python3.12 scripts/ros2/tb3_compare.py report nav2=A.jsonl brain=B.jsonl
+
+`--people` walks `tb3_people.py`'s people about (`--give-way M`: people
+who stand while the robot is within M m in front of them).
 """
 
 import json
@@ -88,8 +93,24 @@ def drive(mode, out, people=False, corners=False):
     from std_msgs.msg import Empty
     from sensor_msgs.msg import LaserScan
 
+    from geometry_msgs.msg import Pose
+
+    import tb3_robot
+
+    # Where the robot really is (Gazebo's pose of it), for scoring.
+    bridge = subprocess.Popen(["/opt/ros/jazzy/lib/ros_gz_bridge/parameter_bridge",
+                               f"{tb3_robot.TRUTH_TOPIC}@geometry_msgs/msg/Pose[gz.msgs.Pose"],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     rclpy.init()
     nav = BasicNavigator()
+    real = {"pose": None}
+
+    def on_real(m):
+        q = m.orientation
+        real["pose"] = (m.position.x, m.position.y,
+                        math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)))
+
+    nav.create_subscription(Pose, tb3_robot.TRUTH_TOPIC, on_real, 10)
     tf = tf2_ros.Buffer()
     tf2_ros.TransformListener(tf, nav)
     near = {"m": math.inf}
@@ -104,14 +125,15 @@ def drive(mode, out, people=False, corners=False):
                 odom = (o.translation.x, o.translation.y)
             except Exception:  # noqa: BLE001
                 odom = None
-            dump.write(json.dumps({"scan_t": round(sim_now(), 2), "robot": p, "odom": odom, "truth": truth["people"],
+            dump.write(json.dumps({"scan_t": round(sim_now(), 2), "robot": p, "real": real["pose"], "odom": odom,
+                                   "truth": truth["people"],
                                    "a0": msg.angle_min, "da": msg.angle_increment,
                                    "r": [round(x, 3) if math.isfinite(x) else None for x in msg.ranges]}) + "\n")
         r = [(x, k) for k, x in enumerate(msg.ranges) if math.isfinite(x) and x > msg.range_min]
         if r and min(r)[0] < near["m"]:
             near["m"], k = min(r)
             # Where the robot was, and which way (in its frame) the return was.
-            p = where_yaw()
+            p = real["pose"]
             near["at"] = None if p is None else [round(p[0], 2), round(p[1], 2), round(p[2], 2),
                                                  round(msg.angle_min + k * msg.angle_increment, 2)]
 
@@ -119,7 +141,8 @@ def drive(mode, out, people=False, corners=False):
 
     def on_people(msg):
         if dump is not None:
-            dump.write(json.dumps({"t": round(sim_now(), 2), "robot": where_yaw(), "truth": truth["people"],
+            dump.write(json.dumps({"t": round(sim_now(), 2), "robot": where_yaw(), "real": real["pose"],
+                                   "truth": truth["people"],
                                    "cmd": cmd["in"], "out": cmd["out"], "plan": cmd["plan"],
                                    "tracks": [(round(p.position.x, 2), round(p.position.y, 2)) for p in msg.poses]}) + "\n")
         people["frames"] += 1
@@ -156,6 +179,11 @@ def drive(mode, out, people=False, corners=False):
         return p
 
     def where():
+        """Where the robot really is (Gazebo), scored by."""
+        return None if real["pose"] is None else real["pose"][:2]
+
+    def believed():
+        """Where the robot believes it is (AMCL)."""
         try:
             t = tf.lookup_transform("map", "base_footprint", Time()).transform.translation
             return t.x, t.y
@@ -208,10 +236,12 @@ def drive(mode, out, people=False, corners=False):
                 nav.cancelTask()
         result = nav.getResult()
         p = where() or (math.nan, math.nan)
+        b = believed() or (math.nan, math.nan)
         row = {
             "mode": mode, "goal": [gx, gy, gyaw], "result": str(result).split(".")[-1],
             "time_s": round(sim_now() - t_start, 2), "length_m": round(length, 2),
-            "off_m": round(math.hypot(p[0] - gx, p[1] - gy), 3), "nearest_m": round(near["m"], 3),
+            "off_m": round(math.hypot(p[0] - gx, p[1] - gy), 3),
+            "believed_off_m": round(math.hypot(b[0] - gx, b[1] - gy), 3), "nearest_m": round(near["m"], 3),
             "nearest_at": near.get("at"),
             "wall_m": round(wall_distance(trace), 3),
             "person_m": round(person["m"], 3) if truth["people"] else None,
@@ -231,11 +261,17 @@ def drive(mode, out, people=False, corners=False):
             f.write(json.dumps(row) + "\n")
     nav.destroy_node()
     rclpy.shutdown()
+    bridge.send_signal(signal.SIGINT)
+    bridge.wait(10)
 
 
-def run(mode, out, brain, brain_args=None, launch_args=None, people=False, corners=False):
+def run(mode, out, brain, brain_args=None, launch_args=None, people=False, corners=False, give_way_m=0.0):
     if mode == "nav2":
-        cmd = ROS2 + ["launch", "nav2_bringup", "tb3_simulation_launch.py", "headless:=True", "use_rviz:=False"]
+        import tb3_robot
+
+        # The same robot as tb3_brain.launch.py's: IMU joined, Gazebo's pose of it.
+        cmd = ROS2 + ["launch", "nav2_bringup", "tb3_simulation_launch.py", "headless:=True", "use_rviz:=False",
+                      f"robot_sdf:={tb3_robot.robot_sdf()}"]
     else:
         cmd = ROS2 + ["launch", os.path.join(HERE, "tb3_brain.launch.py"), f"brain:={brain}"]
         if brain_args:
@@ -260,7 +296,8 @@ def run(mode, out, brain, brain_args=None, launch_args=None, people=False, corne
         crowd = None
         if people:
             time.sleep(15.0)  # Gazebo up first: they are spawned into it
-            crowd = subprocess.Popen([sys.executable, os.path.join(HERE, "tb3_people.py"), "--ros-args", "-p", "use_sim_time:=true"],
+            crowd = subprocess.Popen([sys.executable, os.path.join(HERE, "tb3_people.py"), "--ros-args", "-p", "use_sim_time:=true",
+                                      "-p", f"give_way_m:={give_way_m}"],
                                      stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         child = subprocess.Popen([sys.executable, __file__, "_drive", mode, out] + (["--people"] if people else []) + (["--corners"] if corners else []),
                                  start_new_session=True)
@@ -332,7 +369,9 @@ def main():
         brain = args[args.index("--brain") + 1] if "--brain" in args else "target/release/examples/nav_brain"
         brain_args = args[args.index("--brain-args") + 1] if "--brain-args" in args else None
         launch_args = [a for a in args[2:] if ":=" in a]  # e.g. lookahead_s:=0.2
-        sys.exit(run(args[0], args[1], os.path.abspath(brain), brain_args, launch_args, "--people" in args, "--corners" in args))
+        give_way = float(args[args.index("--give-way") + 1]) if "--give-way" in args else 0.0
+        sys.exit(run(args[0], args[1], os.path.abspath(brain), brain_args, launch_args, "--people" in args, "--corners" in args,
+                     give_way))
 
 
 if __name__ == "__main__":

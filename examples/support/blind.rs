@@ -8,14 +8,15 @@
 //! each stretch of its edge facing the seen area gets one possible person,
 //! at its point nearest the robot. That person is there with probability
 //! `p`, and walks out at `speed_mps` in any direction the map leaves open
-//! (one forecast mode each; with probability `1 - p` nobody is there).
+//! for `run_m` (one forecast mode each; with probability `1 - p` nobody is
+//! there).
 
 use glam::DVec3;
 use robot_stack::foresight::{AgentForecast, TimedState, TrajectoryMode};
 use robot_stack::navigation::VoxelGrid;
 
 /// What to assume about the unseen (`--blind-speed`, `--blind-p`,
-/// `--blind-range`).
+/// `--blind-range`, `--blind-run`).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Blind {
     /// A hidden person's walking speed (m/s); 0: off.
@@ -26,6 +27,10 @@ pub(crate) struct Blind {
     pub(crate) range_m: f64,
     /// How far into the hidden a person's centre must be to be unseen (m).
     pub(crate) body_m: f64,
+    /// How far a way out must stay open for a hidden person to take it
+    /// (m): people walk out along corridors, not into a pillar 0.5 m on;
+    /// 0.4 m (the least, as before) lets them take any open way.
+    pub(crate) run_m: f64,
 }
 
 /// Directions a hidden person may walk out in.
@@ -203,9 +208,11 @@ fn possible_person(
             DVec3::new(a.cos(), a.sin(), 0.0)
         })
         .filter(|u| {
-            [0.2, 0.4]
-                .iter()
-                .all(|s| free_at(p.x + u.x * s, p.y + u.y * s))
+            let steps = (blind.run_m.max(0.4) / 0.2).round() as usize;
+            (1..=steps).all(|k| {
+                let s = 0.2 * k as f64;
+                free_at(p.x + u.x * s, p.y + u.y * s)
+            })
         })
         .collect();
     if ways.is_empty() {

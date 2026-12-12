@@ -4,8 +4,12 @@
 Spawns a few people (cylinders 0.2 m in radius, 1.7 m tall, which the
 waffle's laser sees) and walks them to and fro along the lanes between the
 pillars, at walking pace, by setting their pose in Gazebo every 0.05 s of
-sim time. They do not react to the robot: what they do is the same
-whatever navigates, so Nav2 and the brain meet the same people.
+sim time. By default they do not react to the robot: what they do is the
+same whatever navigates, so Nav2 and the brain meet the same people.
+With `give_way_m` (0: off) a person stands while the robot (where Gazebo
+has it, `tb3_robot.py`) is within that distance in front of them (within
+70 degrees of the way they walk), and walks on once it is not: people
+who make room, as on THÖR and CrowdBot, though only by waiting.
 
 They stand still until a message on `/people_start` (std_msgs/Empty), and
 then walk by the sim clock from that moment. Publishes where they are on
@@ -26,6 +30,8 @@ import sys
 
 import rclpy
 from geometry_msgs.msg import Pose, PoseArray
+
+import tb3_robot
 from rclpy.node import Node
 from std_msgs.msg import Empty
 from ros_gz_interfaces.srv import SetEntityPose
@@ -49,11 +55,18 @@ SDF = """<?xml version="1.0"?><sdf version="1.9"><model name="{name}"><static>tr
 
 def where(k, t):
     """Person k at sim time t (s): to and fro along its lane."""
+    return along(k, t * SPEED_MPS)[:2]
+
+
+def along(k, walked_m):
+    """Person k having walked `walked_m` from their start: (x, y, the unit
+    vector of the way they walk)."""
     (ax, ay), (bx, by) = LANES[k]
     length = math.hypot(bx - ax, by - ay)
-    s = (t * SPEED_MPS / (2 * length) + PHASES[k]) % 1.0
+    s = (walked_m / (2 * length) + PHASES[k]) % 1.0
     f = 2 * s if s < 0.5 else 2 - 2 * s
-    return ax + (bx - ax) * f, ay + (by - ay) * f
+    sign = 1.0 if s < 0.5 else -1.0
+    return ax + (bx - ax) * f, ay + (by - ay) * f, (sign * (bx - ax) / length, sign * (by - ay) / length)
 
 
 class People(Node):
@@ -63,6 +76,12 @@ class People(Node):
         self.client = self.create_client(SetEntityPose, f"/world/{self.world}/set_pose")
         self.pub = self.create_publisher(PoseArray, "/people_truth", 10)
         self.pending = 0
+        self.give_way = self.declare_parameter("give_way_m", 0.0).value
+        self.walked = [0.0] * len(LANES)
+        self.last = None
+        self.robot = None
+        self.create_subscription(Pose, tb3_robot.TRUTH_TOPIC,
+                                 lambda m: setattr(self, "robot", (m.position.x, m.position.y)), 10)
         # They stand at their starts until `/people_start`, then walk from
         # there by the sim clock: every run meets them the same way.
         self.started = None
@@ -77,12 +96,23 @@ class People(Node):
         now = self.get_clock().now().nanoseconds * 1e-9
         if now <= 0.0:
             return
-        t = 0.0 if self.started is None else now - self.started
+        dt = 0.0 if self.started is None or self.last is None else now - self.last
+        self.last = now if self.started is not None else None
         msg = PoseArray()
         msg.header.frame_id = "map"
         msg.header.stamp = self.get_clock().now().to_msg()
         for k in range(len(LANES)):
-            x, y = where(k, t)
+            x, y, (ux, uy) = along(k, self.walked[k])
+            if self.give_way > 0.0 and self.robot is not None:
+                rx, ry = self.robot[0] - x, self.robot[1] - y
+                d = math.hypot(rx, ry)
+                if d < self.give_way and rx * ux + ry * uy > d * math.cos(math.radians(70.0)):
+                    dt_k = 0.0  # the robot is in the way: wait
+                else:
+                    dt_k = dt
+            else:
+                dt_k = dt
+            self.walked[k] += dt_k * SPEED_MPS
             p = Pose()
             p.position.x, p.position.y = x, y
             p.orientation.w = 1.0
