@@ -27,7 +27,10 @@ across floors, in space and time around where people will be, on scanned
 photographs of Mip-NeRF 360 and Mega-NeRF's rubble site) and, for the
 numbers, with real people (THÖR). Click a GIF for its repository, or
 watch them in one [showreel](docs/media/showreel.mp4) (100 s, each scene
-with what Nav2 lacks for it; `python3 scripts/showreel.py OUT.mp4`).
+with what Nav2 lacks for it; `python3 scripts/showreel.py OUT.mp4`), or the
+[montage of how it differs from Nav2](docs/media/nav2_montage.mp4) (40 s:
+the same crossing with real Nav2, a table of the differences, six of them
+playing at once; `python3 scripts/nav2_montage.py OUT.mp4`).
 
 <picture>
 <source media="(prefers-color-scheme: dark)" srcset="docs/media/thor_collisions_dark.png">
