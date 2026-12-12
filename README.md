@@ -666,6 +666,14 @@ to the corners, off their lanes:
 | this brain (`collision_monitor:=false`) | 15/15 | 87.2 s (81.5-91.8) | 30.9 m | 0.03 m | 9 of 15 (24.1 s) |
 
 (Touching: centres under 0.42 m, Nav2's robot radius and a person's.)
+**These were scored by AMCL's pose**, where the robot believed it was.
+Scored since by where Gazebo has it (`tb3_robot.py`), Nav2 touched no
+one (57.0 s, one run), and the brain (IMU heading, `slip_check`) reached
+8 of 15 goals in three runs, saying SUCCEEDED on all 15 but stopping up
+to 4.1 m off, in 136 s a run, 9 of 15 legs touching. Among people who
+give way (`--give-way 0.8`: they stand while the robot is close in front
+of them) Nav2 took 55.8 s with no contact, the brain 83.9 s with 2 of 15
+legs touching: it plans as if they would not stand.
 What the dumps (`TB3_DUMP=1`) show:
 - **The first contact is a person not yet seen.** In each brain run it
   comes at ~9.6 s where the robot's way crosses a lane: the person was
@@ -708,7 +716,10 @@ the wheels' speed and the IMU's turn rate; the TB3's SDF leaves its IMU
 unjoined, reading no turn, which the launch fixes) mostly brought the
 localisation back after a contact (23 % of returns off the map, against
 40-57 %), but not the result: 105.7 s and 12 of 15 legs touching, still
-with the hidden person at 9.2-9.5 s. Not shown: the
+with the hidden person at 9.2-9.5 s (by AMCL's pose). Walking hidden
+people out only along open corridors (`--blind-run 1.0`) and standing
+when the wheels slip while the scan does not move (`slip_check:=true`)
+did not either. Not shown: the
 brain against Nav2 among people who make room, as on THÖR and CrowdBot.
 
 #### Through ROS 2 on THÖR's crossings
