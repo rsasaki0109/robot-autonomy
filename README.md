@@ -25,7 +25,9 @@ with people as obstacles where they are now. These crates plan in words,
 across floors, in space and time around where people will be, on scanned
 3D ground, all in real places (HM3D scans; Gaussian splats from the
 photographs of Mip-NeRF 360 and Mega-NeRF's rubble site) and, for the
-numbers, with real people (THÖR). Click a GIF for its repository.
+numbers, with real people (THÖR). Click a GIF for its repository, or
+watch them in one [showreel](docs/media/showreel.mp4) (100 s, each scene
+with what Nav2 lacks for it; `python3 scripts/showreel.py OUT.mp4`).
 
 <picture>
 <source media="(prefers-color-scheme: dark)" srcset="docs/media/thor_collisions_dark.png">
