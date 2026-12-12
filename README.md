@@ -703,8 +703,12 @@ default): the scan's best pose said the robot stood still for 11 s while
 held, its wheels turning and the odometry's heading coming round 180
 degrees, and a fix handed to AMCL lasted a fraction of a second (four
 versions, all slower than without; `results/tb3_people_compare.txt`).
-Heading from the IMU, and noticing wheels that turn while the scan does
-not move, would go to the cause; not tried. Not shown: the
+Heading from the IMU (`tb3_brain.launch.py imu:=true`, new: an EKF from
+the wheels' speed and the IMU's turn rate; the TB3's SDF leaves its IMU
+unjoined, reading no turn, which the launch fixes) mostly brought the
+localisation back after a contact (23 % of returns off the map, against
+40-57 %), but not the result: 105.7 s and 12 of 15 legs touching, still
+with the hidden person at 9.2-9.5 s. Not shown: the
 brain against Nav2 among people who make room, as on THÖR and CrowdBot.
 
 #### Through ROS 2 on THÖR's crossings
