@@ -669,7 +669,7 @@ to the corners, off their lanes:
 **These were scored by AMCL's pose**, where the robot believed it was.
 Scored since by where Gazebo has it (`tb3_robot.py`), Nav2 touched no
 one (57.0 s, one run), and the brain (IMU heading, `slip_check`) reached
-8 of 15 goals in three runs, saying SUCCEEDED on all 15 but stopping up
+10 of 15 goals in three runs, saying SUCCEEDED on all 15 but stopping up
 to 4.1 m off, in 136 s a run, 9 of 15 legs touching. Among people who
 give way (`--give-way 0.8`: they stand while the robot is close in front
 of them) Nav2 took 55.8 s with no contact, the brain 83.9 s with 2 of 15
