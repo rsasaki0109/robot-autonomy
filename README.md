@@ -30,7 +30,9 @@ watch them in one [showreel](docs/media/showreel.mp4) (100 s, each scene
 with what Nav2 lacks for it; `python3 scripts/showreel.py OUT.mp4`), or the
 [montage of how it differs from Nav2](docs/media/nav2_montage.mp4) (40 s:
 the same crossing with real Nav2, a table of the differences, six of them
-playing at once; `python3 scripts/nav2_montage.py OUT.mp4`).
+playing at once; `python3 scripts/nav2_montage.py OUT.mp4`), or its
+[upright 30 s cut](docs/media/nav2_short.mp4) for phones
+(`python3 scripts/nav2_short.py OUT.mp4`).
 
 <picture>
 <source media="(prefers-color-scheme: dark)" srcset="docs/media/thor_collisions_dark.png">
