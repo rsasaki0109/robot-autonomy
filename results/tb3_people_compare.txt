@@ -186,3 +186,16 @@ brain does not beat Nav2 among these people, yielding or not. What it would take
 forecast of people who give way (nav_brain has none: the interaction-aware forecast of the THÖR /
 CrowdBot benchmarks is not in it), and a localisation that holds through a contact (the
 breaking after the first contact is not explained).
+
+== Planning on people who give way (nav_brain --give-way 0.8) ==
+The brain's forecast of each tracked person stands while its last plan has the robot within 0.8 m
+in front of them (support/give_way.rs). That is the people's own rule (tb3_people.py give_way_m
+0.8, 70 degrees), told to the brain: an upper bound on what a learnt reaction model could give.
+  run (people giving way, scored by the real pose)   reached   time               path     nearest        touching
+  Nav2, 3 runs                                        15/15    55.8 s (54.3-58.8)  17.4 m   0.55-0.62 m    none
+  brain imu, 3 runs                                   15/15    83.9 s (74.4-94.6)  25.6 m   0.35-0.53 m    2 legs (2.5 s)
+  brain imu --give-way 0.8, 3 runs                    15/15    63.1 s (60.8-64.6)  21.9 m   0.38-0.54 m    1 leg (0.3 s)
+It took 21 s off and halved the contacts' legs; no leg took over 18 s (against 25 s before). Nav2
+is still faster (by 7 s) and touched no one. Among people who do not give way (one run), the same
+brain reached 4 of 5 in 80.0 s, 3 legs touching (4.7 s): no worse than without it there (134-138 s,
+3 legs, 7.9-13.6 s), on one run.

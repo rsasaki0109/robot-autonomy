@@ -673,7 +673,10 @@ one (57.0 s, one run), and the brain (IMU heading, `slip_check`) reached
 to 4.1 m off, in 136 s a run, 9 of 15 legs touching. Among people who
 give way (`--give-way 0.8`: they stand while the robot is close in front
 of them) Nav2 took 55.8 s with no contact, the brain 83.9 s with 2 of 15
-legs touching: it plans as if they would not stand.
+legs touching: it plans as if they would not stand. Told how they give
+way (`nav_brain --give-way 0.8`, new: people stand while its last plan
+has it close in front of them), it took 63.1 s, 1 leg touching (0.3 s):
+closer, still behind Nav2.
 What the dumps (`TB3_DUMP=1`) show:
 - **The first contact is a person not yet seen.** In each brain run it
   comes at ~9.6 s where the robot's way crosses a lane: the person was
