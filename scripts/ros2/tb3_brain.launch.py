@@ -18,7 +18,8 @@ motion, backing away too), and in the walking people's way
 (`results/tb3_people_compare.txt`).
 
 `imu:=true` takes the robot's heading from its IMU: the bridge leaves out
-the wheels' odom -> base_footprint transform, and robot_localization's
+the wheels' odom -> base_footprint transform (and joins the IMU to the
+body: the robot's SDF leaves it lying loose), and robot_localization's
 EKF publishes it instead, from the wheels' forward speed and the IMU's
 turn rate (as Nav2 setups commonly do). Held by a person, the TB3's
 wheels kept turning, and its wheel odometry's heading came round 180
@@ -108,7 +109,18 @@ def imu_actions(sim, imu):
     ekf_yaml = tempfile.mktemp(prefix="tb3_ekf_", suffix=".yaml")
     with open(ekf_yaml, "w") as f:
         f.write(EKF)
-    robot_sdf = os.path.join(sim, "urdf", "gz_waffle.sdf.xacro")
+    # The robot's SDF leaves its IMU's link unjoined: a body of its own
+    # left lying where the robot started, it reads no turn at all. Join
+    # it to base_link, as the URDF has it.
+    with open(os.path.join(sim, "urdf", "gz_waffle.sdf.xacro")) as f:
+        sdf = f.read()
+    lidar = '<joint name="lidar_joint" type="fixed">'
+    assert sdf.count(lidar) == 1 and "imu_joint" not in sdf
+    sdf = sdf.replace(lidar, '<joint name="imu_joint" type="fixed">\n        <parent>base_link</parent>\n'
+                      '        <child>imu_link</child>\n      </joint>\n\n      ' + lidar)
+    robot_sdf = tempfile.mktemp(prefix="tb3_waffle_", suffix=".sdf.xacro")
+    with open(robot_sdf, "w") as f:
+        f.write(sdf)
     return [
         AppendEnvironmentVariable("GZ_SIM_RESOURCE_PATH", os.path.join(sim, "models"), condition=imu),
         AppendEnvironmentVariable("GZ_SIM_RESOURCE_PATH", os.path.dirname(sim), condition=imu),
