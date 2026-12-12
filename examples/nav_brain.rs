@@ -74,7 +74,9 @@
 //!   what is hidden within `--blind-range M`, 3, deep enough to hide a
 //!   person, someone is there with probability `--blind-p P`, 0.5, walking
 //!   out at M/S in any direction the map leaves open for `--blind-run M`,
-//!   0.4; `support/blind.rs`). On real lidar in a crowd `--gate 0.5
+//!   0.4; `support/blind.rs`); `--give-way M` (0: off; people stand while
+//!   the robot's last plan has it within M m in front of them, and walk on
+//!   after: `support/give_way.rs`). On real lidar in a crowd `--gate 0.5
 //!   --accel 0.3 --confirm 3` keeps tracks from jumping between people.
 //!
 //! ```bash
@@ -83,6 +85,8 @@
 
 #[path = "support/blind.rs"]
 mod blind;
+#[path = "support/give_way.rs"]
+mod give_way;
 #[path = "support/nav2.rs"]
 mod nav2;
 #[path = "support/sense.rs"]
@@ -95,6 +99,7 @@ use std::io::{BufRead, Write};
 use std::sync::Arc;
 
 use blind::{hidden_people, Blind};
+use give_way::give_way;
 use glam::DVec3;
 use robot_stack::bridge::{forecast_from_tracks, TrackForecastConfig};
 use robot_stack::foresight::{
@@ -272,6 +277,7 @@ struct Options {
     clearance_weight: f64,
     lost_s: f64,
     velocity_sigma: f64,
+    give_way_m: f64,
     blind: Blind,
     detect: Detect,
 }
@@ -315,6 +321,7 @@ impl Options {
             clearance_weight: flag("--clearance-weight", 1.0),
             lost_s: flag("--lost-s", 2.0),
             velocity_sigma: flag("--velocity-sigma", 0.0),
+            give_way_m: flag("--give-way", 0.0),
             blind: Blind {
                 speed_mps: flag("--blind-speed", 0.0),
                 p: flag("--blind-p", 0.5),
@@ -767,6 +774,14 @@ fn tracker_config(gate: f64, accel: f64, confirm: u32, lost_s: f64) -> Cartesian
     tracker
 }
 
+/// The robot's laser as the brain models it.
+const LASER: Laser = Laser {
+    beams: BEAMS,
+    range_m: 8.0,
+    noise_m: 0.0,
+    legs: false,
+};
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let Options {
@@ -788,15 +803,11 @@ fn main() {
         clearance_weight,
         lost_s,
         velocity_sigma,
+        give_way_m,
         blind,
         detect,
     } = Options::parse(&args);
-    let laser = Laser {
-        beams: BEAMS,
-        range_m: 8.0,
-        noise_m: 0.0,
-        legs: false,
-    };
+    let laser = LASER;
     let mut senses = Senses::with_tracker(laser, tracker_config(gate, accel, confirm, lost_s));
     let planner = SpaceTimeAstar {
         max_duration_s: 30.0,
@@ -818,6 +829,8 @@ fn main() {
         velocity_sigma_cap_mps: velocity_sigma,
     };
     let (mut map, mut goal): (Option<Map>, Option<DVec3>) = (None, None);
+    // The last plan sent, [t, x, y]: where people who give way see the robot.
+    let mut last_plan: Vec<[f64; 3]> = Vec::new();
     let mut out = std::io::stdout().lock();
     for line in std::io::stdin().lock().lines() {
         let line = line.expect("stdin");
@@ -830,13 +843,7 @@ fn main() {
             continue;
         }
         if let Some(g) = v.get("goal") {
-            goal = g.as_array().map(|g| {
-                DVec3::new(
-                    g[0].as_f64().expect("goal x"),
-                    g[1].as_f64().expect("goal y"),
-                    0.0,
-                )
-            });
+            goal = point(g);
             continue;
         }
         let Some(map) = &map else {
@@ -867,7 +874,14 @@ fn main() {
             Arc::new(match v.get("people") {
                 Some(people) => given_forecast(people, t, 6.0, max_person_speed, &config),
                 None => with_hidden(
-                    forecast_from_tracks(&capped(&people, max_person_speed), t, 6.0, &config),
+                    tracked_forecast(
+                        &capped(&people, max_person_speed),
+                        t,
+                        &config,
+                        give_way_m,
+                        &last_plan,
+                        o,
+                    ),
                     map,
                     o,
                     &ranges,
@@ -916,7 +930,42 @@ fn main() {
                 yaw,
             );
         }
+        if want_plan {
+            last_plan = serde_json::from_value(reply["plan"].clone()).unwrap_or_default();
+        }
         writeln!(out, "{reply}").expect("stdout");
         out.flush().expect("flush");
+    }
+}
+
+/// The forecast of the tracked people over 6 s; with `give_way_m`, as
+/// people who stand for the robot on its last plan (`support/give_way.rs`).
+fn tracked_forecast(
+    people: &[Track3DSnapshot],
+    t: f64,
+    config: &TrackForecastConfig,
+    give_way_m: f64,
+    last_plan: &[[f64; 3]],
+    here: DVec3,
+) -> ForecastSet {
+    let mut forecast = forecast_from_tracks(people, t, 6.0, config);
+    if give_way_m > 0.0 {
+        give_way(&mut forecast, give_way_m, |tt| on_plan(last_plan, tt, here));
+    }
+    forecast
+}
+
+/// Where `plan` ([t, x, y]) has the robot at `t`: its ends before and
+/// after, `here` without a plan.
+fn on_plan(plan: &[[f64; 3]], t: f64, here: DVec3) -> DVec3 {
+    let at = |p: &[f64; 3]| DVec3::new(p[1], p[2], here.z);
+    match plan.iter().position(|p| p[0] >= t) {
+        None => plan.last().map_or(here, at),
+        Some(0) => at(&plan[0]),
+        Some(k) => {
+            let (a, b) = (&plan[k - 1], &plan[k]);
+            let f = ((t - a[0]) / (b[0] - a[0]).max(1e-9)).clamp(0.0, 1.0);
+            at(a).lerp(at(b), f)
+        }
     }
 }
