@@ -199,3 +199,20 @@ It took 21 s off and halved the contacts' legs; no leg took over 18 s (against 2
 is still faster (by 7 s) and touched no one. Among people who do not give way (one run), the same
 brain reached 4 of 5 in 80.0 s, 3 legs touching (4.7 s): no worse than without it there (134-138 s,
 3 legs, 7.9-13.6 s), on one run.
+
+== Where the last 7 s went: the brain's radius closed the corners ==
+Split by the real pose into standing, turning or creeping (under 0.15 m/s) and driving, the brain
+(--give-way) drove faster than Nav2 (0.41 m/s against 0.37 m/s) and stood no longer (0.6-1.0 s
+against 0.8-2.8 s); it lost on the path: 21.9 m against 17.4 m, the two legs from one corner to
+the next along the outer wall (3 and 5) 1.6-1.9 m longer each. It went in among the pillars and out
+again where Nav2 kept to the wall. It planned so with no people at all: by the corners at
+(1.6, 1.6) and (-1.6, -1.5) the way out along the wall is 0.30-0.40 m from the walls, and the brain
+(--radius 0.25) would not take it; --wall-margin 0.05-0.15 changed nothing, --radius 0.22 (Nav2's
+robot_radius for the waffle) opened it (0.23 did not).
+  run (people giving way, real pose)            reached   time               path     touching        nearest wall (centre)
+  Nav2, 3 runs                                   15/15    55.8 s (54.3-58.8)  17.4 m   none            0.24-0.25 m
+  brain imu --give-way 0.8, 3 runs               15/15    63.1 s (60.8-64.6)  21.9 m   1 leg (0.3 s)   0.14-0.18 m
+  brain imu --give-way 0.8 --radius 0.22, 3 runs 15/15    56.0 s (48.8-64.6)  18.6 m   1 leg (0.7 s)   0.12-0.15 m
+Level with Nav2 on time (its fastest run, 48.8 s, the fastest of all), not on contact, and nearer the
+walls: the brain's centre came within 0.12-0.15 m of a wall cell's edge (laser 0.13-0.15 m), Nav2's
+0.24 m. Its first leg varied most (14.3-23.7 s). Still told the people's rule (above).
