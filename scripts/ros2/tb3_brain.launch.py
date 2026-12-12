@@ -16,18 +16,28 @@ brain it froze the robot for good, 0.13-0.2 m from a wall or pillar
 (once anything is inside the footprint, its "approach" zone stops every
 motion, backing away too), and in the walking people's way
 (`results/tb3_people_compare.txt`).
+
+`imu:=true` takes the robot's heading from its IMU: the bridge leaves out
+the wheels' odom -> base_footprint transform, and robot_localization's
+EKF publishes it instead, from the wheels' forward speed and the IMU's
+turn rate (as Nav2 setups commonly do). Held by a person, the TB3's
+wheels kept turning, and its wheel odometry's heading came round 180
+degrees while the robot stood still.
 """
 
 import os
 import tempfile
 
+import yaml
+
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription, OpaqueFunction, RegisterEventHandler
-from launch.conditions import IfCondition
+from launch.actions import AppendEnvironmentVariable
+from launch.conditions import IfCondition, UnlessCondition
 from launch.event_handlers import OnShutdown
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, PythonExpression
+from launch.substitutions import Command, LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -69,6 +79,52 @@ MONITOR = """collision_monitor:
       enabled: true
 """
 
+# robot_localization: odom -> base_footprint from the wheels' forward
+# speed and the IMU's turn rate (2D).
+EKF = """ekf_filter_node:
+  ros__parameters:
+    use_sim_time: true
+    frequency: 30.0
+    two_d_mode: true
+    publish_tf: true
+    odom_frame: odom
+    base_link_frame: base_footprint
+    world_frame: odom
+    odom0: /odom
+    odom0_config: [false, false, false, false, false, false, true, true, false, false, false, false, false, false, false]
+    imu0: /imu
+    imu0_config: [false, false, false, false, false, false, false, false, false, false, false, true, false, false, false]
+"""
+
+
+def imu_actions(sim, imu):
+    """The robot's spawn and bridge, as `spawn_tb3.launch.py` has them,
+    less the wheels' transform; and the EKF that publishes it instead."""
+    with open(os.path.join(sim, "configs", "turtlebot3_waffle_bridge.yaml")) as f:
+        topics = [t for t in yaml.safe_load(f) if t["topic_name"] != "tf"]
+    bridge_yaml = tempfile.mktemp(prefix="tb3_bridge_", suffix=".yaml")
+    with open(bridge_yaml, "w") as f:
+        yaml.safe_dump(topics, f)
+    ekf_yaml = tempfile.mktemp(prefix="tb3_ekf_", suffix=".yaml")
+    with open(ekf_yaml, "w") as f:
+        f.write(EKF)
+    robot_sdf = os.path.join(sim, "urdf", "gz_waffle.sdf.xacro")
+    return [
+        AppendEnvironmentVariable("GZ_SIM_RESOURCE_PATH", os.path.join(sim, "models"), condition=imu),
+        AppendEnvironmentVariable("GZ_SIM_RESOURCE_PATH", os.path.dirname(sim), condition=imu),
+        Node(
+            package="ros_gz_bridge", executable="parameter_bridge", output="screen", condition=imu,
+            parameters=[{"config_file": bridge_yaml, "expand_gz_topic_names": True, "use_sim_time": True}],
+        ),
+        Node(
+            package="ros_gz_sim", executable="create", output="screen", condition=imu,
+            arguments=["-name", "turtlebot3_waffle", "-string", Command(["xacro namespace:= ", robot_sdf]),
+                       "-x", "-2.00", "-y", "-0.50", "-z", "0.01", "-R", "0.00", "-P", "0.00", "-Y", "0.00"],
+        ),
+        Node(package="robot_localization", executable="ekf_node", name="ekf_filter_node", output="screen",
+             parameters=[ekf_yaml], condition=imu),
+    ]
+
 
 def generate_launch_description():
     bringup = get_package_share_directory("nav2_bringup")
@@ -81,6 +137,7 @@ def generate_launch_description():
     with open(monitor_yaml, "w") as f:
         f.write(MONITOR)
     monitor = IfCondition(arg("collision_monitor"))
+    imu = IfCondition(arg("imu"))
     return LaunchDescription(
         [
             DeclareLaunchArgument("brain", default_value="target/release/examples/nav_brain"),
@@ -92,6 +149,7 @@ def generate_launch_description():
             # As Nav2's TB3 bringup: Nav2's collision monitor between the
             # brain's velocity and the robot.
             DeclareLaunchArgument("collision_monitor", default_value="false"),
+            DeclareLaunchArgument("imu", default_value="false"),
             Node(
                 package="nav2_collision_monitor", executable="collision_monitor", output="screen",
                 parameters=[monitor_yaml], condition=monitor,
@@ -107,7 +165,9 @@ def generate_launch_description():
                 PythonLaunchDescriptionSource(os.path.join(sim, "launch", "spawn_tb3.launch.py")),
                 launch_arguments={"use_sim_time": "True", "robot_name": "turtlebot3_waffle",
                                   "robot_sdf": os.path.join(sim, "urdf", "gz_waffle.sdf.xacro")}.items(),
+                condition=UnlessCondition(arg("imu")),
             ),
+            *imu_actions(sim, imu),
             # After the spawn include, which sets GZ_SIM_RESOURCE_PATH (as Nav2's).
             ExecuteProcess(cmd=["gz", "sim", "-r", "-s", world_sdf], output="screen"),
             Node(
