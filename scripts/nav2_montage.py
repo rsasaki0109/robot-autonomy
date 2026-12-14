@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A montage of how this differs from Nav2: the same THÖR crossing driven
 by real Nav2 and by this planner, Nav2 and the brain among the same
-people in Gazebo (`tb3_duel.py`), a table of the differences, the
+people in Gazebo, in 3D (`tb3_duel3d.py`), a table of the differences, the
 capabilities playing side by side in a grid, and the THÖR numbers.
 
     python3 scripts/nav2_montage.py docs/media/nav2_montage.mp4 [--root ..]
@@ -110,7 +110,7 @@ def main(argv):
           "Nav2 DWB: hit at 5.0 s     Nav2 MPPI: hit at 3.0 s     ours: there in 4.4 s, no contact",
           "real Nav2 (ROS 2 Jazzy) against the forecast planner, people as recorded")
     fade = f"fade=in:0:{FPS // 4},fade=out:{18 * FPS - FPS // 4}:{FPS // 4}"
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", os.path.join(root, "robot-stack/docs/media/tb3_duel.mp4"),
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", os.path.join(root, "robot-stack/docs/media/tb3_duel3d.mp4"),
                     "-vf", fade, "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "20", part("tb3_duel")], check=True)
     table(part("table"), 8.0)
     grid(part("grid"), root, 14.0)

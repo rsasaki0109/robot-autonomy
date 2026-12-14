@@ -30,8 +30,9 @@ watch them in one [showreel](docs/media/showreel.mp4) (100 s, each scene
 with what Nav2 lacks for it; `python3 scripts/showreel.py OUT.mp4`), or the
 [montage of how it differs from Nav2](docs/media/nav2_montage.mp4) (60 s:
 the same crossing with real Nav2, [Nav2 and the brain among the same
-people in Gazebo](docs/media/tb3_duel.mp4) (`scripts/tb3_duel.py`, the
-median runs of six), a table of the differences, six of them playing at
+people in Gazebo](docs/media/tb3_duel3d.mp4) (the logged runs put back
+into Gazebo and filmed: `scripts/ros2/tb3_render3d.py`,
+`scripts/tb3_duel3d.py`; the median runs of six), a table of the differences, six of them playing at
 once; `python3 scripts/nav2_montage.py OUT.mp4`), or its
 [upright 30 s cut](docs/media/nav2_short.mp4) for phones
 (`python3 scripts/nav2_short.py OUT.mp4`).
