@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """A montage of how this differs from Nav2: the same THÖR crossing driven
-by real Nav2 and by this planner, a table of the differences, the
+by real Nav2 and by this planner, Nav2 and the brain among the same
+people in Gazebo (`tb3_duel.py`), a table of the differences, the
 capabilities playing side by side in a grid, and the THÖR numbers.
 
     python3 scripts/nav2_montage.py docs/media/nav2_montage.mp4 [--root ..]
@@ -39,6 +40,7 @@ ROWS = [
     ("map", "one floor", "floors, stairs, lifts"),
     ("goal", "a pose", "\"bring me the book from upstairs\""),
     ("THÖR, 197 crossings", "54 / 91 collisions (DWB / MPPI)", "3 collisions, on its own laser"),
+    ("Gazebo, 6 x 5 goals", "24 reached, 84 s, 10 touching", "28 reached, 70 s, 14 touching"),
 ]
 
 
@@ -56,7 +58,7 @@ def table(out, seconds):
             text(esc(nav2), size, f"{y}-ascent", c1, BOLD if head else FONT, x="330"),
             text(esc(ours), size, f"{y}-ascent", c2, BOLD, x="790"),
         ]
-        y += 62 if head else 70
+        y += 62 if head else 64
     fade = f"fade=in:0:{FPS // 3},fade=out:{int(seconds * FPS) - FPS // 3}:{FPS // 3}"
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", f"color=c={BG}:s={W}x{H}:r={FPS}:d={seconds}",
                     "-vf", ",".join(draws + [fade]), "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "20", out],
@@ -107,7 +109,10 @@ def main(argv):
           "The same recorded crossing (THÖR), three times",
           "Nav2 DWB: hit at 5.0 s     Nav2 MPPI: hit at 3.0 s     ours: there in 4.4 s, no contact",
           "real Nav2 (ROS 2 Jazzy) against the forecast planner, people as recorded")
-    table(part("table"), 7.0)
+    fade = f"fade=in:0:{FPS // 4},fade=out:{18 * FPS - FPS // 4}:{FPS // 4}"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", os.path.join(root, "robot-stack/docs/media/tb3_duel.mp4"),
+                    "-vf", fade, "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "20", part("tb3_duel")], check=True)
+    table(part("table"), 8.0)
     grid(part("grid"), root, 14.0)
     card(part("end"), [
         ("robot-stack", 56, "white", True),
