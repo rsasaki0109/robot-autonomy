@@ -216,3 +216,33 @@ robot_radius for the waffle) opened it (0.23 did not).
 Level with Nav2 on time (its fastest run, 48.8 s, the fastest of all), not on contact, and nearer the
 walls: the brain's centre came within 0.12-0.15 m of a wall cell's edge (laser 0.13-0.15 m), Nav2's
 0.24 m. Its first leg varied most (14.3-23.7 s). Still told the people's rule (above).
+
+== Among people who do not give way: what the contacts are (scored by the real pose) ==
+Three runs each; "reached" is SUCCEEDED and within 0.5 m of the goal by Gazebo's pose.
+  run                                                   reached  time a run (runs)           touching
+  Nav2, 3 runs                                          13/15    76.3 s (57.0, 115.7, 56.3)  4 legs (13.8 s)
+  brain imu+slip (before)                               10/15    135.7 s                     9 legs (30.9 s)
+  brain imu --radius 0.22                               13/15    67.3 s (57.5, 73.0, 71.5)   9 legs (13.1 s)
+   + --sigma-growth 0.05                                14/15    62.6 s (54.2, 87.0, 46.7)   9 legs (13.6 s)
+   + --sigma-growth 0.05 --limits 0.5,0,0,1.5 --response 0.2
+                                                        13/15    78.6 s (77.9, 48.8, 109.0)  8 legs (14.1 s)
+   + --sigma-growth 0.05 --person-radius 0.4            15/15    100.6 s (95.5, 117.2, 89.0) 10 legs (23.2 s)
+Nav2's first run (57.0 s, no contact) was its best: in the second its first leg failed at once and
+its last after a person pushed it for 10 s. The brain said SUCCEEDED on every leg, also where it
+stopped over 0.5 m off. One run of --limits alone was the same as --radius 0.22: the planner uses
+the body limits only with --response over 0.
+
+What the brain's contacts are, episode by episode (robot and person velocity toward each other, the
+localisation and the track at the time, and the plans of the 1.5 s before): in nearly all the
+robot stood (under 0.1 m/s) or crept and turned at its fastest (0, +-1.9 rad/s) while the person
+walked into it at 0.6-0.8 m/s; the person was tracked (0.1 m) and the localisation held (0.2 m)
+at the first contact of a leg. Its plans flipped side from one to the next (by 100-180 degrees),
+faster than a differential drive turns round, so it turned on the spot in the person's lane. In
+10 of 12 contacts (--radius 0.22) the plan itself passed within 0.42 m of the person's real path,
+mostly once the person was already within 0.5 m: by then there was no plan clear of them. Two of
+three of all plans were over the risk threshold (the least-risk fallback); with the forecast's
+error growing at 0.05 m/s instead of 0.15 fewer were, not fewer that collided. A third to a half
+of the tracks matched no one, most of them still things the map does not have, more of them
+while the robot turned fast. A bigger person (0.4 m) closed more ways and the robot stood in more
+lanes. Not tried: a plan the robot follows without turning on the spot (one that keeps to its
+heading), and not standing where people walk.

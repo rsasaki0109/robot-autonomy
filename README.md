@@ -675,9 +675,14 @@ to the corners, off their lanes:
 (Touching: centres under 0.42 m, Nav2's robot radius and a person's.)
 **These were scored by AMCL's pose**, where the robot believed it was.
 Scored since by where Gazebo has it (`tb3_robot.py`), Nav2 touched no
-one (57.0 s, one run), and the brain (IMU heading, `slip_check`) reached
+one in its first run (57.0 s) but 4 of 15 legs in three (13 of 15 goals,
+one leg failed in 0.15 s, one after 10 s pushed by a person), and the brain (IMU heading, `slip_check`) reached
 10 of 15 goals in three runs, saying SUCCEEDED on all 15 but stopping up
-to 4.1 m off, in 136 s a run, 9 of 15 legs touching. Among people who
+to 4.1 m off, in 136 s a run, 9 of 15 legs touching; with `--radius 0.22`
+13 of 15 in 67.3 s a run, still 9 legs touching, mostly standing and
+turning in a person's lane while the person walked into it (none of
+`--sigma-growth`, `--limits`/`--response` or `--person-radius` fixed
+that: `results/tb3_people_compare.txt`). Among people who
 give way (`--give-way 0.8`: they stand while the robot is close in front
 of them) Nav2 took 55.8 s with no contact, the brain 83.9 s with 2 of 15
 legs touching: it plans as if they would not stand. Told how they give
