@@ -682,7 +682,11 @@ to 4.1 m off, in 136 s a run, 9 of 15 legs touching; with `--radius 0.22`
 13 of 15 in 67.3 s a run, still 9 legs touching, mostly standing and
 turning in a person's lane while the person walked into it (none of
 `--sigma-growth`, `--limits`/`--response` or `--person-radius` fixed
-that: `results/tb3_people_compare.txt`). Among people who
+that: `results/tb3_people_compare.txt`). Backing up instead of turning
+round (`reverse:=true`, new) mostly stopped the turning on the spot; over
+six runs each it reached 28 of 30 goals in 69.8 s a run, 14 of 30 legs
+touching (21.2 s), Nav2 24 of 30 in 83.6 s, 10 of 30 legs (24.6 s).
+Among people who
 give way (`--give-way 0.8`: they stand while the robot is close in front
 of them) Nav2 took 55.8 s with no contact, the brain 83.9 s with 2 of 15
 legs touching: it plans as if they would not stand. Told how they give
