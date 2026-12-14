@@ -69,7 +69,11 @@
 //!   behind someone or something, stays a person at its last velocity);
 //!   `--velocity-sigma M/S` (0: off; a track whose velocity the tracker is
 //!   unsure of, as one just seen again from behind a pillar, is forecast
-//!   to spread as fast as that uncertainty, up to M/S); `--blind-speed M/S`
+//!   to spread as fast as that uncertainty, up to M/S); `--sigma-growth
+//!   M/S` (0.15: how fast every forecast's position error grows);
+//!   `--person-radius M` (0.25: a tracked person's size to the planner,
+//!   with room for being late on the plan);
+//!   `--blind-speed M/S`
 //!   (0: off; someone may be where the laser cannot see: at each edge of
 //!   what is hidden within `--blind-range M`, 3, deep enough to hide a
 //!   person, someone is there with probability `--blind-p P`, 0.5, walking
@@ -277,6 +281,8 @@ struct Options {
     clearance_weight: f64,
     lost_s: f64,
     velocity_sigma: f64,
+    sigma_growth: f64,
+    person_radius: f64,
     give_way_m: f64,
     blind: Blind,
     detect: Detect,
@@ -321,6 +327,8 @@ impl Options {
             clearance_weight: flag("--clearance-weight", 1.0),
             lost_s: flag("--lost-s", 2.0),
             velocity_sigma: flag("--velocity-sigma", 0.0),
+            sigma_growth: flag("--sigma-growth", 0.15),
+            person_radius: flag("--person-radius", PED_RADIUS_M),
             give_way_m: flag("--give-way", 0.0),
             blind: Blind {
                 speed_mps: flag("--blind-speed", 0.0),
@@ -803,6 +811,8 @@ fn main() {
         clearance_weight,
         lost_s,
         velocity_sigma,
+        sigma_growth,
+        person_radius,
         give_way_m,
         blind,
         detect,
@@ -821,13 +831,7 @@ fn main() {
         clearance_weight,
         ..SpaceTimeAstar::default()
     };
-    let config = TrackForecastConfig {
-        radius_m: PED_RADIUS_M,
-        dt_s: 0.1,
-        sigma_growth_mps: 0.15,
-        include_tentative: false,
-        velocity_sigma_cap_mps: velocity_sigma,
-    };
+    let config = forecast_config(person_radius, sigma_growth, velocity_sigma);
     let (mut map, mut goal): (Option<Map>, Option<DVec3>) = (None, None);
     // The last plan sent, [t, x, y]: where people who give way see the robot.
     let mut last_plan: Vec<[f64; 3]> = Vec::new();
@@ -935,6 +939,18 @@ fn main() {
         }
         writeln!(out, "{reply}").expect("stdout");
         out.flush().expect("flush");
+    }
+}
+
+/// How tracked people are forecast: as `radius` (m), their position
+/// error growing at `growth` (m/s), velocity error up to `velocity_sigma`.
+fn forecast_config(radius: f64, growth: f64, velocity_sigma: f64) -> TrackForecastConfig {
+    TrackForecastConfig {
+        radius_m: radius,
+        dt_s: 0.1,
+        sigma_growth_mps: growth,
+        include_tentative: false,
+        velocity_sigma_cap_mps: velocity_sigma,
     }
 }
 
