@@ -55,7 +55,10 @@ than push on),
 `holonomic` (false), `max_speed` (1.0), `max_turn` (1.5), `goal_tolerance`
 (0.25), `pre_turn` (true: a differential drive that waits turns to face
 where the plan goes next), `lookahead_s` (0.5: a differential drive steers
-for where the plan will be this much later), `map_frame` (map), `base_frame`
+for where the plan will be this much later), `reverse` (false: a
+differential drive that may back up goes backward where the plan goes
+behind it, and waiting lines up with where the plan goes next, either
+way, instead of turning round on the spot), `map_frame` (map), `base_frame`
 (base_link), `odom_frame` (odom),
 `points` (false: use /scan), `cloud` (utlidar/cloud), `cloud_min_z` /
 `cloud_max_z` (-0.2 / 1.4), `cloud_cell` (0.05), `autostart` (true:
@@ -174,6 +177,8 @@ class Brain(LifecycleNode):
         self.goal_tol = p("goal_tolerance", 0.25).value
         self.pre_turn = p("pre_turn", True).value
         self.lookahead_s = p("lookahead_s", 0.5).value
+        self.reverse = p("reverse", False).value
+        self.backing = False  # going backward (with `reverse`)
         self.map_frame = p("map_frame", "map").value
         self.base_frame = p("base_frame", "base_link").value
         self.odom_frame = p("odom_frame", "odom").value
@@ -826,7 +831,15 @@ class Brain(LifecycleNode):
                         if math.hypot(lx - x, ly - y) > 0.1:
                             err = wrap(math.atan2(ly - y, lx - x) - yaw)
                             turn = max(-self.max_turn, min(self.max_turn, 2.0 * err))
-                    cmd.linear.x = speed * max(math.cos(err), 0.0)
+                    if self.reverse:
+                        # Back up where the plan goes behind; switch at
+                        # 100 and 80 degrees so as not to dither.
+                        self.backing = abs(err) > math.radians(80.0 if self.backing else 100.0)
+                        if self.backing:
+                            err = wrap(err - math.pi)
+                            turn = max(-self.max_turn, min(self.max_turn, 2.0 * err))
+                    sign = -1.0 if self.reverse and self.backing else 1.0
+                    cmd.linear.x = sign * speed * max(math.cos(err), 0.0)
                 cmd.angular.z = turn
             elif self.pre_turn and not self.holonomic:
                 # Waiting: face where the plan goes next, so as to set off,
@@ -834,6 +847,8 @@ class Brain(LifecycleNode):
                 ahead = self.heading_ahead(plan, t, x, y)
                 if ahead is not None:
                     err = wrap(ahead - yaw)
+                    if self.reverse and abs(err) > math.pi / 2:
+                        err = wrap(err - math.pi)  # set off backward
                     cmd.angular.z = max(-self.max_turn, min(self.max_turn, 2.0 * err))
         self.publish_cmd(cmd.linear.x, cmd.linear.y, cmd.angular.z)
 

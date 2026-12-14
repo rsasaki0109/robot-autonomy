@@ -150,6 +150,7 @@ def generate_launch_description():
             DeclareLaunchArgument("max_speed", default_value="0.5"),
             DeclareLaunchArgument("max_turn", default_value="1.9"),
             DeclareLaunchArgument("lookahead_s", default_value="0.8"),
+            DeclareLaunchArgument("reverse", default_value="false"),
             DeclareLaunchArgument("relocalise", default_value="false"),
             DeclareLaunchArgument("slip_check", default_value="false"),
             # As Nav2's TB3 bringup: Nav2's collision monitor between the
@@ -191,6 +192,7 @@ def generate_launch_description():
                     "-p", "use_sim_time:=true", "-p", ["brain:=", arg("brain")], "-p", ["brain_args:=", arg("brain_args")],
                     "-p", "base_frame:=base_footprint", "-p", ["max_speed:=", arg("max_speed")],
                     "-p", ["max_turn:=", arg("max_turn")], "-p", ["lookahead_s:=", arg("lookahead_s")],
+                    "-p", ["reverse:=", arg("reverse")],
                     "-p", ["relocalise:=", arg("relocalise")], "-p", ["slip_check:=", arg("slip_check")],
                     "-p", ["cmd_vel_topic:=", PythonExpression(["'cmd_vel_smoothed' if '", arg("collision_monitor"), "'.lower() == 'true' else '/cmd_vel'"])],
                 ],
