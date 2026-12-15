@@ -103,12 +103,15 @@ def drive(mode, out, people=False, corners=False):
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     rclpy.init()
     nav = BasicNavigator()
-    real = {"pose": None}
+    real = {"pose": None, "tilt": 0.0}
 
     def on_real(m):
         q = m.orientation
         real["pose"] = (m.position.x, m.position.y,
                         math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)))
+        # How far the robot leans (deg): knocked over, its laser sees the floor.
+        lean = math.degrees(math.acos(max(-1.0, min(1.0, 1 - 2 * (q.x * q.x + q.y * q.y)))))
+        real["tilt"] = max(real["tilt"], lean)
 
     nav.create_subscription(Pose, tb3_robot.TRUTH_TOPIC, on_real, 10)
     tf = tf2_ros.Buffer()
@@ -215,6 +218,7 @@ def drive(mode, out, people=False, corners=False):
         t_start, last, length = sim_now(), where(), 0.0
         trace = []
         person = {"m": math.inf, "contact_s": 0.0, "t": None}
+        real["tilt"] = 0.0
         nav.goToPose(pose(gx, gy, gyaw))
         w0 = time.time()
         while not nav.isTaskComplete():
@@ -247,6 +251,7 @@ def drive(mode, out, people=False, corners=False):
             "person_m": round(person["m"], 3) if truth["people"] else None,
             "contact_s": round(person["contact_s"], 2) if truth["people"] else None,
             "wall_s": round(time.time() - w0, 1),
+            "tilt_deg": round(real["tilt"], 1),
         }
         if mode != "nav2":
             # Where the brain saw "people" (there are none): the 5 commonest 0.1 m cells.

@@ -153,6 +153,7 @@ def generate_launch_description():
             DeclareLaunchArgument("reverse", default_value="false"),
             DeclareLaunchArgument("relocalise", default_value="false"),
             DeclareLaunchArgument("slip_check", default_value="false"),
+            DeclareLaunchArgument("verify_goal", default_value="false"),
             # As Nav2's TB3 bringup: Nav2's collision monitor between the
             # brain's velocity and the robot.
             DeclareLaunchArgument("collision_monitor", default_value="false"),
@@ -193,7 +194,7 @@ def generate_launch_description():
                     "-p", "base_frame:=base_footprint", "-p", ["max_speed:=", arg("max_speed")],
                     "-p", ["max_turn:=", arg("max_turn")], "-p", ["lookahead_s:=", arg("lookahead_s")],
                     "-p", ["reverse:=", arg("reverse")],
-                    "-p", ["relocalise:=", arg("relocalise")], "-p", ["slip_check:=", arg("slip_check")],
+                    "-p", ["relocalise:=", arg("relocalise")], "-p", ["slip_check:=", arg("slip_check")], "-p", ["verify_goal:=", arg("verify_goal")],
                     "-p", ["cmd_vel_topic:=", PythonExpression(["'cmd_vel_smoothed' if '", arg("collision_monitor"), "'.lower() == 'true' else '/cmd_vel'"])],
                 ],
                 output="screen",

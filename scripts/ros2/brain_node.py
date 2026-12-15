@@ -51,7 +51,10 @@ it to AMCL as `/initialpose`; `relocalise.py`), `slip_check` (false: when
 the odometry says the robot went 0.1 m in half a second and the scan has
 barely changed (under 15 % of its beams by 3 cm or more), the wheels are
 slipping, as when someone holds the robot: stand for a second rather
-than push on),
+than push on), `verify_goal` (false: at the goal, stand and check the
+scan fits the map there before saying SUCCEEDED; if under 60 % of it
+does, look for the pose within a metre it fits (75 % or more), hand that
+to AMCL and go on to the goal, or else abort: lost, or knocked over),
 `holonomic` (false), `max_speed` (1.0), `max_turn` (1.5), `goal_tolerance`
 (0.25), `pre_turn` (true: a differential drive that waits turns to face
 where the plan goes next), `lookahead_s` (0.5: a differential drive steers
@@ -196,6 +199,7 @@ class Brain(LifecycleNode):
         filter_topics = [t.strip() for t in p("filter_info_topics", "").value.split(",") if t.strip()]
         self.relocalise = p("relocalise", False).value
         self.slip_check = p("slip_check", False).value
+        self.verify_goal = p("verify_goal", False).value
         self.odom_hist = collections.deque(maxlen=200)  # (t, x, y) of /odom
         self.scan_hist = collections.deque(maxlen=40)  # (t, ranges)
         self.slip_until = -math.inf
@@ -253,11 +257,12 @@ class Brain(LifecycleNode):
         self.tf = Buffer()
         TransformListener(self.tf, self)
         self.create_timer(0.05, self.control, callback_group=group)
-        if self.relocalise and not self.cloud_topic:
+        if (self.relocalise or self.verify_goal) and not self.cloud_topic:
             self.relocaliser = None  # built from the map
             self.relocalised_at = -math.inf
             self.initial_pub = self.create_publisher(PoseWithCovarianceStamped, "/initialpose", 10)
             self.relocalising = threading.Lock()  # one search at a time
+        if self.relocalise and not self.cloud_topic:
             self.create_timer(0.25, self.check_localisation, callback_group=group)
         for action, name, run in (
             (NavigateToPose, "navigate_to_pose", self.navigate),
@@ -532,14 +537,13 @@ class Brain(LifecycleNode):
         finally:
             self.relocalising.release()
 
-    def check_localisation_now(self):
+    def scan_on_map(self):
+        """The latest scan's returns in the robot's frame, the pose at its
+        time, and the scan, or None (no map, scan or transform yet)."""
         with self.lock:
             scan, m = self.scan, self.map_msg
         if scan is None or m is None:
-            return
-        now = self.get_clock().now().nanoseconds * 1e-9
-        if now - self.relocalised_at < 0.5:
-            return  # AMCL taking the last one
+            return None
         if self.relocaliser is None or self.relocaliser_map is not m:
             data = np.asarray(m.data, dtype=np.int16).reshape(m.info.height, m.info.width)
             self.relocaliser = Relocaliser(
@@ -549,15 +553,25 @@ class Brain(LifecycleNode):
         try:
             laser = self.tf.lookup_transform(self.base_frame, scan.header.frame_id, Time())
         except Exception:  # noqa: BLE001 (no TF yet)
-            return
+            return None
         pose = self.pose(scan.header.stamp)
         if pose is None:
-            return
+            return None
         pts = scan_points(
             scan.ranges, scan.angle_min, scan.angle_increment,
             (laser.transform.translation.x, laser.transform.translation.y),
             range_max=min(scan.range_max, 3.5), laser_yaw=yaw_of(laser.transform.rotation),
         )
+        return pts, pose, scan
+
+    def check_localisation_now(self):
+        now = self.get_clock().now().nanoseconds * 1e-9
+        if now - self.relocalised_at < 0.5:
+            return  # AMCL taking the last one
+        seen = self.scan_on_map()
+        if seen is None:
+            return
+        pts, pose, scan = seen
         if len(pts) < 30 or self.relocaliser.fit(pts, pose) >= 0.7:
             return
         before = self.relocaliser.fit(pts, pose)
@@ -566,6 +580,15 @@ class Brain(LifecycleNode):
         found, fit = self.relocaliser.search_wide(pts, pose)
         if fit < 0.75:
             return
+        if self.send_pose(found, scan):
+            self.get_logger().warn(
+                f"relocalised: scan on the map {before:.0%} -> {fit:.0%}, moved"
+                f" {math.hypot(found[0] - pose[0], found[1] - pose[1]):.2f} m,"
+                f" {math.degrees(wrap(found[2] - pose[2])):+.1f} deg"
+            )
+
+    def send_pose(self, found, scan):
+        """Hand AMCL `found` (the pose at `scan`'s time) as `/initialpose`."""
         # The search takes a while (seconds while the brain plans): carry
         # the pose found for the scan's time on by what the odometry has
         # moved since, and hand AMCL that, as of the odometry's latest.
@@ -573,7 +596,7 @@ class Brain(LifecycleNode):
             then = self.tf.lookup_transform(self.odom_frame, self.base_frame, Time.from_msg(scan.header.stamp))
             latest = self.tf.lookup_transform(self.odom_frame, self.base_frame, Time())
         except Exception:  # noqa: BLE001 (the scan's time has left the buffer)
-            return
+            return False
         found = carried(found, pose2d(then), pose2d(latest))
         msg = PoseWithCovarianceStamped()
         msg.header.frame_id = self.map_frame
@@ -586,12 +609,36 @@ class Brain(LifecycleNode):
         cov[35] = 0.03**2
         msg.pose.covariance = cov
         self.initial_pub.publish(msg)
-        self.relocalised_at = now
+        self.relocalised_at = self.get_clock().now().nanoseconds * 1e-9
+        return True
+
+    def at_goal_problem(self):
+        """With `verify_goal`, standing at the goal: None if the scan fits
+        the map (or there is nothing to check it with), "relocalised" if
+        it did not but a pose nearby does and AMCL has it now, else why
+        not (the error to abort with)."""
+        if not self.verify_goal or self.cloud_topic:
+            return None
+        time.sleep(0.5)  # stand still before looking
+        with self.relocalising:
+            seen = self.scan_on_map()
+            if seen is None:
+                return None
+            pts, pose, scan = seen
+            if len(pts) < 30:
+                return f"the laser sees {len(pts)} returns at the goal: knocked over or blocked"
+            before = self.relocaliser.fit(pts, pose)
+            if before >= 0.6:
+                return None
+            found, fit = self.relocaliser.search_wide(pts, pose)
+            if fit < 0.75 or not self.send_pose(found, scan):
+                return f"the scan does not fit the map at the goal ({before:.0%}, {fit:.0%} nearby): lost or knocked over"
         self.get_logger().warn(
-            f"relocalised: scan on the map {before:.0%} -> {fit:.0%}, moved"
-            f" {math.hypot(found[0] - pose[0], found[1] - pose[1]):.2f} m,"
-            f" {math.degrees(wrap(found[2] - pose[2])):+.1f} deg"
+            f"at the goal the scan fit the map {before:.0%}; relocalised to {fit:.0%},"
+            f" {math.hypot(found[0] - pose[0], found[1] - pose[1]):.2f} m away"
         )
+        time.sleep(1.0)  # AMCL taking it
+        return "relocalised"
 
     # --- the brain --------------------------------------------------------
 
@@ -884,6 +931,7 @@ class Brain(LifecycleNode):
             return result
         feedback = action.Feedback()
         start = self.get_clock().now().nanoseconds * 1e-9
+        verified = 0  # relocalised at the goal, times
         for i, (gx, gy, gyaw) in enumerate(goals):
             last = i == len(goals) - 1
             task = self.set_goal((gx, gy), gyaw if last else None)
@@ -936,6 +984,15 @@ class Brain(LifecycleNode):
                 yaw_ok = gyaw is None or not self.use_goal_yaw or abs(wrap(gyaw - pose[2])) <= self.yaw_tol
                 if last and d <= self.goal_tol and yaw_ok:
                     self.set_goal(None)
+                    problem = self.at_goal_problem()
+                    if problem == "relocalised" and verified < 2:
+                        verified += 1
+                        task = self.set_goal((gx, gy), gyaw)
+                        continue
+                    if problem is not None:
+                        result.error_code, result.error_msg = E.UNKNOWN, problem
+                        handle.abort()
+                        return result
                     handle.succeed()
                     return result
         return result
