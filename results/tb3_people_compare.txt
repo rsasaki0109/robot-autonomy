@@ -554,3 +554,19 @@ do not give way it was about as before (12/15, 104.8 s, 7 legs touching 21.4 s w
 which learnt nothing): the third run was pushed on its 2nd leg and believed itself 4.1-4.4 m from
 where it was for the rest (the 3 legs counted not reached), and it touched on more legs for less
 time. With no people as before (40.8 s). The people in the search, told, were no faster on top.
+
+== People turning before walls (nav_brain --turn-at-walls; tried, off by default) ==
+A walking person's forecast turns where it would come within 0.35 m of a map wall: to a side
+people have been seen walking, else back the way they came (support/turn.rs). Replayed on rg2's
+hover (21-30 s), 3 of the 8 plans went north at once instead of waiting. Live, the launch defaults
+(--wall-margin 0.25), interleaved:
+  run                                                   reached  time a run (runs)               path    nearest  touching
+  people who give way, without                          15/15    70.1 s (69.8 67.0 73.3)         22.4 m  0.60 m   none
+  people who give way, --turn-at-walls                  15/15    81.7 s (80.3 72.3 92.6)         25.3 m  0.54 m   none
+  people who do not give way, --turn-at-walls           12/15    133.4 s (206.0 108.5 85.7)      36.8 m  0.02 m   9 legs (17.4 s)
+Slower in each pair, most on the last leg (18.7-29.8 s against 9.5-16.5 s), along the bottom
+across both vertical lanes near their ends: tb3 stood in the start corner 22 s (63-85 s) with the
+person on x = -0.55 1-3 m off, forecast coming back through the crossing after the lane's end and
+so in it for most of the 6 s ahead; forecast walking on into the wall, the robot went behind them
+and touched no one. Among people who do not give way, slower than without (103.5 s above) with
+about the same touching (10 legs, 17.8 s); tn1's first two legs ended 2.7 and 4.4 m off.
