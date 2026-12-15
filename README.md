@@ -733,7 +733,14 @@ the slow legs, and the walking people come no nearer the walls than
 0.30 m. Three interleaved pairs among people who give way: 83.4 s a run
 against 106.0 s, faster in each pair (68.0-110.6 s against 91.1-127.6 s;
 the runs spread a lot from batch to batch), with no contact; among people
-who do not give way and with no people about the same as before.
+who do not give way and with no people about the same as before. It
+also takes a person on the scan as the 0.2 m circle best through their
+points (`--fit-radius 0.2`), not their points' mean pushed 0.2 m from the
+robot: replaying six runs, their tracked walking direction was a median
+7.2 degrees off (10.4 before) and over 30 degrees off 7.5 % of the time
+(11.9 %); live, among people who give way 80.8 s a run against 109.4 s
+(three interleaved pairs, faster in two), and among people who do not
+15/15 in 79.1 s, touching on 5 of 15 legs for 6.8 s in all.
 Learning whether people give way from watching them (`nav_brain
 --learn-give-way --give-way-memory FILE`, new: did a person with the
 robot in front stand, or walk on past it; kept from run to run) learnt
