@@ -470,3 +470,21 @@ once it is not; forecast standing, they close its way; forecast giving way on it
 (--give-way), what they do flips with the plan. A forecast that takes the plan's effect on people
 into account (planning jointly) is what would tell the robot to step out of their way for a moment
 instead; not tried.
+
+== Planning with the people's reaction to the plan (tried, not kept) ==
+nav_brain --joint (not committed; with --give-way or --learn-give-way): each plan checked on the
+people giving way to that very plan, and when they made it riskier than on its own forecast (by
+0.05 or more), plans that first wait 0.5, 1.5 or 3 s, where the robot is or backed out of the reach
+of the person standing nearest, then go on, tried the same way; the first to the goal of those no
+riskier taken. Replaying the three recorded runs, it acted on 0-6 plans of ~110 a run; most risky
+plans were risky on their own forecast already (a person standing in the way closes it, and the
+planner falls back to its least-risk plan), which it left alone, and when it was let act on those
+too, waiting was no safer (a person stands as long as the robot waits in front of them).
+  run (people giving way, 3 runs each)          reached  time a run (runs)           path    nearest  touching
+  told 0.8 m, --joint                            15/15    63.0 s (68.8 62.1 58.0)     21.2 m  0.61 m   none
+  told 0.8 m (above)                             15/15    57.9 s (58.1 49.2 66.4)     19.6 m  0.59 m   none
+  learnt (memory), --joint                       15/15    73.5 s (52.7 86.6 81.2)     24.3 m  0.54 m   none
+  learnt (memory, lower quartile; above)         15/15    73.6 s (76.0 58.4 86.5)     24.2 m  0.54 m   none
+No better: it acted on 0-3 plans a run. A plan that takes the people's reaction into account in the
+search itself (where they stand depends on where the robot has been), not only in checking a few
+finished plans, is what is left.
