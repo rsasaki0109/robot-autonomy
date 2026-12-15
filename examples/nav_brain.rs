@@ -94,7 +94,10 @@
 //!   `--give-way`: its M learnt from how close in front of tracked people
 //!   the robot was when they stood, 0 until they have: `support/yielding.rs`;
 //!   each reply has the M used as `"give_way_m"`; `--give-way-memory FILE`
-//!   keeps what was seen from one run to the next). On real lidar in a crowd `--gate 0.5
+//!   keeps what was seen from one run to the next); `--give-way-search`
+//!   (with either: the planner's search knows people stand for it, branch
+//!   by branch, instead of standing for its last plan; robot_navigation's
+//!   `SpaceTimeAstar::give_way_m`). On real lidar in a crowd `--gate 0.5
 //!   --accel 0.3 --confirm 3` keeps tracks from jumping between people.
 //!
 //! ```bash
@@ -311,6 +314,7 @@ struct Options {
     blind_lanes: bool,
     give_way_m: f64,
     learn_give_way: bool,
+    give_way_search: bool,
     give_way_memory: Option<std::path::PathBuf>,
     blind: Blind,
     detect: Detect,
@@ -380,6 +384,7 @@ impl Options {
             blind_lanes: args.iter().any(|a| a == "--blind-lanes"),
             give_way_m: flag("--give-way", 0.0),
             learn_give_way: args.iter().any(|a| a == "--learn-give-way"),
+            give_way_search: args.iter().any(|a| a == "--give-way-search"),
             give_way_memory: args
                 .iter()
                 .position(|a| a == "--give-way-memory")
@@ -663,9 +668,11 @@ fn point(v: &serde_json::Value) -> Option<DVec3> {
     Some(DVec3::new(a.first()?.as_f64()?, a.get(1)?.as_f64()?, 0.0))
 }
 
-/// `planner` with its body limits no faster than `speed` (m/s).
-fn capped_planner(planner: &SpaceTimeAstar, speed: f64) -> SpaceTimeAstar {
+/// `planner` with its body limits no faster than `speed` (m/s), its search
+/// taking people to give way within `give_way_m`.
+fn capped_planner(planner: &SpaceTimeAstar, speed: f64, give_way_m: f64) -> SpaceTimeAstar {
     SpaceTimeAstar {
+        give_way_m,
         body_limits: planner.body_limits.map(|b| BodyLimits {
             forward_mps: b.forward_mps.min(speed),
             sideways_mps: b.sideways_mps.min(speed),
@@ -910,6 +917,7 @@ fn main() {
         blind_lanes,
         give_way_m,
         learn_give_way,
+        give_way_search,
         give_way_memory,
         blind,
         detect,
@@ -959,7 +967,8 @@ fn main() {
             .as_f64()
             .filter(|c| *c > 0.0)
             .map_or(speed, |c| c.min(speed));
-        let planner = capped_planner(&planner, speed);
+        let search_m = if give_way_search { give_way_m } else { 0.0 };
+        let planner = capped_planner(&planner, speed, search_m);
         let path_to = v.get("path_to").and_then(point);
         let want_plan = v["plan"].as_bool().unwrap_or(false) && goal.is_some();
         let forecast = (want_plan || path_to.is_some()).then(|| {
@@ -970,7 +979,7 @@ fn main() {
                         &capped(&people, max_person_speed),
                         t,
                         &config,
-                        (give_way_m, lead_s),
+                        (give_way_m - search_m, lead_s),
                         &last_plan,
                         o,
                     ),
