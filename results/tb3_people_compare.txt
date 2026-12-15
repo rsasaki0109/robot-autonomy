@@ -319,3 +319,19 @@ well (96-99 %): the sandbox is the same turned half round. The check relocalised
 then passed, and the brain said SUCCEEDED on all five goals 4.3-4.5 m off. Nothing that compares
 the scan with this map can tell those two poses apart; verify_goal catches only a pose the scan does
 not fit, not one in the map's twin.
+
+== Keeping to the last plan (nav_brain --commit) ==
+A new plan that sets off over 90 degrees from where the last one goes (over the next second) is
+taken only once the last has got riskier than it (and over the threshold) or the robot is over
+0.3 m off it. Six runs on top of reverse:=true --radius 0.22 --sigma-growth 0.05 --response 0.3
+--limits 0.5,0,0.5,1.9, against the nine without it (the six above and the three with verify_goal):
+  run                 reached  time a run, mean / median (runs)                                    touching          first leg
+  without, 9 runs     39/45    117.7 / 57.5 s (55.9 515.2 55.9 57.5 138.7 47.6 57.0 57.9 73.8)     18 legs (42.1 s)  8 of 9
+  --commit, 6 runs    25/30     88.5 / 82.2 s (96.5 67.8 58.0 55.5 119.8 133.3)                    13 legs (25.8 s)  5 of 6
+It did not help: the first leg touched as often, the median run was slower, and 5 legs said
+SUCCEEDED 0.5 m or more off (4 legs leaned over 20 degrees: knocked over). Comparing each plan
+with the one before, it kept the old plan rarely (5-28 times a run; 6 such repeats in a run without
+it): the plans that flip are mostly the least-risk fallback's, where the last plan has got as
+risky as the new one. --commit stays off by default. What is left on the first leg is arriving at
+the lane with its person; slowing so as to reach it after them would need the planner to prefer
+waiting short of a lane to crossing it on a risk it took to be low.

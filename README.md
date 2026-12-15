@@ -703,6 +703,9 @@ laser saw the floor); `tb3_compare` now records the lean. Checking the
 scan fits the map before SUCCEEDED (`brain_node verify_goal:=true`, new)
 never fired in three runs; kidnapped, the robot's pose slid to the
 sandbox turned half round, where the scan fits as well, so it passed.
+Keeping to the last plan when a new one turns back (`nav_brain
+--commit`, new) did not help: it seldom applied, and the first leg
+touched as often.
 Among people who
 give way (`--give-way 0.8`: they stand while the robot is close in front
 of them) Nav2 took 55.8 s with no contact, the brain 83.9 s with 2 of 15
