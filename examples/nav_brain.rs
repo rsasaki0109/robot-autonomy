@@ -77,7 +77,10 @@
 //!   so the robot does not wait or go along there: `support/flow.rs`);
 //!   `--commit` (a new plan that sets off the other way from the last
 //!   one is taken only once the last has got riskier than it, or the
-//!   robot has left it: `support/commit.rs`);
+//!   robot has left it: `support/commit.rs`); `--lead-s L` (0: off; a
+//!   walking person also stands where they will be L/2 and L s later, so
+//!   a plan crosses their way only with L s to spare, or waits short of
+//!   it: `support/lead.rs`);
 //!   `--blind-speed M/S`
 //!   (0: off; someone may be where the laser cannot see: at each edge of
 //!   what is hidden within `--blind-range M`, 3, deep enough to hide a
@@ -100,6 +103,8 @@ mod commit;
 mod flow;
 #[path = "support/give_way.rs"]
 mod give_way;
+#[path = "support/lead.rs"]
+mod lead;
 #[path = "support/nav2.rs"]
 mod nav2;
 #[path = "support/sense.rs"]
@@ -294,12 +299,30 @@ struct Options {
     person_radius: f64,
     flow_cost: f64,
     commit: bool,
+    lead_s: f64,
     give_way_m: f64,
     blind: Blind,
     detect: Detect,
 }
 
 impl Options {
+    /// The planner from the flags: `--expansions`, `--response`,
+    /// `--limits`, `--plan-budget-ms`, `--clearance`, `--clearance-weight`.
+    fn planner(&self) -> SpaceTimeAstar {
+        SpaceTimeAstar {
+            max_duration_s: 30.0,
+            max_expansions: self.expansions,
+            fallback_risk_weight_s: 50.0,
+            response_s: self.response,
+            body_limits: self.body_limits,
+            max_search_s: self.plan_budget_ms * 1e-3,
+            partial_on_budget: self.plan_budget_ms > 0.0,
+            clearance_m: self.clearance,
+            clearance_weight: self.clearance_weight,
+            ..SpaceTimeAstar::default()
+        }
+    }
+
     fn parse(args: &[String]) -> Self {
         let value = |name: &str| {
             args.iter()
@@ -342,6 +365,7 @@ impl Options {
             person_radius: flag("--person-radius", PED_RADIUS_M),
             flow_cost: flag("--flow-cost", 0.0),
             commit: args.iter().any(|a| a == "--commit"),
+            lead_s: flag("--lead-s", 0.0),
             give_way_m: flag("--give-way", 0.0),
             blind: Blind {
                 speed_mps: flag("--blind-speed", 0.0),
@@ -806,47 +830,33 @@ const LASER: Laser = Laser {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    let options = Options::parse(&args);
+    let planner = options.planner();
     let Options {
         radius,
         speed,
-        response,
-        body_limits,
         unknown_is_wall,
         cell,
         max_person_speed,
         gate,
         accel,
         confirm,
-        expansions,
         hard_expansions,
-        plan_budget_ms,
         wall_margin,
-        clearance,
-        clearance_weight,
         lost_s,
         velocity_sigma,
         sigma_growth,
         person_radius,
         flow_cost,
         commit,
+        lead_s,
         give_way_m,
         blind,
         detect,
-    } = Options::parse(&args);
+        ..
+    } = options;
     let laser = LASER;
     let mut senses = Senses::with_tracker(laser, tracker_config(gate, accel, confirm, lost_s));
-    let planner = SpaceTimeAstar {
-        max_duration_s: 30.0,
-        max_expansions: expansions,
-        fallback_risk_weight_s: 50.0,
-        response_s: response,
-        body_limits,
-        max_search_s: plan_budget_ms * 1e-3,
-        partial_on_budget: plan_budget_ms > 0.0,
-        clearance_m: clearance,
-        clearance_weight,
-        ..SpaceTimeAstar::default()
-    };
     let config = forecast_config(person_radius, sigma_growth, velocity_sigma);
     let (mut map, mut goal): (Option<Map>, Option<DVec3>) = (None, None);
     // The last plan sent, [t, x, y]: where people who give way see the robot.
@@ -897,7 +907,7 @@ fn main() {
                         &capped(&people, max_person_speed),
                         t,
                         &config,
-                        give_way_m,
+                        (give_way_m, lead_s),
                         &last_plan,
                         o,
                     ),
@@ -949,10 +959,10 @@ fn main() {
                 flow.field(),
             );
         }
-        if let (true, Some(fc)) = (want_plan && commit, &forecast) {
-            keep_last(&mut reply, &last_plan, fc, (t, o, map.z), radius);
-        }
         if want_plan {
+            if let (true, Some(fc)) = (commit, &forecast) {
+                keep_last(&mut reply, &last_plan, fc, (t, o, map.z), radius);
+            }
             last_plan = serde_json::from_value(reply["plan"].clone()).unwrap_or_default();
         }
         writeln!(out, "{reply}").expect("stdout");
@@ -1011,7 +1021,7 @@ fn tracked_forecast(
     people: &[Track3DSnapshot],
     t: f64,
     config: &TrackForecastConfig,
-    give_way_m: f64,
+    (give_way_m, lead_s): (f64, f64),
     last_plan: &[[f64; 3]],
     here: DVec3,
 ) -> ForecastSet {
@@ -1019,6 +1029,7 @@ fn tracked_forecast(
     if give_way_m > 0.0 {
         give_way(&mut forecast, give_way_m, |tt| on_plan(last_plan, tt, here));
     }
+    lead::lead(&mut forecast, lead_s);
     forecast
 }
 
