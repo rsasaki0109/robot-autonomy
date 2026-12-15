@@ -335,3 +335,18 @@ it): the plans that flip are mostly the least-risk fallback's, where the last pl
 risky as the new one. --commit stays off by default. What is left on the first leg is arriving at
 the lane with its person; slowing so as to reach it after them would need the planner to prefer
 waiting short of a lane to crossing it on a risk it took to be low.
+
+== Room ahead of a walking person (nav_brain --lead-s 1.0), and why the first leg touches ==
+Each walking person (over 0.3 m/s) also stands where they will be 0.5 s and 1 s later, so that a
+plan crosses their way only with a second to spare. On top of the same body (--response 0.3
+--limits 0.5,0,0.5,1.9, reverse:=true --radius 0.22 --sigma-growth 0.05), stopped after three runs:
+82.4, 95.6 and 566.9 s, 11 of 15 legs touching (23.9 s); in the third the robot was turned over
+(tilt 172 degrees) and two legs cancelled at 240 s. Without it: median 57.5 s. --lead-s stays off.
+Why, from every contact on the first leg of the runs above (rv, fc, br, vg, cm, ld): the person
+in the second lane (x = 0.55) was first tracked 0.8-1.0 s before the contact, 0.9-1.1 m off, in
+13 of the 15 runs where they touched (once never); the robot meets them at ~1 m/s closing and
+takes ~0.6 s to stop and turn. The person in the first lane was tracked earlier (1.4-2.3 s, 1.5-
+2.0 m). So the first leg is mostly not a choice of plan but seeing that person late: something
+between the start and the second lane hides them until they are a metre off. No forecast or plan
+of tracked people helps there; what could is planning for people not yet seen where people walk
+(--blind-speed, along the lanes --flow-cost learns), or going slower where the view is short.

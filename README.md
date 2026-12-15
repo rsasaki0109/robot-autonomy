@@ -706,6 +706,9 @@ sandbox turned half round, where the scan fits as well, so it passed.
 Keeping to the last plan when a new one turns back (`nav_brain
 --commit`, new) did not help: it seldom applied, and the first leg
 touched as often.
+Neither did room ahead of a walking person (`--lead-s`): on the first
+leg the person in the second lane is first tracked only 1 m and 0.8-1.0 s
+before the contact, too late for any plan of the people it tracks.
 Among people who
 give way (`--give-way 0.8`: they stand while the robot is close in front
 of them) Nav2 took 55.8 s with no contact, the brain 83.9 s with 2 of 15
