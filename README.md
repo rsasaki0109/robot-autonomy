@@ -727,6 +727,13 @@ also with no contact; with no people 40.8 s (Nav2 85.9 s, the old
 defaults 49.6 s). It did no worse than the old defaults anywhere, so it
 is now `tb3_brain.launch.py`'s default (`reverse:=true imu:=true` and
 its `BRAIN_ARGS`; the runs below used the old ones unless they say).
+Its `--wall-margin` is now 0.25 (was 0.15): tracks 0.16-0.25 m from the
+walls, returns from the walls, stood 0.5 m beside the robot's way in
+the slow legs, and the walking people come no nearer the walls than
+0.30 m. Three interleaved pairs among people who give way: 83.4 s a run
+against 106.0 s, faster in each pair (68.0-110.6 s against 91.1-127.6 s;
+the runs spread a lot from batch to batch), with no contact; among people
+who do not give way and with no people about the same as before.
 Learning whether people give way from watching them (`nav_brain
 --learn-give-way --give-way-memory FILE`, new: did a person with the
 robot in front stand, or walk on past it; kept from run to run) learnt

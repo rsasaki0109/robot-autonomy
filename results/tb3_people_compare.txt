@@ -513,3 +513,44 @@ give way it learnt nothing (4 stood, 17 walked on), so its plans were the defaul
 leaves the search as it was); the 3 legs it missed were SUCCEEDED 0.58-1.08 m off, and it touched on
 7 legs, as the default does among them (8 legs in the 4 learning runs above). Kept as an option, off
 by default.
+More runs of the same (recorded, BRAIN_FRAMES): told 0.8 m in the search 89.7, 84.1 and 87.4 s
+(1 leg touching 0.9 s); learnt in the search 48.8, 69.5 and 86.1 s (1 leg touching 1.0 s). Over six
+runs each: told in the search 75.8 s, learnt in the search 73.1 s, so no better than not told
+(77.0 s) on these runs, and the same settings gave 64.5 s in one batch and 87.1 s in the next.
+
+== Why the slow legs are slow (replayed) ==
+The legs over 20 s in the twelve runs above, from the true positions and, for the recorded ones,
+replaying their frames through nav_brain:
+- The learnt reach short of the true one (sl1, last leg, 38.4 s): the robot stood 0.70-0.77 m in
+  front of a person standing for it for 7 s (80-87 s); learnt 0.69-0.70 m, the search took them to
+  walk on there, and they stood because they give way within 0.8 m.
+- Lanes crossed near their ends (sl3 leg 2, rl2 leg 3, rg2 leg 2, rg1 and rg3 last legs): the robot
+  waited or turned back 7-20 s before a lane, where the person reverses; a forecast walks them on
+  past the end.
+- Tracks on the walls beside the way: on rg2 leg 2 the robot went back and forth at x = 1.75 m for
+  7 s with no person within 1.9 m, and its plans were the same with the people in the search, the
+  people retimed, or neither, and with the hidden people off; tracks standing still 0.16-0.25 m
+  from the east wall ((2.26, 0.31), (2.35, -0.77)), 0.5 m beside its way, were in them, and with
+  --wall-margin 0.3 they were gone and the plans went north at once. Over the six recorded runs
+  40 % of the frames had a track 0.12-0.28 m from a wall, 1-8 % within 1 m of the robot, several
+  in the slow legs (rl2 31-42 s, rg3 62-84 s). The walking people's centres came no nearer the
+  walls than 0.30 m (1 % of the time under 0.30, none under 0.25).
+- A tracked direction off by 30 degrees (rg1 last leg): a person walking straight down x = 0.55
+  was tracked at (0.37, -0.14) going (-0.38, -0.62), across the robot's way, and it went round
+  north and back (65-75 s).
+
+== --wall-margin 0.25 (the default now; was 0.15) ==
+The launch defaults with --wall-margin 0.25 (no give-way flags):
+  run                                                   reached  time a run (runs)               path    nearest  touching
+  people who give way, 3 runs                           15/15    64.4 s (66.4 68.8 57.9)         20.7 m  0.55 m   none
+  people who give way, interleaved with 0.15:
+    --wall-margin 0.15                                  15/15    106.0 s (91.1 127.6 99.4)       31.6 m  0.38 m   1 leg (0.6 s)
+    --wall-margin 0.25                                  15/15    83.4 s (71.6 110.6 68.0)        26.2 m  0.61 m   none
+  people who do not give way, 3 runs                    12/15    103.5 s (61.6 83.7 165.1)       31.1 m  0.03 m   10 legs (17.8 s)
+  no people, 1 run                                       5/5     41.0 s                          17.2 m  -        -
+  told 0.8 m in the search, 3 runs                      15/15    69.5 s (56.5 66.4 85.6)         22.7 m  0.55 m   none
+Faster in each of the three pairs (by 17-31 s; that batch was slower all round). Among people who
+do not give way it was about as before (12/15, 104.8 s, 7 legs touching 21.4 s with the learner,
+which learnt nothing): the third run was pushed on its 2nd leg and believed itself 4.1-4.4 m from
+where it was for the rest (the 3 legs counted not reached), and it touched on more legs for less
+time. With no people as before (40.8 s). The people in the search, told, were no faster on top.

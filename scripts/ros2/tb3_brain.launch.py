@@ -13,7 +13,8 @@ The defaults (`BRAIN_ARGS`, `reverse:=true`, `imu:=true`) are the set that
 did best in `results/tb3_people_compare.txt`, among people who do not give
 way, people who do, and none. Until then they were `--radius 0.25 --speed
 0.5 --cell 0.1 --gate 0.5 --accel 0.3 --confirm 3 --wall-margin 0.15`,
-`reverse:=false` and `imu:=false`.
+`reverse:=false` and `imu:=false`; `--wall-margin` was 0.15 until it
+was found keeping wall returns as people beside the robot's way.
 
 `collision_monitor:=true` puts Nav2's collision monitor between the brain
 and the base, as Nav2's bringup has it. It is off by default: with the
@@ -55,8 +56,10 @@ import tb3_robot  # noqa: E402 (next to this file)
 # The brain's defaults: a 0.22 m robot (Nav2's robot_radius for the
 # waffle) that backs up as fast as it drives (reverse:=true), and people
 # who may be hidden from the laser only along the lanes seen walked, and
-# within 1.5 m (results/tb3_people_compare.txt).
-BRAIN_ARGS = ("--radius 0.22 --speed 0.5 --cell 0.1 --gate 0.5 --accel 0.3 --confirm 3 --wall-margin 0.15"
+# within 1.5 m, and no person tracked within 0.25 m of a wall (the
+# walking people's centres come no nearer than 0.30 m; tracks 0.16-0.25 m
+# from the walls are the walls) (results/tb3_people_compare.txt).
+BRAIN_ARGS = ("--radius 0.22 --speed 0.5 --cell 0.1 --gate 0.5 --accel 0.3 --confirm 3 --wall-margin 0.25"
               " --plan-budget-ms 200 --expansions 400000 --sigma-growth 0.05 --response 0.3"
               " --limits 0.5,0,0.5,1.9 --blind-speed 0.8 --blind-run 1.0 --blind-lanes --blind-range 1.5")
 
