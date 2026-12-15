@@ -262,3 +262,23 @@ Nav2 it reached more, sooner and touched for less time, on more legs (14 against
 three runs touched on 4 legs, the next three on 10. The contacts left are a person at 0.6-0.8 m/s
 walking into a robot that goes at most 0.5 m/s and creeps or backs away (it is outrun in a lane).
 reverse stays off by default.
+
+== Charging for where people walk (nav_brain --flow-cost 1.5) ==
+nav_brain learns where tracked people walk (over 0.3 m/s, within 0.35 m of them, on a 0.2 m
+grid, forgotten over 120 s) and its planner pays up to 1.5 per second spent there (robot-navigation
+CostField). Six runs on top of reverse:=true --radius 0.22 --sigma-growth 0.05, among people who do
+not give way, scored by the real pose:
+  run                                                  reached  time a run, mean / median (runs)               touching
+  Nav2                                                 24/30    83.6 / 81.8 s (57.0 115.7 56.3 57.2 109.0 106.3) 10 legs (24.6 s)
+  brain reverse:=true                                  28/30    69.8 / 66.8 s (62.7 65.6 56.2 68.1 94.1 71.9)    14 legs (21.2 s)
+  same + --flow-cost 1.5                               29/30    81.8 / 76.6 s (55.7 86.6 59.1 76.3 136.3 76.8)   12 legs (22.3 s)
+Legs touching by leg of the run (1-5):
+  Nav2              0 1 4 3 2   (0.0 1.0 4.5 7.6 11.5 s)
+  reverse           5 3 2 1 3   (9.3 6.0 1.7 2.0 2.2 s)
+  + --flow-cost     5 2 2 2 1   (12.8 2.6 1.2 2.4 3.2 s)
+On the first leg nothing is learnt yet and it touched as often as before (for longer). On legs 2-5
+it touched on 7 legs (9.4 s) against 9 (11.9 s): fewer, but in six runs that is within the spread.
+It went round more (two legs of 15-20 m) and took 10 s longer a run (median). Nav2 never touched on
+the first leg, where the brain does five times in six: that leg starts where a lane passes. It
+reached the most goals (29/30); it said SUCCEEDED on all 30, one of them 0.52 m off. --flow-cost
+stays off by default.

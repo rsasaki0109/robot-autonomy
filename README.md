@@ -689,6 +689,10 @@ that: `results/tb3_people_compare.txt`). Backing up instead of turning
 round (`reverse:=true`, new) mostly stopped the turning on the spot; over
 six runs each it reached 28 of 30 goals in 69.8 s a run, 14 of 30 legs
 touching (21.2 s), Nav2 24 of 30 in 83.6 s, 10 of 30 legs (24.6 s).
+Charging the planner for where it has seen people walk (`nav_brain
+--flow-cost 1.5`, new) reached 29 of 30 in 81.8 s a run, 12 legs touching
+(22.3 s): fewer on the legs after the first, but not by more than the
+runs vary, and slower.
 Among people who
 give way (`--give-way 0.8`: they stand while the robot is close in front
 of them) Nav2 took 55.8 s with no contact, the brain 83.9 s with 2 of 15
