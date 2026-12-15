@@ -368,3 +368,21 @@ person of the second lane touched on the first leg in one run of six (in 13 of 1
 took two and a half times as long (median 141 s against 57.5 s): it waits and goes round for people
 who are not there, and the first leg still touched in 5 of 6 runs, now mostly the first lane's
 person, seen 1.6-2 m off. --blind-lanes stays off by default.
+
+== The same, looking for the hidden within 1.5 m (--blind-range 1.5) or less likely (--blind-p 0.25) ==
+Waiting for people who are not there made --blind-lanes slow; two ways to wait less, on the same
+body (reverse:=true --radius 0.22 --sigma-growth 0.05 --response 0.3 --limits 0.5,0,0.5,1.9
+--blind-speed 0.8 --blind-run 1.0 --blind-lanes):
+  run                        reached  time a run, mean / median (runs)                        touching, a run        by leg (1-5)
+  Nav2, 6 runs               24/30     83.6 /  81.8 s (57.0 115.7 56.3 57.2 109.0 106.3)     1.67 legs, 4.1 s       0 1 4 3 2
+  reverse only, 6 runs       28/30     69.8 /  66.8 s (62.7 65.6 56.2 68.1 94.1 71.9)        2.33 legs, 3.5 s       5 3 2 1 3
+  --blind-lanes (3 m), 6     30/30    141.4 / 141.2 s                                        2.17 legs, 3.1 s       5 0 3 3 2
+  --blind-p 0.25, 3 runs     15/15     80.8 /  85.0 s (93.6 85.0 63.9)                       3.33 legs, 5.4 s       3 1 3 0 3
+  --blind-range 1.5, 6 runs  30/30     77.7 /  71.8 s (68.7 63.9 78.8 117.5 74.8 62.2)       1.83 legs, 2.2 s       5 1 3 0 2
+Within 1.5 m it reached every goal, none said SUCCEEDED off it, it touched for the least time of
+any run here (2.2 s a run against Nav2's 4.1 s) and took less time than Nav2 (mean 77.7 s against
+83.6, median 71.8 against 81.8); it touched on slightly more legs (11 of 30 against 10), the first
+leg still in 5 of 6 (Nav2 none), and two legs leaned over 20 degrees. Less likely hidden people
+(--blind-p 0.25) touched more and were no faster. Among people who do not give way this is the
+best set of flags so far; it is not the default (tb3_brain.launch.py keeps Nav2's sensors and no
+reverse), and the people here never give way.

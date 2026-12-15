@@ -713,6 +713,10 @@ Assuming someone hidden at blind spots only where people have been seen
 walking (`--blind-speed 0.8 --blind-lanes`, new) reached all 30 goals
 with the least contact of any run (3.1 s a run, Nav2 4.1 s), but took
 141 s a run against 57.5 s.
+Looking for the hidden only within 1.5 m (`--blind-range 1.5`) kept
+that and was faster than Nav2: all 30 goals in 77.7 s a run (Nav2 24 of
+30 in 83.6 s), touching 2.2 s a run (Nav2 4.1 s) on 11 of 30 legs (Nav2
+10), the best so far among people who do not give way (not the default).
 Among people who
 give way (`--give-way 0.8`: they stand while the robot is close in front
 of them) Nav2 took 55.8 s with no contact, the brain 83.9 s with 2 of 15
