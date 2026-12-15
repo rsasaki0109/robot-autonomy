@@ -34,7 +34,7 @@ people in Gazebo](docs/media/tb3_duel3d.mp4) (the logged runs put back
 into Gazebo and filmed: `scripts/ros2/tb3_render3d.py`,
 `scripts/tb3_duel3d.py`; the median runs of six), a table of the differences, six of them playing at
 once; `python3 scripts/nav2_montage.py OUT.mp4`), or its
-[upright 30 s cut](docs/media/nav2_short.mp4) for phones
+[upright 36 s cut](docs/media/nav2_short.mp4) for phones
 (`python3 scripts/nav2_short.py OUT.mp4`).
 
 <picture>

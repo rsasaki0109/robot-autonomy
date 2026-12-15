@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""`nav2_montage.py` cut to 30 s and turned upright (720 x 1280, for phones):
+"""`nav2_montage.py` cut to 36 s and turned upright (720 x 1280, for phones):
 the THÖR crossing with real Nav2 DWB and MPPI above and the forecast
-planner below, the THÖR numbers, the capabilities 2 x 3, an end card.
+planner below, Nav2 and the brain in Gazebo in 3D, the THÖR numbers, the capabilities 2 x 3, an end card.
 
     python3 scripts/nav2_short.py docs/media/nav2_short.mp4 [--root ..]
 """
@@ -56,6 +56,21 @@ def duel(out, gif, speed=1.2):
                     "-t", f"{dur:.2f}", *ENC, out], check=True)
 
 
+def gazebo(out, video, speed=2.0):
+    """`tb3_duel3d.mp4`'s two panels, each with its label and its status
+    line, Nav2's above the brain's."""
+    dur = 18.0 / speed
+    panel = lambda x: f"crop=620:545:{x}:80,scale=640:-2:flags=lanczos"  # noqa: E731
+    fc = (f"[0:v]setpts=PTS/{speed},fps={FPS},split=2[a][b];[a]{panel(13)}[n];[b]{panel(646)}[o];"
+          f"color=c={BG}:s={W}x{H}:r={FPS}:d={dur}[bg];[bg][n]overlay=40:118[t1];[t1][o]overlay=40:690[t2];"
+          f"[t2]" + ",".join([
+              text(esc("People who do not give way"), 38, 26, "white", BOLD),
+              text(esc("in Gazebo, the same people for both, x12"), 24, 76, "0xc0c8d0"),
+              fades(dur)]) + "[v]")
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", video, "-filter_complex", fc, "-map", "[v]",
+                    "-t", f"{dur:.2f}", *ENC, out], check=True)
+
+
 def grid(out, root, seconds):
     cols, rows, top = 2, 3, 110
     tw, th = W // cols, (H - top - 20) // rows
@@ -95,6 +110,7 @@ def main(argv):
         ("they will be.", 32, "0xffd166", True),
     ], 2.5)
     duel(part("duel"), os.path.join(root, "robot-stack/docs/media/thor_nav2_real.gif"))
+    gazebo(part("gazebo"), os.path.join(root, "robot-stack/docs/media/tb3_duel3d.mp4"))
     card(part("numbers"), [
         ("197 recorded", 40, "white", True),
         ("crowd crossings", 40, "white", True),
@@ -103,11 +119,11 @@ def main(argv):
         ("real Nav2 DWB    54", 36, "0xef476f", False),
         ("this, own laser   3", 36, "0x06d6a0", True),
     ], 3.5)
-    grid(part("grid"), root, 11.0)
+    grid(part("grid"), root, 8.0)
     card(part("end"), [
-        ("robot-stack", 50, "white", True),
+        ("robot-autonomy", 50, "white", True),
         ("github.com/rsasaki0109", 26, "0xffd166", False),
-        ("/robot-stack", 26, "0xffd166", False),
+        ("/robot-autonomy", 26, "0xffd166", False),
         ("In simulation, on recorded people", 20, "0x9aa5b1", False),
         ("and scanned places; not yet on a real robot.", 20, "0x9aa5b1", False),
     ], 2.5)

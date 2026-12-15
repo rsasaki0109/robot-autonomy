@@ -115,8 +115,8 @@ def main(argv):
     table(part("table"), 8.0)
     grid(part("grid"), root, 14.0)
     card(part("end"), [
-        ("robot-stack", 56, "white", True),
-        ("github.com/rsasaki0109/robot-stack", 28, "0xffd166", False),
+        ("robot-autonomy", 56, "white", True),
+        ("github.com/rsasaki0109/robot-autonomy", 28, "0xffd166", False),
         ("All in simulation, on recorded people and scanned places:", 22, "0x9aa5b1", False),
         ("nothing here has run on a real robot yet.", 22, "0x9aa5b1", False),
     ], 4.0)
