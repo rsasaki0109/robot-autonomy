@@ -19,18 +19,24 @@ const FORGET_S: f64 = 120.0;
 /// Presence (s) at which a cell's cost is two thirds of the weight.
 const SATURATE_S: f64 = 2.0;
 const CELL_M: f64 = 0.2;
+/// Presence (s) from which a cell is where people walk (`walked`).
+const WALKED_S: f64 = 0.3;
 
 pub(crate) struct Flow {
     weight: f64,
+    /// Learn where people walk even with no cost for it (for `walked`).
+    learn: bool,
     presence: Vec<f32>,
     field: Option<CostField>,
     last_t: Option<f64>,
 }
 
 impl Flow {
-    pub(crate) fn new(weight: f64) -> Self {
+    /// `weight`: the cost; `learn`: learn where people walk all the same.
+    pub(crate) fn new(weight: f64, learn: bool) -> Self {
         Self {
             weight,
+            learn,
             presence: Vec::new(),
             field: None,
             last_t: None,
@@ -40,7 +46,7 @@ impl Flow {
     /// Adds this frame's walking tracks (`[x, y, vx, vy]`) at `t` (s); the
     /// grid covers `map` (made at the first frame).
     pub(crate) fn observe(&mut self, map: &VoxelGrid, tracks: &[[f64; 4]], t: f64) {
-        if self.weight <= 0.0 {
+        if self.weight <= 0.0 && !self.learn {
             return;
         }
         let field = self.field.get_or_insert_with(|| {
@@ -82,6 +88,15 @@ impl Flow {
         }
     }
 
+    /// Whether people have been seen walking at `p` (for over
+    /// [`WALKED_S`] of the time remembered).
+    pub(crate) fn walked(&self, p: DVec3) -> bool {
+        self.field
+            .as_ref()
+            .and_then(|f| f.cell_of(p))
+            .is_some_and(|c| f64::from(self.presence[c]) >= WALKED_S)
+    }
+
     /// The cost field, once there is one (none with weight 0).
     pub(crate) fn field(&self) -> Option<&CostField> {
         self.field.as_ref().filter(|_| self.weight > 0.0)
@@ -95,7 +110,7 @@ mod tests {
     #[test]
     fn walking_people_make_their_way_cost_and_standing_ones_do_not() {
         let map = VoxelGrid::new(DVec3::new(-2.0, -2.0, 0.0), 0.1, [40, 40, 1]).unwrap();
-        let mut flow = Flow::new(1.0);
+        let mut flow = Flow::new(1.0, false);
         for k in 0..=100 {
             let t = f64::from(k) * 0.1;
             // One walking along y = 0, one standing at (1, 1).
@@ -107,6 +122,8 @@ mod tests {
         assert!(on > 0.3, "on the way: {on}");
         assert!(f.at(DVec3::new(0.0, 0.8, 0.0)) < 1e-6);
         assert!(f.at(DVec3::new(1.0, 1.0, 0.0)) < 1e-6);
-        assert!(Flow::new(0.0).field().is_none());
+        assert!(flow.walked(DVec3::new(0.0, 0.0, 0.0)));
+        assert!(!flow.walked(DVec3::new(1.0, 1.0, 0.0)));
+        assert!(Flow::new(0.0, true).field().is_none());
     }
 }

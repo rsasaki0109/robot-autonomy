@@ -80,7 +80,9 @@
 //!   robot has left it: `support/commit.rs`); `--lead-s L` (0: off; a
 //!   walking person also stands where they will be L/2 and L s later, so
 //!   a plan crosses their way only with L s to spare, or waits short of
-//!   it: `support/lead.rs`);
+//!   it: `support/lead.rs`); `--blind-lanes` (with `--blind-speed`:
+//!   someone hidden is assumed only where tracked people have been seen
+//!   walking, learnt as for `--flow-cost`);
 //!   `--blind-speed M/S`
 //!   (0: off; someone may be where the laser cannot see: at each edge of
 //!   what is hidden within `--blind-range M`, 3, deep enough to hide a
@@ -300,6 +302,7 @@ struct Options {
     flow_cost: f64,
     commit: bool,
     lead_s: f64,
+    blind_lanes: bool,
     give_way_m: f64,
     blind: Blind,
     detect: Detect,
@@ -366,6 +369,7 @@ impl Options {
             flow_cost: flag("--flow-cost", 0.0),
             commit: args.iter().any(|a| a == "--commit"),
             lead_s: flag("--lead-s", 0.0),
+            blind_lanes: args.iter().any(|a| a == "--blind-lanes"),
             give_way_m: flag("--give-way", 0.0),
             blind: Blind {
                 speed_mps: flag("--blind-speed", 0.0),
@@ -679,13 +683,14 @@ fn sense(
 }
 
 /// `forecast` and, with `--blind-speed`, the people who may be where the
-/// laser (`ranges`, from the robot at `o`) cannot see.
+/// laser (`ranges`, from the robot at `o`) cannot see; with `lanes`
+/// (`--blind-lanes`), only where people have been seen walking.
 fn with_hidden(
     mut forecast: ForecastSet,
     map: &Map,
     o: DVec3,
     ranges: &[f64],
-    blind: &Blind,
+    (blind, lanes): (&Blind, Option<&flow::Flow>),
 ) -> ForecastSet {
     let tracked: Vec<DVec3> = forecast
         .agents
@@ -715,7 +720,14 @@ fn with_hidden(
         blind,
         next,
     );
-    forecast.agents.extend(hidden);
+    forecast.agents.extend(hidden.into_iter().filter(|a| {
+        lanes.is_none_or(|f| {
+            a.modes
+                .first()
+                .and_then(|m| m.states.first())
+                .is_some_and(|s| f.walked(s.position_m))
+        })
+    }));
     forecast
 }
 
@@ -850,6 +862,7 @@ fn main() {
         flow_cost,
         commit,
         lead_s,
+        blind_lanes,
         give_way_m,
         blind,
         detect,
@@ -861,7 +874,7 @@ fn main() {
     let (mut map, mut goal): (Option<Map>, Option<DVec3>) = (None, None);
     // The last plan sent, [t, x, y]: where people who give way see the robot.
     let mut last_plan: Vec<[f64; 3]> = Vec::new();
-    let mut flow = flow::Flow::new(flow_cost);
+    let mut flow = flow::Flow::new(flow_cost, blind_lanes);
     let mut out = std::io::stdout().lock();
     for line in std::io::stdin().lock().lines() {
         let line = line.expect("stdin");
@@ -914,7 +927,7 @@ fn main() {
                     map,
                     o,
                     &ranges,
-                    &blind,
+                    (&blind, blind_lanes.then_some(&flow)),
                 ),
             })
         });
