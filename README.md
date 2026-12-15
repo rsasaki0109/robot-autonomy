@@ -693,6 +693,11 @@ Charging the planner for where it has seen people walk (`nav_brain
 --flow-cost 1.5`, new) reached 29 of 30 in 81.8 s a run, 12 legs touching
 (22.3 s): fewer on the legs after the first, but not by more than the
 runs vary, and slower.
+Planning for a body that takes 0.3 s to change speed and backs up
+(`--response 0.3 --limits 0.5,0,0.5,1.9`) gave the fastest runs yet
+(median 56.7 s), but in two of six a person pushed the robot and its
+pose went 0.7-3.3 m wrong; the first leg, where the robot meets a
+person at the first lane every run, still touched in 5 of 6.
 Among people who
 give way (`--give-way 0.8`: they stand while the robot is close in front
 of them) Nav2 took 55.8 s with no contact, the brain 83.9 s with 2 of 15
