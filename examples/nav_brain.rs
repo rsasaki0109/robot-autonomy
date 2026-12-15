@@ -97,7 +97,9 @@
 //!   keeps what was seen from one run to the next); `--give-way-search`
 //!   (with either: the planner's search knows people stand for it, branch
 //!   by branch, instead of standing for its last plan; robot_navigation's
-//!   `SpaceTimeAstar::give_way_m`). On real lidar in a crowd `--gate 0.5
+//!   `SpaceTimeAstar::give_way_m`); `--turn-at-walls` (people's forecasts
+//!   turn where they would walk within 0.35 m of a wall: to a side people
+//!   have been seen walking, else back: `support/turn.rs`). On real lidar in a crowd `--gate 0.5
 //!   --accel 0.3 --confirm 3` keeps tracks from jumping between people.
 //!
 //! ```bash
@@ -120,6 +122,8 @@ mod nav2;
 mod sense;
 #[path = "support/thor.rs"]
 mod thor;
+#[path = "support/turn.rs"]
+mod turn;
 #[path = "support/yielding.rs"]
 mod yielding;
 
@@ -207,16 +211,22 @@ impl Map {
     /// edges of round things (pillars, posts) from being people when the
     /// localisation is a few centimetres off.
     fn on_wall(&self, p: DVec3) -> bool {
+        self.near_wall(p, self.margin)
+    }
+
+    /// Whether `p` is within a cell of a wall at the map's own resolution,
+    /// or within `margin` of one's centre.
+    fn near_wall(&self, p: DVec3, margin: f64) -> bool {
         let (origin, res, cells) = &self.fine;
         let (i, j) = (
             ((p.x - origin.x) / res).floor() as i64,
             ((p.y - origin.y) / res).floor() as i64,
         );
-        let n = ((self.margin / res).ceil() as i64).max(1);
+        let n = ((margin / res).ceil() as i64).max(1);
         (-n..=n).any(|di| {
             (-n..=n).any(|dj| {
-                let near = di.abs() <= 1 && dj.abs() <= 1
-                    || (di as f64).hypot(dj as f64) * res <= self.margin;
+                let near =
+                    di.abs() <= 1 && dj.abs() <= 1 || (di as f64).hypot(dj as f64) * res <= margin;
                 near && cells.contains(&(i + di, j + dj))
             })
         })
@@ -315,6 +325,7 @@ struct Options {
     give_way_m: f64,
     learn_give_way: bool,
     give_way_search: bool,
+    turn_at_walls: bool,
     give_way_memory: Option<std::path::PathBuf>,
     blind: Blind,
     detect: Detect,
@@ -385,6 +396,7 @@ impl Options {
             give_way_m: flag("--give-way", 0.0),
             learn_give_way: args.iter().any(|a| a == "--learn-give-way"),
             give_way_search: args.iter().any(|a| a == "--give-way-search"),
+            turn_at_walls: args.iter().any(|a| a == "--turn-at-walls"),
             give_way_memory: args
                 .iter()
                 .position(|a| a == "--give-way-memory")
@@ -662,6 +674,10 @@ fn sample(tr: &Trajectory3, t: f64) -> Vec<[f64; 3]> {
         .collect()
 }
 
+/// How near a wall (m, a person's centre to a wall cell's) people walk
+/// before they turn (`--turn-at-walls`).
+const TURN_M: f64 = 0.35;
+
 /// `[x, y]` as a point in the plane.
 fn point(v: &serde_json::Value) -> Option<DVec3> {
     let a = v.as_array()?;
@@ -918,6 +934,7 @@ fn main() {
         give_way_m,
         learn_give_way,
         give_way_search,
+        turn_at_walls,
         give_way_memory,
         blind,
         detect,
@@ -981,7 +998,7 @@ fn main() {
                         &config,
                         (give_way_m - search_m, lead_s),
                         &last_plan,
-                        o,
+                        (o, turn_at_walls.then_some((map, &flow))),
                     ),
                     map,
                     o,
@@ -1087,17 +1104,24 @@ fn forecast_config(radius: f64, growth: f64, velocity_sigma: f64) -> TrackForeca
     }
 }
 
-/// The forecast of the tracked people over 6 s; with `give_way_m`, as
-/// people who stand for the robot on its last plan (`support/give_way.rs`).
+/// The forecast of the tracked people over 6 s; with `turn`, as people
+/// who turn before the map's walls (`support/turn.rs`); with
+/// `give_way_m`, as people who stand for the robot on its last plan
+/// (`support/give_way.rs`).
 fn tracked_forecast(
     people: &[Track3DSnapshot],
     t: f64,
     config: &TrackForecastConfig,
     (give_way_m, lead_s): (f64, f64),
     last_plan: &[[f64; 3]],
-    here: DVec3,
+    (here, turn): (DVec3, Option<(&Map, &flow::Flow)>),
 ) -> ForecastSet {
     let mut forecast = forecast_from_tracks(people, t, 6.0, config);
+    if let Some((map, flow)) = turn {
+        turn::turn_at_walls(&mut forecast, &|p| map.near_wall(p, TURN_M), &|p| {
+            flow.walked(p)
+        });
+    }
     if give_way_m > 0.0 {
         give_way(&mut forecast, give_way_m, |tt| on_plan(last_plan, tt, here));
     }
