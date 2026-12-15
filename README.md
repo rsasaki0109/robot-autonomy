@@ -709,6 +709,10 @@ touched as often.
 Neither did room ahead of a walking person (`--lead-s`): on the first
 leg the person in the second lane is first tracked only 1 m and 0.8-1.0 s
 before the contact, too late for any plan of the people it tracks.
+Assuming someone hidden at blind spots only where people have been seen
+walking (`--blind-speed 0.8 --blind-lanes`, new) reached all 30 goals
+with the least contact of any run (3.1 s a run, Nav2 4.1 s), but took
+141 s a run against 57.5 s.
 Among people who
 give way (`--give-way 0.8`: they stand while the robot is close in front
 of them) Nav2 took 55.8 s with no contact, the brain 83.9 s with 2 of 15

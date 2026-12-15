@@ -350,3 +350,21 @@ takes ~0.6 s to stop and turn. The person in the first lane was tracked earlier 
 between the start and the second lane hides them until they are a metre off. No forecast or plan
 of tracked people helps there; what could is planning for people not yet seen where people walk
 (--blind-speed, along the lanes --flow-cost learns), or going slower where the view is short.
+
+== Someone hidden, only where people walk (nav_brain --blind-speed 0.8 --blind-run 1.0 --blind-lanes) ==
+The person in the second lane goes out of the laser's sight for y 0.3-1.1 (tracked at 2-8 s and
+9-10 s, lost coming back down, seen again at y 0.3, a metre from the robot). --blind-lanes keeps
+--blind-speed's possible hidden person at a blind spot's edge only where people have been seen
+walking (0.3 s or more of the remembered presence --flow-cost learns, without its cost). Six runs
+on top of the same body (reverse:=true --radius 0.22 --sigma-growth 0.05 --response 0.3 --limits
+0.5,0,0.5,1.9):
+  run                      reached  time a run, mean / median (runs)                                touching          by leg (1-5)
+  Nav2, 6 runs             24/30     83.6 /  81.8 s (57.0 115.7 56.3 57.2 109.0 106.3)             10 legs (24.6 s)  0 1 4 3 2
+  without, 9 runs          39/45    117.7 /  57.5 s (55.9 515.2 55.9 57.5 138.7 47.6 57.0 57.9 73.8) 18 legs (42.1 s)  8 2 3 2 3
+  --blind-lanes, 6 runs    30/30    141.4 / 141.2 s (103.9 118.2 164.3 170.4 105.2 186.4)          13 legs (18.6 s)  5 0 3 3 2
+Every goal reached and none said SUCCEEDED off it, the least time touching of any run here (2.2
+legs and 3.1 s a run, Nav2 1.7 legs and 4.1 s), no robot knocked over and none stuck; the late-seen
+person of the second lane touched on the first leg in one run of six (in 13 of 15 before). But it
+took two and a half times as long (median 141 s against 57.5 s): it waits and goes round for people
+who are not there, and the first leg still touched in 5 of 6 runs, now mostly the first lane's
+person, seen 1.6-2 m off. --blind-lanes stays off by default.
