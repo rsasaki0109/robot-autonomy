@@ -75,6 +75,9 @@
 //!   with room for being late on the plan); `--flow-cost W` (0: off; where
 //!   tracked people have walked costs up to W more per second to be in,
 //!   so the robot does not wait or go along there: `support/flow.rs`);
+//!   `--commit` (a new plan that sets off the other way from the last
+//!   one is taken only once the last has got riskier than it, or the
+//!   robot has left it: `support/commit.rs`);
 //!   `--blind-speed M/S`
 //!   (0: off; someone may be where the laser cannot see: at each edge of
 //!   what is hidden within `--blind-range M`, 3, deep enough to hide a
@@ -91,6 +94,8 @@
 
 #[path = "support/blind.rs"]
 mod blind;
+#[path = "support/commit.rs"]
+mod commit;
 #[path = "support/flow.rs"]
 mod flow;
 #[path = "support/give_way.rs"]
@@ -288,6 +293,7 @@ struct Options {
     sigma_growth: f64,
     person_radius: f64,
     flow_cost: f64,
+    commit: bool,
     give_way_m: f64,
     blind: Blind,
     detect: Detect,
@@ -335,6 +341,7 @@ impl Options {
             sigma_growth: flag("--sigma-growth", 0.15),
             person_radius: flag("--person-radius", PED_RADIUS_M),
             flow_cost: flag("--flow-cost", 0.0),
+            commit: args.iter().any(|a| a == "--commit"),
             give_way_m: flag("--give-way", 0.0),
             blind: Blind {
                 speed_mps: flag("--blind-speed", 0.0),
@@ -821,6 +828,7 @@ fn main() {
         sigma_growth,
         person_radius,
         flow_cost,
+        commit,
         give_way_m,
         blind,
         detect,
@@ -866,11 +874,7 @@ fn main() {
         };
         let f = |k: &str| v[k].as_f64().expect("number");
         let (t, o, yaw) = (f("t"), DVec3::new(f("x"), f("y"), 0.0), f("yaw"));
-        let vel = DVec3::new(
-            v["vx"].as_f64().unwrap_or(0.0),
-            v["vy"].as_f64().unwrap_or(0.0),
-            0.0,
-        );
+        let vel = velocity(&v);
         let ranges = sense(&mut senses, &v, map, (o, yaw, t), &laser, &detect);
         // The tracks the forecast is made of (not tentative ones).
         let people = map.off_walls(&senses.snapshots);
@@ -945,11 +949,47 @@ fn main() {
                 flow.field(),
             );
         }
+        if let (true, Some(fc)) = (want_plan && commit, &forecast) {
+            keep_last(&mut reply, &last_plan, fc, (t, o, map.z), radius);
+        }
         if want_plan {
             last_plan = serde_json::from_value(reply["plan"].clone()).unwrap_or_default();
         }
         writeln!(out, "{reply}").expect("stdout");
         out.flush().expect("flush");
+    }
+}
+
+/// The robot's velocity in a frame (`vx`, `vy`; 0 if not given).
+fn velocity(v: &serde_json::Value) -> DVec3 {
+    let c = |k: &str| v[k].as_f64().unwrap_or(0.0);
+    DVec3::new(c("vx"), c("vy"), 0.0)
+}
+
+/// With `--commit`: the rest of `last` in place of the reply's plan when
+/// that turns back from it and `last` is no riskier (see `commit`).
+fn keep_last(
+    reply: &mut serde_json::Value,
+    last: &[[f64; 3]],
+    forecast: &ForecastSet,
+    (t, here, z): (f64, DVec3, f64),
+    radius: f64,
+) {
+    let Ok(new) = serde_json::from_value::<Vec<[f64; 3]>>(reply["plan"].clone()) else {
+        return;
+    };
+    if new.is_empty() {
+        return;
+    }
+    let risk = |p: &[[f64; 3]]| {
+        p.iter()
+            .map(|&[tt, x, y]| forecast.collision_probability(DVec3::new(x, y, z), radius, tt))
+            .fold(0.0, f64::max)
+    };
+    if let Some(rest) = commit::keep(last, &new, t, here, risk, 0.05) {
+        reply["plan_risk"] = serde_json::json!(risk(&rest));
+        reply["plan"] = serde_json::json!(rest);
+        reply["plan_kept"] = serde_json::json!(true);
     }
 }
 
