@@ -488,3 +488,28 @@ too, waiting was no safer (a person stands as long as the robot waits in front o
 No better: it acted on 0-3 plans a run. A plan that takes the people's reaction into account in the
 search itself (where they stand depends on where the robot has been), not only in checking a few
 finished plans, is what is left.
+
+== People giving way inside the search (robot-navigation SpaceTimeAstar::give_way_m) ==
+nav_brain --give-way-search (with --give-way M or --learn-give-way): the planner's search takes the
+nearest four people to stand while the robot is within M of them and within 70 degrees of the way
+they walk, and to walk on along their forecast once it is not, branch by branch (each branch
+carries how long each has stood, and is checked against them there), instead of retiming the
+forecast on the last plan sent. In robot-navigation's test (a corridor crossed by a person) its
+plan makes the person stand 1 s and crosses in front, 10.1 s to the goal against 11.8 s waiting.
+The launch defaults plus these flags, 3 runs each, scored by the real pose:
+  run                                                   reached  time a run (runs)               path    nearest  touching
+  people who give way (--give-way 0.8):
+  told 0.8 m, in the search                             15/15    64.5 s (71.2 61.5 60.9)         20.0 m  0.41 m   1 leg (0.3 s)
+  told 0.8 m, retimed on the last plan (above)          15/15    57.9 s (58.1 49.2 66.4)         19.6 m  0.59 m   none
+  learnt (memory, 0.69-0.70 m), in the search           15/15    78.0 s (93.2 64.3 76.7)         24.7 m  0.54 m   none
+  learnt (memory), retimed on the last plan (above)     15/15    73.6 s (76.0 58.4 86.5)         24.2 m  0.54 m   none
+  not told, not learning (above)                        15/15    77.0 s (79.1 79.4 72.5)         25.0 m  0.47 m   none
+  people who do not give way, learning, empty memory    12/15    104.8 s (100.5 104.9 108.9)     27.6 m  0.02 m   7 legs (21.4 s)
+No better on these runs: told, 6.6 s a run slower than retiming the forecast on the last plan (and
+one leg touching for 0.3 s); learnt, 4.4 s slower, each run with one slow leg (38.4 and 32.6 s, 18-20
+s the others). The learnt reach (0.69-0.70 m, the lower quartile of what was tracked) is short of
+the people's 0.8 m, so the search expects them to walk on where they stand. Among people who do not
+give way it learnt nothing (4 stood, 17 walked on), so its plans were the default's (give_way_m 0
+leaves the search as it was); the 3 legs it missed were SUCCEEDED 0.58-1.08 m off, and it touched on
+7 legs, as the default does among them (8 legs in the 4 learning runs above). Kept as an option, off
+by default.
