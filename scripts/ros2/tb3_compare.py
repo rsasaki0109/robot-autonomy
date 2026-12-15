@@ -24,7 +24,13 @@ is on home ground.
 
     python3.12 scripts/ros2/tb3_compare.py nav2 OUT.jsonl
     python3.12 scripts/ros2/tb3_compare.py brain OUT.jsonl --brain target/release/examples/nav_brain \\
-        [--brain-args "--radius 0.25 --speed 0.5 --cell 0.1 --gate 0.5 --accel 0.3 --confirm 3 --wall-margin 0.15"]
+        [--brain-args "..."] [reverse:=false imu:=false ...]
+
+Without `--brain-args` the brain gets `tb3_brain.launch.py`'s defaults;
+`name:=value` arguments go to that launch file. The earlier results here
+were run with `--brain-args "--radius 0.25 --speed 0.5 --cell 0.1 --gate
+0.5 --accel 0.3 --confirm 3 --wall-margin 0.15"` and, until the defaults
+changed, `reverse:=false imu:=false`.
     python3.12 scripts/ros2/tb3_compare.py report nav2=A.jsonl brain=B.jsonl
 
 `--people` walks `tb3_people.py`'s people about (`--give-way M`: people

@@ -386,3 +386,26 @@ leg still in 5 of 6 (Nav2 none), and two legs leaned over 20 degrees. Less likel
 (--blind-p 0.25) touched more and were no faster. Among people who do not give way this is the
 best set of flags so far; it is not the default (tb3_brain.launch.py keeps Nav2's sensors and no
 reverse), and the people here never give way.
+
+== The --blind-range 1.5 set as the default: among people who give way, and with none ==
+The same flags (reverse:=true imu:=true --radius 0.22 --sigma-growth 0.05 --response 0.3 --limits
+0.5,0,0.5,1.9 --blind-speed 0.8 --blind-run 1.0 --blind-lanes --blind-range 1.5), three runs each,
+scored by the real pose; the Nav2 rows and the old brain rows are from above:
+  run                                             reached  time a run (runs)          path     nearest person  touching
+  people who give way (--give-way 0.8):
+  Nav2, 3 runs                                     15/15    55.8 s (54.3-58.8)         17.4 m   0.55 m          none
+  brain, old defaults + imu, 3 runs                15/15    83.9 s (74.4-94.6)         25.6 m   0.35 m          2 legs (2.5 s)
+  brain, this set, 3 runs                          15/15    77.0 s (79.1 79.4 72.5)    25.0 m   0.47 m          none
+  brain, this set told the rule (--give-way 0.8)   15/15    57.9 s (58.1 49.2 66.4)    19.6 m   0.59 m          none
+  no people (the static baseline, tb3_gazebo_compare.txt):
+  Nav2, 3 runs                                     15/15    85.9 s (72.7-111.4)        18.1 m
+  brain, old defaults, 3 runs                      15/15    49.6 s (46.8-54.2)         17.0 m
+  brain, this set, 3 runs                          15/15    40.8 s (39.8 42.1 40.5)    17.3 m
+No goal missed, none stopped more than 0.26 m off, no lean over 1 degree, no relocalising. Among
+people who give way it touched no one (the old defaults 2 legs) and was 7 s faster than the old
+defaults, but still 21 s slower than Nav2: it plans as if they would not stand. Told their rule
+(--give-way 0.8, an upper bound, not a model) it was level with Nav2 (2 s slower; its fastest run
+of all, 49.2 s) and touched no one. With no people it was 9 s faster than the old defaults.
+It did no worse than the old defaults anywhere it was run, so tb3_brain.launch.py now defaults to
+it (brain_args, reverse:=true, imu:=true; imu needs robot_localization). --give-way stays off: it
+is the simulated people's own rule.

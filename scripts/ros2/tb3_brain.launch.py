@@ -7,8 +7,13 @@ Nav2's planner, controller, behaviours and BT navigator the brain serves
 `navigate_to_pose` and the rest; the lifecycle manager of Nav2's
 localization brings up map_server and AMCL as there.
 
-    ros2 launch scripts/ros2/tb3_brain.launch.py \\
-        brain:=target/release/examples/nav_brain brain_args:="--radius 0.25 --speed 0.5 --cell 0.1 --gate 0.5 --accel 0.3 --confirm 3 --wall-margin 0.15"
+    ros2 launch scripts/ros2/tb3_brain.launch.py brain:=target/release/examples/nav_brain
+
+The defaults (`BRAIN_ARGS`, `reverse:=true`, `imu:=true`) are the set that
+did best in `results/tb3_people_compare.txt`, among people who do not give
+way, people who do, and none. Until then they were `--radius 0.25 --speed
+0.5 --cell 0.1 --gate 0.5 --accel 0.3 --confirm 3 --wall-margin 0.15`,
+`reverse:=false` and `imu:=false`.
 
 `collision_monitor:=true` puts Nav2's collision monitor between the brain
 and the base, as Nav2's bringup has it. It is off by default: with the
@@ -46,6 +51,15 @@ from launch_ros.actions import Node
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import tb3_robot  # noqa: E402 (next to this file)
+
+# The brain's defaults: a 0.22 m robot (Nav2's robot_radius for the
+# waffle) that backs up as fast as it drives (reverse:=true), and people
+# who may be hidden from the laser only along the lanes seen walked, and
+# within 1.5 m (results/tb3_people_compare.txt).
+BRAIN_ARGS = ("--radius 0.22 --speed 0.5 --cell 0.1 --gate 0.5 --accel 0.3 --confirm 3 --wall-margin 0.15"
+              " --plan-budget-ms 200 --expansions 400000 --sigma-growth 0.05 --response 0.3"
+              " --limits 0.5,0,0.5,1.9 --blind-speed 0.8 --blind-run 1.0 --blind-lanes --blind-range 1.5")
+
 # Nav2's collision monitor as `nav2_params.yaml` has it for the TB3 (an
 # "approach" zone: slow or stop 1.2 s before the footprint would meet a
 # laser return), with the footprint given as a circle, since there is no
@@ -146,18 +160,18 @@ def generate_launch_description():
     return LaunchDescription(
         [
             DeclareLaunchArgument("brain", default_value="target/release/examples/nav_brain"),
-            DeclareLaunchArgument("brain_args", default_value="--radius 0.25 --speed 0.5 --cell 0.1 --gate 0.5 --accel 0.3 --confirm 3 --wall-margin 0.15"),
+            DeclareLaunchArgument("brain_args", default_value=BRAIN_ARGS),
             DeclareLaunchArgument("max_speed", default_value="0.5"),
             DeclareLaunchArgument("max_turn", default_value="1.9"),
             DeclareLaunchArgument("lookahead_s", default_value="0.8"),
-            DeclareLaunchArgument("reverse", default_value="false"),
+            DeclareLaunchArgument("reverse", default_value="true"),
             DeclareLaunchArgument("relocalise", default_value="false"),
             DeclareLaunchArgument("slip_check", default_value="false"),
             DeclareLaunchArgument("verify_goal", default_value="false"),
             # As Nav2's TB3 bringup: Nav2's collision monitor between the
             # brain's velocity and the robot.
             DeclareLaunchArgument("collision_monitor", default_value="false"),
-            DeclareLaunchArgument("imu", default_value="false"),
+            DeclareLaunchArgument("imu", default_value="true"),
             Node(
                 package="nav2_collision_monitor", executable="collision_monitor", output="screen",
                 parameters=[monitor_yaml], condition=monitor,

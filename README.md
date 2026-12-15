@@ -627,6 +627,9 @@ simulation and localization, the brain in Nav2's navigation's place).
 | Nav2 (MPPI, defaults, 0.5 m/s) | 15/15 | 85.9 s (72.7-111.4) | 18.1 m | 0.29 m | 0.32 m |
 | this brain (0.5 m/s, `tb3_brain.launch.py`) | 15/15 | **49.6 s** (46.8-54.2) | 17.0 m | 0.29 m | 0.19 m |
 
+(The brain row is the launch file's earlier defaults; its current ones
+took 40.8 s (39.8-42.1) on 17.3 m, 15/15: `results/tb3_people_compare.txt`.)
+
 There are no people in this world: here Nav2 is on home ground. The brain
 gets there sooner on shorter paths, its centre keeps as far from the
 walls as Nav2's, but its laser comes nearer things. The laser is not at
@@ -717,7 +720,13 @@ with the least contact of any run (3.1 s a run, Nav2 4.1 s), but took
 Looking for the hidden only within 1.5 m (`--blind-range 1.5`) kept
 that and was faster than Nav2: all 30 goals in 77.7 s a run (Nav2 24 of
 30 in 83.6 s), touching 2.2 s a run (Nav2 4.1 s) on 11 of 30 legs (Nav2
-10), the best so far among people who do not give way (not the default).
+10), the best so far among people who do not give way. Among people
+who give way the same set touched no one, 15 of 15 in 77.0 s a run
+(Nav2 55.8 s), and told how they give way (`--give-way 0.8`) 57.9 s,
+also with no contact; with no people 40.8 s (Nav2 85.9 s, the old
+defaults 49.6 s). It did no worse than the old defaults anywhere, so it
+is now `tb3_brain.launch.py`'s default (`reverse:=true imu:=true` and
+its `BRAIN_ARGS`; the runs below used the old ones unless they say).
 Among people who
 give way (`--give-way 0.8`: they stand while the robot is close in front
 of them) Nav2 took 55.8 s with no contact, the brain 83.9 s with 2 of 15
