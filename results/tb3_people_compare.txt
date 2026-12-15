@@ -441,3 +441,18 @@ But learnt, either way, it was no faster than not learning on these runs (74.6 a
 same reach, and the runs spread widely (49-107 s; the first four learning runs, mostly before it
 had learnt, averaged 67.2 s against the 77.0 s of the same flags before). Three runs a row do not
 tell a 10 s difference here. --learn-give-way stays off by default.
+
+== Why the runs spread (49-107 s) among people who give way ==
+Over the 22 runs above (the --blind-range 1.5 set, told, learning or not), the slow runs are slow on
+detours: a leg's time follows its path (4 m against 6-10 m), mostly on leg 1 (8.6-36.1 s, median
+19.0) and leg 5 (7.9-36.9 s); legs 2-4 spread 2-4 s. Leg 1 has two modes: the robot crosses the first
+lane (x = -0.55) 3.0-3.6 s after it sets off (7 runs, the leg 8.6-12.4 s), or 7.8-22.2 s after (15
+runs, 14.6-33.6 s). The people were where they were in both (the same start, to 0.1-0.2 m: their
+phases are fixed), and two runs (g88_2, 3.2 s; yb2, 12.6 s) were the same to the centimetre for 2 s.
+At 2.0-2.6 s, with person 2 coming down that lane ~1 s from the robot's way, one crossed in front of
+them, the other stopped and backed up 0.7 m (to the start). In each slow leg 1 the robot was moving
+backwards (-x) for 3.2-9.4 s while a person stood within 0.9 m of it for 1.2-9.4 s: they stood
+because the robot was in front of them, and it backed off them as if they would walk on, and then
+met the next person down the lane (the people walk on once it is out of their way). The fast runs
+moved backwards 1.2 s at most. What tips the first decision is not found (the planner's 200 ms
+budget is wall-clock time, and the tracker and the simulation's timing vary from run to run).
