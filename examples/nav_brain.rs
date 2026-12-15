@@ -72,7 +72,9 @@
 //!   to spread as fast as that uncertainty, up to M/S); `--sigma-growth
 //!   M/S` (0.15: how fast every forecast's position error grows);
 //!   `--person-radius M` (0.25: a tracked person's size to the planner,
-//!   with room for being late on the plan);
+//!   with room for being late on the plan); `--flow-cost W` (0: off; where
+//!   tracked people have walked costs up to W more per second to be in,
+//!   so the robot does not wait or go along there: `support/flow.rs`);
 //!   `--blind-speed M/S`
 //!   (0: off; someone may be where the laser cannot see: at each edge of
 //!   what is hidden within `--blind-range M`, 3, deep enough to hide a
@@ -89,6 +91,8 @@
 
 #[path = "support/blind.rs"]
 mod blind;
+#[path = "support/flow.rs"]
+mod flow;
 #[path = "support/give_way.rs"]
 mod give_way;
 #[path = "support/nav2.rs"]
@@ -110,7 +114,7 @@ use robot_stack::foresight::{
     AgentForecast, ForecastSet, TimedState, TrajectoryMode, WorldForecast,
 };
 use robot_stack::navigation::{
-    BodyLimits, KinematicLimits, NavProblem, SpaceTimeAstar, Trajectory3, VoxelGrid,
+    BodyLimits, CostField, KinematicLimits, NavProblem, SpaceTimeAstar, Trajectory3, VoxelGrid,
 };
 use robot_stack::perception::{Cartesian3DTrackerConfig, Track3DSnapshot, TrackLifecycleState};
 use sense::{Laser, Senses};
@@ -283,6 +287,7 @@ struct Options {
     velocity_sigma: f64,
     sigma_growth: f64,
     person_radius: f64,
+    flow_cost: f64,
     give_way_m: f64,
     blind: Blind,
     detect: Detect,
@@ -329,6 +334,7 @@ impl Options {
             velocity_sigma: flag("--velocity-sigma", 0.0),
             sigma_growth: flag("--sigma-growth", 0.15),
             person_radius: flag("--person-radius", PED_RADIUS_M),
+            flow_cost: flag("--flow-cost", 0.0),
             give_way_m: flag("--give-way", 0.0),
             blind: Blind {
                 speed_mps: flag("--blind-speed", 0.0),
@@ -572,10 +578,11 @@ fn plan(
     problem: &NavProblem,
     vel: DVec3,
     yaw: f64,
+    field: Option<&CostField>,
 ) -> Result<Trajectory3, robot_stack::foresight::ForesightError> {
     let free_start = planner.response_s <= 0.0 && planner.body_limits.is_none();
     if hard_expansions == 0 || !free_start {
-        return planner.plan_from_pose(problem, vel, yaw);
+        return planner.plan_from_pose_with(problem, vel, yaw, field);
     }
     let hard = SpaceTimeAstar {
         max_expansions: hard_expansions,
@@ -583,7 +590,7 @@ fn plan(
         partial_on_budget: false,
         ..*planner
     };
-    match hard.plan_from_pose(problem, vel, yaw) {
+    match hard.plan_from_pose_with(problem, vel, yaw, field) {
         Err(robot_stack::foresight::ForesightError::NoSolution(_)) => {
             planner.plan_least_risk(problem)
         }
@@ -701,11 +708,11 @@ fn reply_plan(
     planner: &SpaceTimeAstar,
     hard_expansions: usize,
     problem: &NavProblem,
-    vel: DVec3,
-    yaw: f64,
+    (vel, yaw): (DVec3, f64),
+    field: Option<&CostField>,
 ) {
     let started = std::time::Instant::now();
-    match plan(planner, hard_expansions, problem, vel, yaw) {
+    match plan(planner, hard_expansions, problem, vel, yaw, field) {
         Ok(tr) => {
             let points = sample(&tr, problem.start_t_s);
             // The plan's highest collision probability on its own forecast
@@ -745,14 +752,14 @@ fn reply_path(
     hard_expansions: usize,
     problem: &NavProblem,
     from_given: bool,
-    vel: DVec3,
-    yaw: f64,
+    (vel, yaw): (DVec3, f64),
+    field: Option<&CostField>,
 ) {
     let started = std::time::Instant::now();
     let found = if from_given {
         planner.plan(problem)
     } else {
-        plan(planner, hard_expansions, problem, vel, yaw)
+        plan(planner, hard_expansions, problem, vel, yaw, field)
     };
     match found {
         Ok(tr) => {
@@ -813,6 +820,7 @@ fn main() {
         velocity_sigma,
         sigma_growth,
         person_radius,
+        flow_cost,
         give_way_m,
         blind,
         detect,
@@ -835,6 +843,7 @@ fn main() {
     let (mut map, mut goal): (Option<Map>, Option<DVec3>) = (None, None);
     // The last plan sent, [t, x, y]: where people who give way see the robot.
     let mut last_plan: Vec<[f64; 3]> = Vec::new();
+    let mut flow = flow::Flow::new(flow_cost);
     let mut out = std::io::stdout().lock();
     for line in std::io::stdin().lock().lines() {
         let line = line.expect("stdin");
@@ -865,7 +874,9 @@ fn main() {
         let ranges = sense(&mut senses, &v, map, (o, yaw, t), &laser, &detect);
         // The tracks the forecast is made of (not tentative ones).
         let people = map.off_walls(&senses.snapshots);
-        let mut reply = serde_json::json!({ "tracks": tracks(&people) });
+        let seen = tracks(&people);
+        flow.observe(&map.grid, &seen, t);
+        let mut reply = serde_json::json!({ "tracks": seen });
         // A speed limit for this frame's plans (a speed zone the robot is in).
         let speed = v["max_speed"]
             .as_f64()
@@ -917,8 +928,8 @@ fn main() {
                 &planner,
                 hard_expansions,
                 &problem(o, g),
-                vel,
-                yaw,
+                (vel, yaw),
+                flow.field(),
             );
         }
         if let Some(to) = path_to {
@@ -930,8 +941,8 @@ fn main() {
                 hard_expansions,
                 &problem,
                 from.is_some(),
-                vel,
-                yaw,
+                (vel, yaw),
+                flow.field(),
             );
         }
         if want_plan {
