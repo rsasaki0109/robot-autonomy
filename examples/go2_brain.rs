@@ -153,6 +153,7 @@ fn main() {
     out.flush().expect("flush");
 
     let laser = Laser {
+        fit_m: 0.0,
         beams: 360,
         range_m: 8.0,
         noise_m: 0.0,

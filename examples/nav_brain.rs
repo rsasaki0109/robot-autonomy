@@ -99,7 +99,10 @@
 //!   by branch, instead of standing for its last plan; robot_navigation's
 //!   `SpaceTimeAstar::give_way_m`); `--turn-at-walls` (people's forecasts
 //!   turn where they would walk within 0.35 m of a wall: to a side people
-//!   have been seen walking, else back: `support/turn.rs`). On real lidar in a crowd `--gate 0.5
+//!   have been seen walking, else back: `support/turn.rs`); `--fit-radius
+//!   M` (0: off; a person on a scan is the centre of the circle of radius
+//!   M best through their points, not their mean pushed 0.2 m from the
+//!   robot: `support/sense.rs`). On real lidar in a crowd `--gate 0.5
 //!   --accel 0.3 --confirm 3` keeps tracks from jumping between people.
 //!
 //! ```bash
@@ -326,6 +329,7 @@ struct Options {
     learn_give_way: bool,
     give_way_search: bool,
     turn_at_walls: bool,
+    fit_radius: f64,
     give_way_memory: Option<std::path::PathBuf>,
     blind: Blind,
     detect: Detect,
@@ -397,6 +401,7 @@ impl Options {
             learn_give_way: args.iter().any(|a| a == "--learn-give-way"),
             give_way_search: args.iter().any(|a| a == "--give-way-search"),
             turn_at_walls: args.iter().any(|a| a == "--turn-at-walls"),
+            fit_radius: flag("--fit-radius", 0.0),
             give_way_memory: args
                 .iter()
                 .position(|a| a == "--give-way-memory")
@@ -906,6 +911,7 @@ const LASER: Laser = Laser {
     range_m: 8.0,
     noise_m: 0.0,
     legs: false,
+    fit_m: 0.0,
 };
 
 fn main() {
@@ -935,12 +941,16 @@ fn main() {
         learn_give_way,
         give_way_search,
         turn_at_walls,
+        fit_radius,
         give_way_memory,
         blind,
         detect,
         ..
     } = options;
-    let laser = LASER;
+    let laser = Laser {
+        fit_m: fit_radius,
+        ..LASER
+    };
     let mut senses = Senses::with_tracker(laser, tracker_config(gate, accel, confirm, lost_s));
     let config = forecast_config(person_radius, sigma_growth, velocity_sigma);
     let (mut map, mut goal): (Option<Map>, Option<DVec3>) = (None, None);

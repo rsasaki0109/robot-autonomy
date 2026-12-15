@@ -53,6 +53,10 @@ pub(crate) struct Laser {
     pub(crate) noise_m: f64,
     /// At knee height: people are legs.
     pub(crate) legs: bool,
+    /// With > 0, a person (not legs) is the centre of the circle of this
+    /// radius (m) that best fits their cluster's points, instead of the
+    /// points' mean pushed a fixed way from the robot.
+    pub(crate) fit_m: f64,
 }
 
 impl Laser {
@@ -62,6 +66,7 @@ impl Laser {
             range_m: env_f("SENSE_RANGE_M", 8.0),
             noise_m: env_f("SENSE_NOISE_M", 0.02),
             legs: env_f("SENSE_LEGS", 0.0) > 0.0,
+            fit_m: env_f("SENSE_FIT_M", 0.0),
         }
     }
 
@@ -219,9 +224,44 @@ pub(crate) fn detect(laser: &Laser, o: DVec3, ranges: &[(f64, f64)]) -> Vec<DVec
         .map(|c| {
             let mean = c.iter().copied().sum::<DVec3>() / c.len() as f64;
             let away = (mean - o).truncate().normalize_or_zero().extend(0.0);
-            mean + away * push
+            if laser.fit_m > 0.0 && !laser.legs {
+                fit_circle(&c, mean + away * laser.fit_m, laser.fit_m, o)
+            } else {
+                mean + away * push
+            }
         })
         .collect()
+}
+
+/// The centre of the circle of `radius` through `points` in the least
+/// squares sense, from `start` (each step moves it to the mean of where
+/// each point says the centre is: `radius` from it, the way the centre
+/// lies now). Kept on the far side of the points from the robot at `o`:
+/// the laser sees a body's near side.
+fn fit_circle(points: &[DVec3], start: DVec3, radius: f64, o: DVec3) -> DVec3 {
+    let mean = points.iter().copied().sum::<DVec3>() / points.len() as f64;
+    let mut c = start;
+    for _ in 0..10 {
+        let next = points
+            .iter()
+            .map(|p| *p + (c - *p).normalize_or_zero() * radius)
+            .sum::<DVec3>()
+            / points.len() as f64;
+        if next.distance(c) < 1e-4 {
+            c = next;
+            break;
+        }
+        c = next;
+    }
+    let ray = (mean - o).truncate();
+    let beyond = (c - mean).truncate().dot(ray.normalize_or_zero());
+    // A fit that comes nearer than the points, or more than a radius
+    // beyond them, is no fit (too few points or too straight a cluster).
+    if (0.0..=radius).contains(&beyond) {
+        c
+    } else {
+        start
+    }
 }
 
 /// Each person's velocity from their nearest place `dt_s` before.
@@ -464,5 +504,35 @@ fn report(senses: &Senses) {
     if std::env::var_os("SENSE_STATS").is_some() {
         let s = senses.stats;
         eprintln!("SENSE {} {} {} {} {:.4}", s.0, s.1, s.2, s.3, s.4);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_circle_fit_finds_a_body_seen_from_the_side() {
+        // A 0.2 m body at (2, 1), seen from the origin: the laser's hits on
+        // its near side, 1 degree apart.
+        let (c, r) = (DVec3::new(2.0, 1.0, 0.0), 0.2);
+        let mut points = Vec::new();
+        for k in -40..=40 {
+            let a = (c.y.atan2(c.x)) + f64::from(k).to_radians();
+            let u = DVec3::new(a.cos(), a.sin(), 0.0);
+            // The nearer crossing of the ray with the circle.
+            let b = u.dot(c);
+            let disc = b * b - (c.length_squared() - r * r);
+            if disc >= 0.0 {
+                points.push(u * (b - disc.sqrt()));
+            }
+        }
+        let mean = points.iter().copied().sum::<DVec3>() / points.len() as f64;
+        let away = mean.normalize();
+        let fit = fit_circle(&points, mean + away * r, r, DVec3::ZERO);
+        assert!(fit.distance(c) < 0.01, "fit {fit}");
+        // The points' mean pushed 0.2 m from the robot is 0.046 m off.
+        let old = (mean + away * 0.2).distance(c);
+        assert!(old > 0.04, "{old}");
     }
 }
