@@ -83,6 +83,7 @@ limit, otherwise `base + multiplier * value`).
 import collections
 import json
 import math
+import os
 import shlex
 import subprocess
 import threading
@@ -646,9 +647,16 @@ class Brain(LifecycleNode):
         """Feed the brain scans (at most 10 a second), asking for a plan
         every `replan_s`, until cleaned up."""
 
+        # BRAIN_FRAMES=FILE: everything sent to the brain, one JSON a
+        # line, to replay it (`nav_brain < FILE`).
+        record = open(os.environ["BRAIN_FRAMES"], "w") if os.environ.get("BRAIN_FRAMES") else None
+
         def send(obj):
-            proc.stdin.write(json.dumps(obj) + "\n")
+            line = json.dumps(obj) + "\n"
+            proc.stdin.write(line)
             proc.stdin.flush()
+            if record is not None:
+                record.write(line)
 
         try:
             self.think_with(proc, send)

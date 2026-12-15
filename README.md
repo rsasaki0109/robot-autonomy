@@ -735,6 +735,11 @@ it among people who do (in the second run: they stand within ~0.7-0.9 m,
 against 20). Planning on what it learnt was not measurably faster in
 three runs (74 s a run against 77 s; told their rule, 58 s): the runs
 spread from 49 s to 107 s. It stays off by default.
+The spread is detours: on the first leg the robot either crosses in
+front of a person ~1 s off or backs off and waits, and later people who
+stand for it close its way, and it goes the long way round while they
+wait for it (`results/tb3_people_compare.txt`; `BRAIN_FRAMES=FILE`
+records what `brain_node.py` sends the brain, to replay it).
 Among people who
 give way (`--give-way 0.8`: they stand while the robot is close in front
 of them) Nav2 took 55.8 s with no contact, the brain 83.9 s with 2 of 15

@@ -456,3 +456,17 @@ because the robot was in front of them, and it backed off them as if they would 
 met the next person down the lane (the people walk on once it is out of their way). The fast runs
 moved backwards 1.2 s at most. What tips the first decision is not found (the planner's 200 ms
 budget is wall-clock time, and the tracker and the simulation's timing vary from run to run).
+What the brain saw, replayed (brain_node.py BRAIN_FRAMES=FILE records everything it sends to
+nav_brain; the recorded frames replayed into nav_brain with other flags show what it would have
+planned on the same tracks). Three recorded runs (63.0, 64.7, 66.1 s), 107-112 plans each: 7, 15 and
+10 plans had the robot farther from the goal after 1 s. 1 of these 32 was a plan cut short by the
+200 ms budget (a partial plan heading off the goal); the rest were whole plans, and with the hidden
+people off, with --give-way 0.8, or with tracks under 0.3-0.5 m/s forecast standing (a person
+standing for the robot drifts at 0.1-0.2 m/s on the tracker) 2-4 of them were left, the same frames.
+Most were people standing for the robot in its way: rf2 34.0-35.8 s, a person standing (0.04-0.07
+m/s) 0.75 m in front of the robot, between it and its goal, and four plans in a row going the long
+way round; rf3 65.6-66.8 s the same. They stand because the robot is in front of them, and walk on
+once it is not; forecast standing, they close its way; forecast giving way on its last plan
+(--give-way), what they do flips with the plan. A forecast that takes the plan's effect on people
+into account (planning jointly) is what would tell the robot to step out of their way for a moment
+instead; not tried.
