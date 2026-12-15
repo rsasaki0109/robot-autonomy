@@ -90,7 +90,11 @@
 //!   out at M/S in any direction the map leaves open for `--blind-run M`,
 //!   0.4; `support/blind.rs`); `--give-way M` (0: off; people stand while
 //!   the robot's last plan has it within M m in front of them, and walk on
-//!   after: `support/give_way.rs`). On real lidar in a crowd `--gate 0.5
+//!   after: `support/give_way.rs`); `--learn-give-way` (without
+//!   `--give-way`: its M learnt from how close in front of tracked people
+//!   the robot was when they stood, 0 until they have: `support/yielding.rs`;
+//!   each reply has the M used as `"give_way_m"`; `--give-way-memory FILE`
+//!   keeps what was seen from one run to the next). On real lidar in a crowd `--gate 0.5
 //!   --accel 0.3 --confirm 3` keeps tracks from jumping between people.
 //!
 //! ```bash
@@ -113,6 +117,8 @@ mod nav2;
 mod sense;
 #[path = "support/thor.rs"]
 mod thor;
+#[path = "support/yielding.rs"]
+mod yielding;
 
 use std::collections::HashSet;
 use std::io::{BufRead, Write};
@@ -304,6 +310,8 @@ struct Options {
     lead_s: f64,
     blind_lanes: bool,
     give_way_m: f64,
+    learn_give_way: bool,
+    give_way_memory: Option<std::path::PathBuf>,
     blind: Blind,
     detect: Detect,
 }
@@ -371,6 +379,12 @@ impl Options {
             lead_s: flag("--lead-s", 0.0),
             blind_lanes: args.iter().any(|a| a == "--blind-lanes"),
             give_way_m: flag("--give-way", 0.0),
+            learn_give_way: args.iter().any(|a| a == "--learn-give-way"),
+            give_way_memory: args
+                .iter()
+                .position(|a| a == "--give-way-memory")
+                .and_then(|i| args.get(i + 1))
+                .map(std::path::PathBuf::from),
             blind: Blind {
                 speed_mps: flag("--blind-speed", 0.0),
                 p: flag("--blind-p", 0.5),
@@ -731,6 +745,37 @@ fn with_hidden(
     forecast
 }
 
+/// `--give-way`'s reach, or with `--learn-give-way` (and no `--give-way`)
+/// what this frame's people add to what has been seen of them giving way
+/// (`support/yielding.rs`).
+fn learnt_give_way(
+    yielding: &mut yielding::Yielding,
+    learn: bool,
+    people: &[Track3DSnapshot],
+    (robot, t): (DVec3, f64),
+    given_m: f64,
+) -> f64 {
+    if !learn || given_m > 0.0 {
+        return given_m;
+    }
+    let seen: Vec<yielding::Seen> = people
+        .iter()
+        .filter(|s| s.lifecycle == TrackLifecycleState::Confirmed)
+        .map(|s| {
+            let (p, v) = (s.position, s.velocity);
+            (s.track_id.value(), [p[0], p[1]], [v[0], v[1]])
+        })
+        .collect();
+    let before = yielding.reach_m();
+    yielding.observe(&seen, [robot.x, robot.y], t);
+    let reach = yielding.reach_m();
+    if (reach - before).abs() > 1e-9 {
+        let (stood, passed) = yielding.counts();
+        eprintln!("nav_brain: at {t:.1} s people give way within {reach:.2} m ({stood} stood for the robot, {passed} walked on past)");
+    }
+    reach
+}
+
 fn tracks(snapshots: &[Track3DSnapshot]) -> Vec<[f64; 4]> {
     snapshots
         .iter()
@@ -864,6 +909,8 @@ fn main() {
         lead_s,
         blind_lanes,
         give_way_m,
+        learn_give_way,
+        give_way_memory,
         blind,
         detect,
         ..
@@ -875,6 +922,7 @@ fn main() {
     // The last plan sent, [t, x, y]: where people who give way see the robot.
     let mut last_plan: Vec<[f64; 3]> = Vec::new();
     let mut flow = flow::Flow::new(flow_cost, blind_lanes);
+    let mut yielding = yielding::Yielding::new(give_way_memory);
     let mut out = std::io::stdout().lock();
     for line in std::io::stdin().lock().lines() {
         let line = line.expect("stdin");
@@ -903,7 +951,9 @@ fn main() {
         let people = map.off_walls(&senses.snapshots);
         let seen = tracks(&people);
         flow.observe(&map.grid, &seen, t);
-        let mut reply = serde_json::json!({ "tracks": seen });
+        let give_way_m =
+            learnt_give_way(&mut yielding, learn_give_way, &people, (o, t), give_way_m);
+        let mut reply = serde_json::json!({ "tracks": seen, "give_way_m": give_way_m });
         // A speed limit for this frame's plans (a speed zone the robot is in).
         let speed = v["max_speed"]
             .as_f64()

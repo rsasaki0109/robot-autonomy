@@ -727,6 +727,14 @@ also with no contact; with no people 40.8 s (Nav2 85.9 s, the old
 defaults 49.6 s). It did no worse than the old defaults anywhere, so it
 is now `tb3_brain.launch.py`'s default (`reverse:=true imu:=true` and
 its `BRAIN_ARGS`; the runs below used the old ones unless they say).
+Learning whether people give way from watching them (`nav_brain
+--learn-give-way --give-way-memory FILE`, new: did a person with the
+robot in front stand, or walk on past it; kept from run to run) learnt
+it among people who do (in the second run: they stand within ~0.7-0.9 m,
+22 times stood, none walked on) and nothing among people who do not (3
+against 20). Planning on what it learnt was not measurably faster in
+three runs (74 s a run against 77 s; told their rule, 58 s): the runs
+spread from 49 s to 107 s. It stays off by default.
 Among people who
 give way (`--give-way 0.8`: they stand while the robot is close in front
 of them) Nav2 took 55.8 s with no contact, the brain 83.9 s with 2 of 15

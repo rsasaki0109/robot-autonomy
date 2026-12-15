@@ -409,3 +409,35 @@ of all, 49.2 s) and touched no one. With no people it was 9 s faster than the ol
 It did no worse than the old defaults anywhere it was run, so tb3_brain.launch.py now defaults to
 it (brain_args, reverse:=true, imu:=true; imu needs robot_localization). --give-way stays off: it
 is the simulated people's own rule.
+
+== Learning whether people give way (nav_brain --learn-give-way --give-way-memory FILE) ==
+support/yielding.rs counts encounters: a tracked person with the robot in front of them (within 70
+degrees of the way they last walked, 1.5 m) either stood (0.5 s under 0.15 m/s, the robot 0.4 m or
+more away; its distance kept) or walked on to within 0.4 m of it. With 3 or more stood and at least
+twice as many stood as walked on, of the last 50, people are taken to stand within the lower quartile
+of those distances (support/give_way.rs then plans on it); otherwise not at all. A memory file keeps
+the encounters from run to run: one run gives only ~3. Counting time by distance instead (first
+try) never learnt: people walk through the 0.6-1.0 m band before they stop.
+On the true positions, people who give way stood ~3 times a run (0.5-0.75 m) and walked on none;
+people who do not, none and ~5. Online, from the tracker (the set above plus the flags, real pose):
+  run                                                   reached  time a run (runs)             path    nearest   touching
+  people who give way (--give-way 0.8):
+  not learning (above)                                   15/15    77.0 s (79.1 79.4 72.5)       25.0 m  0.47 m    none
+  learning, empty memory, 4 runs in a row                20/20    67.2 s (64.8 67.2 62.8 74.0)  22.0 m  0.53 m    none
+  learnt from the start, upper quartile (0.85-0.87 m)    15/15    74.6 s (80.2 79.6 63.9)       23.9 m  0.35 m    1 leg (1.2 s)
+  learnt from the start, lower quartile (0.69-0.70 m)    15/15    73.6 s (76.0 58.4 86.5)       24.2 m  0.54 m    none
+  told 0.7 m (--give-way 0.7)                            15/15    62.7 s (61.0 55.2 71.9)       20.9 m  0.45 m    none
+  told 0.8 m, their rule (above)                         15/15    57.9 s (58.1 49.2 66.4)       19.6 m  0.59 m    none
+  told 0.88 m                                            15/15    77.2 s (64.4 60.4 106.7)      23.8 m  0.51 m    none
+  people who do not give way, learning, empty memory, 4  19/20    84.5 s (77.3 89.1 56.2 115.2) 25.6 m  0.01 m    8 legs (21.5 s)
+What it learnt: in the second run (34 s in) 0.88 m from 3 stood and none walked on (upper
+quartile), and kept 0.85-0.88 m; 22 stood and none walked on by the end; the tracked distances read
+0.05-0.09 m over the true ones (16 encounters: 0.61-0.88 m tracked, 0.56-0.79 m true). Among people
+who do not give way it never learnt anything (3 stood, 20 walked on): its plans there were the
+default's (the knock-over, 173 degrees, and the 12.9 s touching of the 4th run included).
+Told too far (0.88 m) was slower than told right or too near, so the reach is the lower quartile.
+But learnt, either way, it was no faster than not learning on these runs (74.6 and 73.6 s against
+77.0 s), where told 0.7-0.8 m it was (58-63 s). Not explained: the forecast is the same as told the
+same reach, and the runs spread widely (49-107 s; the first four learning runs, mostly before it
+had learnt, averaged 67.2 s against the 77.0 s of the same flags before). Three runs a row do not
+tell a 10 s difference here. --learn-give-way stays off by default.
