@@ -40,7 +40,7 @@ ROWS = [
     ("map", "one floor", "floors, stairs, lifts"),
     ("goal", "a pose", "\"bring me the book from upstairs\""),
     ("THÖR, 197 crossings", "54 / 91 collisions (DWB / MPPI)", "3 collisions, on its own laser"),
-    ("Gazebo, 6 x 5 goals", "24 reached, 84 s, 10 touching", "28 reached, 70 s, 14 touching"),
+    ("Gazebo, 6 x 5 goals", "24 reached, 84 s, 25 s touching", "30 reached, 78 s, 13 s touching"),
 ]
 
 
