@@ -302,3 +302,20 @@ Four runs were the fastest yet (47.6-57.5 s). In two a person pushed the robot (
 contact) and its pose went wrong by 0.7-3.3 m while it believed itself within 0.3 m of the goal:
 two legs cancelled at 240 s, four said SUCCEEDED 0.7-3.3 m off. The first leg still touched in 5 of
 6. Neither is the default.
+
+== What broke the pose, and checking it at the goal (brain_node verify_goal:=true) ==
+In the two runs above whose pose went wrong, the laser read 3-15 cm all round for tens of seconds
+(in br2 from 105 s to the end, 310 of 360 beams under 0.35 m): a person walking on through the robot
+had most likely knocked it over. No search for the pose helps a robot on its side. tb3_compare now
+records how far the robot leaned on each leg (tilt_deg, from Gazebo): 0.3-1.6 degrees on a leg
+without contact, 12-13 on four of the five legs with one.
+verify_goal (new, off by default): at the goal, standing, if under 60 % of the scan lies on the
+map's walls, search for the pose within 1 m that fits (75 % or more), hand it to AMCL and go on to
+the goal, or else abort instead of SUCCEEDED. Three runs on top of the body above: 15/15, 57.0 57.9
+73.8 s, 5 legs touching; no knock-over, and the check never fired (no false alarm either).
+Kidnapped, without people (put 1.9 m away, a quarter turn round, on the first leg): AMCL's pose slid
+to the arena turned half round (belief about minus the real pose), where the scan fits the map as
+well (96-99 %): the sandbox is the same turned half round. The check relocalised once (1.12 m) and
+then passed, and the brain said SUCCEEDED on all five goals 4.3-4.5 m off. Nothing that compares
+the scan with this map can tell those two poses apart; verify_goal catches only a pose the scan does
+not fit, not one in the map's twin.

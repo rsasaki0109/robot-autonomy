@@ -698,6 +698,11 @@ Planning for a body that takes 0.3 s to change speed and backs up
 (median 56.7 s), but in two of six a person pushed the robot and its
 pose went 0.7-3.3 m wrong; the first leg, where the robot meets a
 person at the first lane every run, still touched in 5 of 6.
+In those two runs a person had most likely knocked the robot over (its
+laser saw the floor); `tb3_compare` now records the lean. Checking the
+scan fits the map before SUCCEEDED (`brain_node verify_goal:=true`, new)
+never fired in three runs; kidnapped, the robot's pose slid to the
+sandbox turned half round, where the scan fits as well, so it passed.
 Among people who
 give way (`--give-way 0.8`: they stand while the robot is close in front
 of them) Nav2 took 55.8 s with no contact, the brain 83.9 s with 2 of 15
