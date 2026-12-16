@@ -102,7 +102,10 @@
 //!   have been seen walking, else back: `support/turn.rs`); `--fit-radius
 //!   M` (0: off; a person on a scan is the centre of the circle of radius
 //!   M best through their points, not their mean pushed 0.2 m from the
-//!   robot: `support/sense.rs`). On real lidar in a crowd `--gate 0.5
+//!   robot: `support/sense.rs`); `--footprint '[[x, y], ...]'` (Nav2's
+//!   `footprint`: the robot's outline in its own frame, checked at each
+//!   move's heading; a `{"footprint": [[x, y], ...]}` line changes it while
+//!   running, `[]` goes back to round `--radius`). On real lidar in a crowd `--gate 0.5
 //!   --accel 0.3 --confirm 3` keeps tracks from jumping between people.
 //!
 //! ```bash
@@ -142,7 +145,8 @@ use robot_stack::foresight::{
     AgentForecast, ForecastSet, TimedState, TrajectoryMode, WorldForecast,
 };
 use robot_stack::navigation::{
-    BodyLimits, CostField, KinematicLimits, NavProblem, SpaceTimeAstar, Trajectory3, VoxelGrid,
+    BodyLimits, CostField, Footprint, KinematicLimits, NavProblem, SpaceTimeAstar, Trajectory3,
+    VoxelGrid,
 };
 use robot_stack::perception::{Cartesian3DTrackerConfig, Track3DSnapshot, TrackLifecycleState};
 use sense::{Laser, Senses};
@@ -330,6 +334,7 @@ struct Options {
     give_way_search: bool,
     turn_at_walls: bool,
     fit_radius: f64,
+    footprint: Option<Footprint>,
     give_way_memory: Option<std::path::PathBuf>,
     blind: Blind,
     detect: Detect,
@@ -402,6 +407,8 @@ impl Options {
             give_way_search: args.iter().any(|a| a == "--give-way-search"),
             turn_at_walls: args.iter().any(|a| a == "--turn-at-walls"),
             fit_radius: flag("--fit-radius", 0.0),
+            footprint: value("--footprint")
+                .map(|s| Footprint::parse(s).expect("--footprint '[[x, y], ...]'")),
             give_way_memory: args
                 .iter()
                 .position(|a| a == "--give-way-memory")
@@ -642,18 +649,17 @@ struct Detect {
 /// no body response or limits, so the start's velocity does not matter):
 /// the search that rejects risk gets only that many cells, and when it
 /// finds no plan the least-risk search gets the full budget; without it,
-/// both get the full budget.
+/// both get the full budget. With a `footprint` the full search does all.
 fn plan(
     planner: &SpaceTimeAstar,
     hard_expansions: usize,
     problem: &NavProblem,
-    vel: DVec3,
-    yaw: f64,
-    field: Option<&CostField>,
+    (vel, yaw): (DVec3, f64),
+    (field, footprint): (Option<&CostField>, Option<&Footprint>),
 ) -> Result<Trajectory3, robot_stack::foresight::ForesightError> {
     let free_start = planner.response_s <= 0.0 && planner.body_limits.is_none();
-    if hard_expansions == 0 || !free_start {
-        return planner.plan_from_pose_with(problem, vel, yaw, field);
+    if hard_expansions == 0 || !free_start || footprint.is_some() {
+        return planner.plan_with_footprint(problem, (vel, yaw), field, footprint);
     }
     let hard = SpaceTimeAstar {
         max_expansions: hard_expansions,
@@ -825,10 +831,10 @@ fn reply_plan(
     hard_expansions: usize,
     problem: &NavProblem,
     (vel, yaw): (DVec3, f64),
-    field: Option<&CostField>,
+    shape: (Option<&CostField>, Option<&Footprint>),
 ) {
     let started = std::time::Instant::now();
-    match plan(planner, hard_expansions, problem, vel, yaw, field) {
+    match plan(planner, hard_expansions, problem, (vel, yaw), shape) {
         Ok(tr) => {
             let points = sample(&tr, problem.start_t_s);
             // The plan's highest collision probability on its own forecast
@@ -869,13 +875,15 @@ fn reply_path(
     problem: &NavProblem,
     from_given: bool,
     (vel, yaw): (DVec3, f64),
-    field: Option<&CostField>,
+    shape: (Option<&CostField>, Option<&Footprint>),
 ) {
     let started = std::time::Instant::now();
-    let found = if from_given {
-        planner.plan(problem)
-    } else {
-        plan(planner, hard_expansions, problem, vel, yaw, field)
+    let found = match (from_given, shape.1) {
+        (true, None) => planner.plan(problem),
+        (true, footprint) => {
+            planner.plan_with_footprint(problem, (DVec3::ZERO, 0.0), None, footprint)
+        }
+        (false, _) => plan(planner, hard_expansions, problem, (vel, yaw), shape),
     };
     match found {
         Ok(tr) => {
@@ -942,6 +950,7 @@ fn main() {
         give_way_search,
         turn_at_walls,
         fit_radius,
+        mut footprint,
         give_way_memory,
         blind,
         detect,
@@ -962,15 +971,8 @@ fn main() {
     for line in std::io::stdin().lock().lines() {
         let line = line.expect("stdin");
         let v: serde_json::Value = serde_json::from_str(&line).expect("json line");
-        if let Some(m) = v.get("map") {
-            map = Some(Map {
-                margin: wall_margin,
-                ..Map::from_json(m, unknown_is_wall, cell)
-            });
-            continue;
-        }
-        if let Some(g) = v.get("goal") {
-            goal = point(g);
+        let held = (&mut map, &mut goal, &mut footprint);
+        if setting(&v, held, (wall_margin, unknown_is_wall, cell)) {
             continue;
         }
         let Some(map) = &map else {
@@ -1042,7 +1044,7 @@ fn main() {
                 hard_expansions,
                 &problem(o, g),
                 (vel, yaw),
-                flow.field(),
+                (flow.field(), footprint.as_ref()),
             );
         }
         if let Some(to) = path_to {
@@ -1055,7 +1057,7 @@ fn main() {
                 &problem,
                 from.is_some(),
                 (vel, yaw),
-                flow.field(),
+                (flow.field(), footprint.as_ref()),
             );
         }
         if want_plan {
@@ -1067,6 +1069,28 @@ fn main() {
         writeln!(out, "{reply}").expect("stdout");
         out.flush().expect("flush");
     }
+}
+
+/// A line that sets the map, the goal or the footprint (and gets no reply):
+/// whether `v` was one.
+fn setting(
+    v: &serde_json::Value,
+    (map, goal, footprint): (&mut Option<Map>, &mut Option<DVec3>, &mut Option<Footprint>),
+    (margin, unknown_is_wall, cell): (f64, bool, f64),
+) -> bool {
+    if let Some(m) = v.get("map") {
+        *map = Some(Map {
+            margin,
+            ..Map::from_json(m, unknown_is_wall, cell)
+        });
+    } else if let Some(g) = v.get("goal") {
+        *goal = point(g);
+    } else if let Some(outline) = v.get("footprint") {
+        *footprint = Footprint::parse(&outline.to_string());
+    } else {
+        return false;
+    }
+    true
 }
 
 /// The robot's velocity in a frame (`vx`, `vy`; 0 if not given).

@@ -77,7 +77,16 @@ Nav2's `costmap_filter_info_server` publishes them; a keep-out mask's
 lethal cells (100) are walls to the brain, and a speed mask
 (percent or absolute) caps the speed, of the plan and of following it,
 where the robot is, as Nav2's speed filter does: 0 or unknown is no
-limit, otherwise `base + multiplier * value`).
+limit, otherwise `base + multiplier * value`), `footprint` ("": Nav2's
+costmap `footprint`, "[[x, y], ...]" in `base_frame`; the brain checks the
+outline at each move's heading, not a circle of its `--radius`),
+`footprint_padding` (0.01 m, as Nav2: each point moved this much
+outward along x and y). As Nav2's costmaps, the node takes a new outline
+on `footprint` (geometry_msgs/Polygon, an empty one: back to round) while
+it runs, as a robot that picks something up or opens a flap would send,
+and publishes the outline it plans with, where the robot is, on
+`published_footprint` (PolygonStamped in `map_frame`; 16 points round
+`--radius` without one) for Nav2's collision_monitor and RViz.
 """
 
 import collections
@@ -92,7 +101,17 @@ import time
 import numpy as np
 import rclpy
 from builtin_interfaces.msg import Duration
-from geometry_msgs.msg import Pose, PoseArray, PoseStamped, PoseWithCovarianceStamped, Twist, TwistStamped
+from geometry_msgs.msg import (
+    Point32,
+    Polygon,
+    PolygonStamped,
+    Pose,
+    PoseArray,
+    PoseStamped,
+    PoseWithCovarianceStamped,
+    Twist,
+    TwistStamped,
+)
 from nav2_msgs.action import (
     BackUp,
     ComputePathToPose,
@@ -167,6 +186,19 @@ E = ComputePathToPose.Result
 PLAN_ERRORS = (("start is blocked", E.START_OCCUPIED), ("goal is blocked", E.GOAL_OCCUPIED))
 
 
+def padded(outline, padding):
+    """A footprint with each point moved `padding` outward along x and y,
+    as Nav2's `padFootprint`."""
+    pad = lambda v: v + math.copysign(padding, v) if v != 0 else v
+    return [[pad(float(x)), pad(float(y))] for x, y in outline]
+
+
+def brain_flag(args, name, default):
+    """A number flag's value in the brain's arguments, or `default`."""
+    words = shlex.split(args)
+    return float(words[words.index(name) + 1]) if name in words[:-1] else default
+
+
 class Brain(LifecycleNode):
     def __init__(self):
         super().__init__("space_time_brain")
@@ -201,6 +233,14 @@ class Brain(LifecycleNode):
         self.relocalise = p("relocalise", False).value
         self.slip_check = p("slip_check", False).value
         self.verify_goal = p("verify_goal", False).value
+        self.padding = p("footprint_padding", 0.01).value
+        outline = p("footprint", "").value.strip()
+        self.footprint = padded(json.loads(outline), self.padding) if outline else None
+        self.sent_footprint = None
+        radius = brain_flag(self.brain_args, "--radius", 0.35)
+        self.round = [
+            [radius * math.cos(i * math.pi / 8), radius * math.sin(i * math.pi / 8)] for i in range(16)
+        ]
         self.odom_hist = collections.deque(maxlen=200)  # (t, x, y) of /odom
         self.scan_hist = collections.deque(maxlen=40)  # (t, ranges)
         self.slip_until = -math.inf
@@ -255,6 +295,8 @@ class Brain(LifecycleNode):
         self.cmd_pub = self.create_publisher(TwistStamped if self.stamped else Twist, cmd_topic, 10)
         self.path_pub = self.create_publisher(Path, "/plan", 10)
         self.people_pub = self.create_publisher(PoseArray, "/people", 10)
+        self.create_subscription(Polygon, "footprint", self.on_footprint, 10, callback_group=group)
+        self.footprint_pub = self.create_publisher(PolygonStamped, "published_footprint", 10)
         self.tf = Buffer()
         TransformListener(self.tf, self)
         self.create_timer(0.05, self.control, callback_group=group)
@@ -464,6 +506,11 @@ class Brain(LifecycleNode):
             self.odom_at = self.get_clock().now().nanoseconds * 1e-9
             stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
             self.odom_hist.append((stamp, msg.pose.pose.position.x, msg.pose.pose.position.y))
+
+    def on_footprint(self, msg):
+        outline = [[p.x, p.y] for p in msg.points]
+        with self.lock:
+            self.footprint = padded(outline, self.padding) if len(outline) >= 3 else None
 
     def on_goal_pose(self, msg):
         if not self.active:
@@ -691,6 +738,12 @@ class Brain(LifecycleNode):
                 send({"goal": None if goal is None else list(goal)})
                 self.sent_goal = goal
                 last_plan = -math.inf
+            with self.lock:
+                footprint = self.footprint
+            if footprint != self.sent_footprint:
+                send({"footprint": footprint or []})
+                self.sent_footprint = footprint
+                last_plan = -math.inf
             pose = None if scan is None else self.pose(scan.header.stamp)
             if pose is None:
                 time.sleep(0.01)
@@ -747,6 +800,7 @@ class Brain(LifecycleNode):
                     }
                 )
             send(frame)
+            self.publish_footprint(footprint or self.round, (x, y, yaw), scan.header.stamp)
             reply = json.loads(proc.stdout.readline())
             if request is not None:
                 request["reply"] = reply
@@ -781,6 +835,17 @@ class Brain(LifecycleNode):
                     if self.goal == goal and not self.following:
                         self.plan = reply.get("plan", [])
                 self.publish_path(reply.get("plan", []), scan.header.stamp)
+
+    def publish_footprint(self, outline, pose, stamp):
+        x, y, yaw = pose
+        c, s = math.cos(yaw), math.sin(yaw)
+        msg = PolygonStamped()
+        msg.header.frame_id = self.map_frame
+        msg.header.stamp = stamp
+        msg.polygon.points = [
+            Point32(x=float(x + c * px - s * py), y=float(y + s * px + c * py), z=0.0) for px, py in outline
+        ]
+        self.footprint_pub.publish(msg)
 
     def publish_people(self, tracks, stamp):
         msg = PoseArray()

@@ -16,8 +16,8 @@ categories = ["science::robotics"]
 # robo-planning uses the same `branch = "main"` specifier as robo-control.
 [dependencies]
 robot_foresight = { git = "https://github.com/rsasaki0109/robot-foresight", rev = "0be79eba2f4775317faafa2a314928fe74e23812" }
-robot_navigation = { git = "https://github.com/rsasaki0109/robot-navigation", rev = "75c44996de553395496da294165f32debad103aa", optional = true }
-robot_mission = { git = "https://github.com/rsasaki0109/robot-mission", rev = "975e5c5433958a704bd0f94581d159b9371719b2", optional = true }
+robot_navigation = { git = "https://github.com/rsasaki0109/robot-navigation", rev = "9bd7d5f1b4aef1f9575834c4df51de7a935c5c1b", optional = true }
+robot_mission = { git = "https://github.com/rsasaki0109/robot-mission", rev = "d35ec1c506e31b0c1c52c15fd9f41a978f0da6a3", optional = true }
 robot_manipulation = { git = "https://github.com/rsasaki0109/robot-manipulation", rev = "266d5b5b833b6ecb982f8a54b3ba3b182f944d44", optional = true }
 robot_locomotion = { git = "https://github.com/rsasaki0109/robot-locomotion", rev = "b494d21167ae9733732130879316eb0287447f01", optional = true }
 robo-planning = { git = "https://github.com/rsasaki0109/robot-planning", branch = "main", optional = true }

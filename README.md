@@ -597,6 +597,23 @@ short of things.
   limit holds where the robot is, as with Nav2's speed filter, so it
   enters at speed and slows within a control step. The brain also plans
   at that speed there.
+- **Footprint**, as Nav2's costmaps take it: the `footprint` parameter
+  (`"[[x, y], ...]"`, with `footprint_padding`), a new outline on the
+  `footprint` topic while running (geometry_msgs/Polygon; an empty one goes
+  back to round), and the outline in use where the robot is on
+  `published_footprint`, which Nav2's collision_monitor can follow with
+  `footprint_topic`. The brain checks the polygon at each move's heading,
+  as Smac does, rather than a circle round it (`--footprint` in
+  `nav_brain`; `robot_navigation::Footprint`). Checked so far without a
+  simulator ([output](results/footprint.txt)):
+  - Planning from (1, 1) to (5, 3) through a 0.7 m door: the 0.8 m x 0.3 m
+    outline plans, a 1.2 m x 0.9 m one finds no way, and `[]` goes back to
+    round.
+  - Over ROS: a Polygon sent on `footprint` reaches the brain padded, and
+    `published_footprint` turns with the robot.
+
+  It has not yet been driven in Gazebo. A trailer's hitch angle and outlines
+  that change along the plan (after a pickup) are still to come.
 
 Not there yet: costmap services, `compute_path_through_poses`, `wait` and
 `assisted_teleop`, a collision check of its own in the behaviours, and

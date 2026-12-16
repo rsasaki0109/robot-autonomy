@@ -1,0 +1,27 @@
+Footprint (Nav2's footprint / published_footprint), without a simulator.
+
+1. nav_brain --radius 0.2 --cell 0.1 --speed 0.5
+   A 6 m x 4 m map (0.05 m cells), a wall across at x = 3.0-3.2 m with a
+   0.7 m door (y 1.65-2.35); from (1, 1) to (5, 3); no people.
+   Lines in order, and what the brain replied (plan points, last point,
+   plan_error, plan_ms):
+
+   round (no footprint)                 31  [3.0, 2.06, 2.06]  -                              0
+   {"footprint": 0.8 m x 0.3 m}         31  [4.0, 2.06, 2.06]  -                              1
+   {"footprint": 1.2 m x 0.9 m}          0  -                  no solution: search space exhausted  213
+   {"footprint": []}  (round again)     31  [6.0, 2.06, 2.06]  -                              0
+
+   (The reply's plan is its first 3 s. That the long robot's whole plan
+   goes through the door facing it is robot_navigation's test
+   a_long_robot_turns_to_go_through_a_door_a_round_one_as_long_cannot.)
+
+2. brain_node.py, brain_args "--radius 0.22 --cell 0.1", footprint_padding
+   0.01 (default); an empty 4 m map, static TF map -> base_link at
+   (1, 1) facing 90 degrees, an empty /scan at 10 Hz.
+
+   published_footprint before any outline: 16 points, first (1.0, 1.22)
+   Polygon 0.8 m x 0.3 m on /footprint -> published_footprint
+     [(0.84, 1.41), (0.84, 0.59), (1.16, 0.59), (1.16, 1.41)]
+     (padded to 0.82 m x 0.32 m, turned 90 degrees)
+   brain got: {"footprint": [[0.41, 0.16], [-0.41, 0.16], [-0.41, -0.16], [0.41, -0.16]]}
+   empty Polygon -> brain got {"footprint": []}; published_footprint 16 points again
