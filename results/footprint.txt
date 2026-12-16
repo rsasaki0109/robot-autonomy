@@ -218,3 +218,32 @@ Footprint (Nav2's footprint / published_footprint), without a simulator.
      into a 0.7 m bay it must face out of, and fails the test without the
      heading). What keeps the load off the pillars in Gazebo is mostly how
      closely the robot follows its plan and AMCL's error, not the plan.
+
+7. Reaching a tight goal to 0.1 m.
+
+   Why the brain stood 0.14-0.16 m short of the last gap: nav_brain moved
+   the goal to the nearest cell free of the robot's radius (0.22 m, plus
+   half a cell's diagonal on its 0.1 m grid), which in that gap is
+   (-0.55, 0.95), 0.15 m from (-0.55, 1.1). With a footprint the planner
+   needs only the outline's inscribed radius free (it checks the outline
+   itself), so nav_brain now moves start and goal by that. Offline, from
+   (-0.55, 0.55): the plan ended at (-0.55, 0.95) before, at (-0.55, 1.1)
+   now, its outline clear.
+
+   Gazebo, slots facing out, footprint + goal heading, goal_tolerance 0.1:
+
+   run   reached  time (s)  stops off goal (median, m)  load in a wall (% of scans)
+   uJ1   5/5      28.4      0.11                        17.5  (32 of 33 scans by goal 1)
+   uJ2   5/5      24.7      0.10                         7.8
+   uJ3   5/5      22.8      0.17                         5.1
+   before the fix (tJ, section 6): 13/15, cancelled at the last gap twice.
+   Nav2 defaults (section 6): 15/15, 50.5-55.5 s, 0.07-0.10 m, 13.9-15.7%.
+
+   Now as deep in the gaps as Nav2 (near enough: 0.10-0.17 m against
+   0.07-0.10 m) and in half the time; the load in a wall on 5-18% of scans
+   against Nav2's 14-16%, so not clearly better. Most of uJ1's were at the
+   first gap's mouth, turning (worst 0.155 m in), where AMCL's error
+   (0.05-0.07 m median, 0.125 m at the 90th percentile) is more than the
+   0.087 m the planner leaves: the plan was clear, the robot was not where
+   it thought. Round with goal_tolerance 0.1 is unchanged by this (it still
+   snaps by its radius).

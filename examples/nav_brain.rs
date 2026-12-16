@@ -1018,15 +1018,17 @@ fn main() {
                 ),
             })
         });
+        // Off walls as the planner needs: with a footprint, its inscribed radius.
+        let snap_m = footprint.as_ref().map_or(radius, Footprint::inscribed_m);
         let problem = |from: DVec3, to: DVec3| NavProblem {
             map: Arc::clone(&map.grid),
             forecast: Arc::clone(forecast.as_ref().expect("forecast")),
             start_m: map
-                .free_near(from, radius, SNAP_M)
+                .free_near(from, snap_m, SNAP_M)
                 .unwrap_or(DVec3::new(from.x, from.y, map.z)),
             start_t_s: t,
             goal_m: map
-                .free_near(to, radius, SNAP_M)
+                .free_near(to, snap_m, SNAP_M)
                 .unwrap_or(DVec3::new(to.x, to.y, map.z)),
             goal_tolerance_m: 0.4,
             robot_radius_m: radius,

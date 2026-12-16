@@ -640,11 +640,16 @@ short of things.
   load in a wall on 1.4-3.3% of scans; Nav2's defaults 15/15 in about
   52 s at 14-16%, and Nav2 set up with the same footprint (Smac Hybrid,
   MPPI checking it; untuned, on 4 cores) 3/15. But the brain stops 0.25 m
-  short, at a gap's mouth, where Nav2 goes in to 0.1 m; told to stop
-  within 0.1 m it misses the tightest gap in 5 of 6 runs; and a round
-  brain kept the load off the pillars as well as the footprint one. Still
-  to do: reach a tight goal to 0.1 m, a trailer's hitch angle, and
-  outlines that change along the plan (after a pickup).
+  short, at a gap's mouth, where Nav2 goes in to 0.1 m, and a round
+  brain kept the load off the pillars as well as the footprint one. Told
+  to stop within 0.1 m it missed the tightest gap, as it moved the goal
+  off the walls by the robot's radius; with a footprint it now moves it
+  by the outline's inscribed radius only, and reached 15/15 to 0.1 m in
+  23-28 s (Nav2 52 s), the load in a wall on 5-18% of scans (Nav2
+  14-16%): mostly turning at a gap's mouth, where AMCL's error (up to
+  0.125 m) is more than the margin the plan leaves. Still to do: a margin
+  that follows the localisation's uncertainty, a trailer's hitch angle,
+  and outlines that change along the plan (after a pickup).
 
 Not there yet: costmap services, `compute_path_through_poses`, `wait` and
 `assisted_teleop`, a collision check of its own in the behaviours, and
