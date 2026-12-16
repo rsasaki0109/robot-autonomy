@@ -86,7 +86,15 @@ on `footprint` (geometry_msgs/Polygon, an empty one: back to round) while
 it runs, as a robot that picks something up or opens a flap would send,
 and publishes the outline it plans with, where the robot is, on
 `published_footprint` (PolygonStamped in `map_frame`; 16 points round
-`--radius` without one) for Nav2's collision_monitor and RViz.
+`--radius` without one) for Nav2's collision_monitor and RViz. With a
+footprint and `outline_guard` (false: on TB3 it did not help, see
+`results/footprint.txt`), every command following the plan is first
+played forward
+`outline_horizon_s` (0.6 s): where that would bring the outline nearer
+the map's walls than `outline_margin` (0.05 m; or, inside that, nearer
+than it already is), the node halves the speed, or only turns; if neither
+helps, it takes the small move or turn (0.1 m/s, 0.5 rad/s) that takes
+the outline furthest from the walls, or stands if none takes it further.
 """
 
 import collections
@@ -193,6 +201,48 @@ def padded(outline, padding):
     return [[pad(float(x)), pad(float(y))] for x, y in outline]
 
 
+def rollout(pose, cmd, horizon_s, step_s=0.1):
+    """The poses a body-frame command (vx, vy, wz) reaches every `step_s`
+    over `horizon_s` from `pose` (x, y, yaw)."""
+    x, y, yaw = pose
+    vx, vy, wz = cmd
+    out = []
+    for _ in range(max(1, round(horizon_s / step_s))):
+        c, s = math.cos(yaw), math.sin(yaw)
+        x += (c * vx - s * vy) * step_s
+        y += (s * vx + c * vy) * step_s
+        yaw += wz * step_s
+        out.append((x, y, yaw))
+    return out
+
+
+def outline_gap(outline, walls, res, poses):
+    """The least distance (m) from `outline` at any of `poses` to a wall
+    cell's box (its centre, less half a cell); 0 or less where it covers
+    one, -half a cell with a centre inside it."""
+    poly = np.asarray(outline, float)
+    a, b = poly, np.roll(poly, -1, 0)
+    ab = b - a
+    reach = np.hypot(poly[:, 0], poly[:, 1]).max() + 0.5
+    gap = math.inf
+    for x, y, yaw in poses:
+        near = walls[np.abs(walls[:, 0] - x) + np.abs(walls[:, 1] - y) < reach * 1.5]
+        if len(near) == 0:
+            continue
+        c, s = math.cos(yaw), math.sin(yaw)
+        d = near - [x, y]
+        p = np.stack([c * d[:, 0] + s * d[:, 1], -s * d[:, 0] + c * d[:, 1]], 1)
+        t = np.clip(((p[:, None] - a) * ab).sum(-1) / (ab * ab).sum(-1), 0.0, 1.0)
+        dist = np.hypot(*(p[:, None] - (a + t[..., None] * ab)).transpose(2, 0, 1)).min(1)
+        px, py = p[:, 0:1], p[:, 1:2]
+        cross = ((a[:, 1] > py) != (b[:, 1] > py)) & (
+            px < (b[:, 0] - a[:, 0]) * (py - a[:, 1]) / (b[:, 1] - a[:, 1] + 1e-12) + a[:, 0]
+        )
+        inside = cross.sum(1) % 2 == 1
+        gap = min(gap, float(np.where(inside, -dist, dist).min()) - res / 2)
+    return gap
+
+
 def brain_flag(args, name, default):
     """A number flag's value in the brain's arguments, or `default`."""
     words = shlex.split(args)
@@ -237,6 +287,11 @@ class Brain(LifecycleNode):
         outline = p("footprint", "").value.strip()
         self.footprint = padded(json.loads(outline), self.padding) if outline else None
         self.sent_footprint = None
+        self.outline_guard = p("outline_guard", False).value
+        self.outline_margin = p("outline_margin", 0.05).value
+        self.outline_horizon = p("outline_horizon_s", 0.6).value
+        self.walls = (None, None)  # (map message, its wall cells' centres)
+        self.outline_stops = [0, 0, 0, 0]  # commands: halved, turn only, stopped, of all
         radius = brain_flag(self.brain_args, "--radius", 0.35)
         self.round = [
             [radius * math.cos(i * math.pi / 8), radius * math.sin(i * math.pi / 8)] for i in range(16)
@@ -827,6 +882,12 @@ class Brain(LifecycleNode):
                     f"scan to answer: median {self.lags[100]:.3f} s, 95th {self.lags[190]:.3f} s;"
                     f" people tracked: {sum(self.seen) / len(self.seen):.1f} a frame;"
                     f" plans over the risk threshold: {sum(self.risky)} of {len(self.risky)}"
+                    + (
+                        f"; outline guard: halved {self.outline_stops[0]}, turn only {self.outline_stops[1]},"
+                        f" escaped or stood {self.outline_stops[2]} of {self.outline_stops[3]} commands"
+                        if self.outline_stops[3]
+                        else ""
+                    )
                 )
                 self.lags, self.seen, self.risky = [], [], []
             if want_plan:
@@ -970,7 +1031,49 @@ class Brain(LifecycleNode):
                     if self.reverse and abs(err) > math.pi / 2:
                         err = wrap(err - math.pi)  # set off backward
                     cmd.angular.z = max(-self.max_turn, min(self.max_turn, 2.0 * err))
-        self.publish_cmd(cmd.linear.x, cmd.linear.y, cmd.angular.z)
+        self.publish_cmd(*self.guarded(pose, cmd.linear.x, cmd.linear.y, cmd.angular.z))
+
+    def wall_points(self):
+        """The map's wall cells' centres (n x 2), and the cell size."""
+        with self.lock:
+            m = self.map_msg
+        if m is None:
+            return None, None
+        if self.walls[0] is not m:
+            info = m.info
+            data = np.array(m.data, dtype=np.int16).reshape(info.height, info.width)
+            j, i = np.nonzero(data >= 50)
+            pts = np.stack([i + 0.5, j + 0.5], 1) * info.resolution
+            self.walls = (m, pts + [info.origin.position.x, info.origin.position.y])
+        return self.walls[1], self.walls[0].info.resolution
+
+    def guarded(self, pose, vx, vy, wz):
+        """The command, unless played forward it brings the footprint's
+        outline nearer a wall than `outline_margin` (or, inside that, nearer
+        than it is now): then at half the speed or turning only, the first
+        that does not; else, of small moves and turns on the spot, the one
+        that takes the outline furthest from the walls, if that is further
+        than now; else standing."""
+        with self.lock:
+            outline = self.footprint
+        if not self.outline_guard or outline is None or pose is None or vx == vy == wz == 0.0:
+            return vx, vy, wz
+        walls, res = self.wall_points()
+        if walls is None:
+            return vx, vy, wz
+        self.outline_stops[3] += 1
+        now = outline_gap(outline, walls, res, [pose])
+        need = min(now, self.outline_margin) - 0.002
+        ahead = lambda c: outline_gap(outline, walls, res, rollout(pose, c, self.outline_horizon))
+        for k, cmd in enumerate(((vx, vy, wz), (vx * 0.5, vy * 0.5, wz), (0.0, 0.0, wz))):
+            if ahead(cmd) >= need:
+                if k:
+                    self.outline_stops[k - 1] += 1
+                return cmd
+        self.outline_stops[2] += 1
+        escapes = [(v, 0.0, w) for v in (-0.1, 0.0, 0.1) for w in (-0.5, 0.0, 0.5) if v or w]
+        gap, cmd = max((ahead(c), c) for c in escapes)
+        return cmd if gap > now + 0.002 else (0.0, 0.0, 0.0)
 
     # --- Nav2's actions ---------------------------------------------------
 

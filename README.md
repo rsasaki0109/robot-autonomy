@@ -621,9 +621,15 @@ short of things.
   (two runs), against 11.3% without a footprint: AMCL's error (0.06 m
   median, up to 0.16 m) and corner-cutting by the follower eat the few
   centimetres the plans leave. Padding the outline by 0.05-0.1 m leaves no
-  way through this sandbox. Still to do: a near-wall cost that knows the
-  outline, a follower that checks it, a trailer's hitch angle, and outlines
-  that change along the plan (after a pickup).
+  way through this sandbox. A near-wall cost for the outline (`--clearance`
+  with a footprint) and a guard on the follower (`outline_guard`, off by
+  default) followed. Neither has made the load safer yet: in three guard
+  versions, once the outline overlapped a wall the planner found no clear
+  state next to it, and the goals after failed. With the guard,
+  `--clearance 0.1` did better than without it in both pairs (9.8% vs
+  22.7%, 37.9% vs 53.9% of scans), two runs each. Still to do: planning
+  out of an overlapping start, a trailer's hitch angle, and outlines that
+  change along the plan (after a pickup).
 
 Not there yet: costmap services, `compute_path_through_poses`, `wait` and
 `assisted_teleop`, a collision check of its own in the behaviours, and
