@@ -34,7 +34,8 @@ changed, `reverse:=false imu:=false`.
     python3.12 scripts/ros2/tb3_compare.py report nav2=A.jsonl brain=B.jsonl
 
 `--people` walks `tb3_people.py`'s people about (`--give-way M`: people
-who stand while the robot is within M m in front of them).
+who stand while the robot is within M m in front of them). `--slots`
+drives to the gaps between the pillars instead (for footprints).
 """
 
 import json
@@ -52,6 +53,12 @@ START = (-2.0, -0.5)
 # (0.95 m or more), so that every leg crosses a lane and no robot waits
 # in one at its goal.
 PEOPLE_GOALS = [(1.5, -1.6, 0.0), (1.5, 1.6, 1.57), (-1.5, 1.6, 3.14), (-1.6, -1.5, -1.57), (1.5, -1.6, 0.0)]
+# `--slots`: the gaps between the pillars, which hold a 0.8 m x 0.3 m load
+# only along the gap (0.20 m of room; 0.15 m at the last), for footprints.
+# Each heading is the opposite of the way the shortest path comes in, so a
+# robot that drives in nose first must turn round in the gap: it should back
+# in, or turn before it.
+SLOT_GOALS = [(-0.55, 0.0, -1.57), (0.0, 0.55, 3.14), (0.55, 0.0, 1.57), (0.0, -0.55, 0.0), (-0.55, 1.1, -1.57)]
 GOALS = [(1.8, 0.5, 0.0), (0.5, 1.8, 1.57), (-0.5, -1.8, -1.57), (-1.8, 0.5, 3.14), (0.55, -0.55, 0.0)]
 
 
@@ -89,7 +96,7 @@ WALLS = None
 CONTACT_M = 0.42
 
 
-def drive(mode, out, with_people=False, corners=False):
+def drive(mode, out, with_people=False, corners=False, slots=False):
     import rclpy
     import tf2_ros
     from geometry_msgs.msg import PoseStamped
@@ -219,7 +226,7 @@ def drive(mode, out, with_people=False, corners=False):
     rows = []
     start_people.publish(Empty())
     # (`people` below is the count of people seen, not the flag.)
-    for gx, gy, gyaw in PEOPLE_GOALS if with_people or corners else GOALS:
+    for gx, gy, gyaw in SLOT_GOALS if slots else PEOPLE_GOALS if with_people or corners else GOALS:
         near["m"], near["at"] = math.inf, None
         people["frames"], people["seen"] = 0, []
         t_start, last, length = sim_now(), where(), 0.0
@@ -283,7 +290,7 @@ def run(mode, out, brain, brain_args=None, launch_args=None, people=False, corne
 
         # The same robot as tb3_brain.launch.py's: IMU joined, Gazebo's pose of it.
         cmd = ROS2 + ["launch", "nav2_bringup", "tb3_simulation_launch.py", "headless:=True", "use_rviz:=False",
-                      f"robot_sdf:={tb3_robot.robot_sdf()}"]
+                      f"robot_sdf:={tb3_robot.robot_sdf()}"] + (launch_args or [])  # params_file:=..., say
     else:
         cmd = ROS2 + ["launch", os.path.join(HERE, "tb3_brain.launch.py"), f"brain:={brain}"]
         if brain_args:
@@ -311,7 +318,8 @@ def run(mode, out, brain, brain_args=None, launch_args=None, people=False, corne
             crowd = subprocess.Popen([sys.executable, os.path.join(HERE, "tb3_people.py"), "--ros-args", "-p", "use_sim_time:=true",
                                       "-p", f"give_way_m:={give_way_m}"],
                                      stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-        child = subprocess.Popen([sys.executable, __file__, "_drive", mode, out] + (["--people"] if people else []) + (["--corners"] if corners else []),
+        child = subprocess.Popen([sys.executable, __file__, "_drive", mode, out] + (["--people"] if people else []) + (["--corners"] if corners else [])
+                                 + [a for a in sys.argv if a == "--slots"],
                                  start_new_session=True)
         t0 = time.time()
         try:
@@ -374,7 +382,7 @@ def report(specs):
 def main():
     args = sys.argv[1:]
     if args[0] == "_drive":
-        drive(args[1], args[2], "--people" in args, "--corners" in args)
+        drive(args[1], args[2], "--people" in args, "--corners" in args, "--slots" in args)
     elif args[0] == "report":
         report(args[1:])
     else:

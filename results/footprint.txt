@@ -160,3 +160,61 @@ Footprint (Nav2's footprint / published_footprint), without a simulator.
    wall for most of the last leg), so it stays off by default. To show
    what the footprint buys, the next test needs goals the load can hold
    in tight places (a door, a corridor's end), with more than two runs.
+
+6. Tight places: the gaps between the pillars, and Nav2 with the same
+   footprint.
+
+   tb3_compare.py --slots: 5 goals in the gaps between the pillars, which
+   hold the 0.8 m x 0.3 m load only along the gap (0.20 m of room, 0.15 m
+   at the last; across it, none). Virtual load as before, scored on
+   Gazebo's pose. Brain runs: the fp builds with the launch defaults;
+   Nav2: nav2_bringup's TB3 defaults (round, robot_radius 0.22), or with
+   the footprint as Nav2 advises for a robot that is not round
+   (nav2_footprint_params.py: the polygon on both costmaps, MPPI's
+   CostCritic consider_footprint, Smac Hybrid-A* planner, REEDS_SHEPP).
+
+   a. Goals facing along the way in (brain, 3 runs each): 15/15 goals both
+      ways, 16-18 s; the load in a wall on 0% (round) and 0-1.6% (footprint)
+      of scans. Nothing to tell apart.
+
+   b. Goals facing the other way (out of the gap the way the shortest path
+      comes in), so a robot that drives in nose first must turn round in
+      or by the gap:
+
+      run                                    reached  time (s)        stops off goal  load in a wall
+                                                                      (median, m)     (% of scans)
+      brain, round                           15/15    19.2 18.4 18.9  0.26-0.28       2.9  3.8  6.7
+      brain, footprint                       15/15    24.9 23.3 19.1  0.23-0.28       4.1  8.1  2.1
+      brain, footprint + goal heading (new)  15/15    19.7 21.2 23.9  0.24-0.25       1.4  3.3  2.4
+      Nav2 defaults (round)                  15/15    55.5 51.8 50.5  0.07-0.10       15.7 14.4 13.9
+      Nav2 with the footprint                 3/15    754  473  750   0.20-0.26       29.0 14.3 10.4
+
+      With goal_tolerance 0.1 (as near as Nav2 stops):
+      brain, round                           12/15    ~255 each       0.15-0.19       0.5  0.8  1.4
+      brain, footprint + goal heading        13/15    263  23   256   0.11-0.19       1.8  4.4  2.4
+
+   What this shows, and what it does not:
+   - The brain stops at its 0.25 m tolerance, at the mouth of a gap, where
+     Nav2 goes 0.07-0.10 m from the goal, deep in it: the brain's lower
+     share of scans in a wall is partly that. Told to stop within 0.1 m,
+     it reaches the last gap (the 0.15 m one) in 1 of 6 runs: it stands
+     0.14-0.16 m short (believed) until the run is cancelled at 240 s,
+     with and without a footprint; most likely its goal is moved to the
+     nearest cell its wall margin leaves free (not checked).
+   - Nav2 with the footprint reached 3 of 15: Smac planned, MPPI then
+     "failed to make progress" (63 times in the first run), missed its
+     control rate (119 warnings: this machine has 4 cores), and the spin
+     recovery stopped at "Collision Ahead"; in run 2 two goals failed at
+     once. Our setup of it is a first try (turning radius 0.1 m, no
+     tuning), so this says little about Nav2 well tuned.
+   - The footprint in the brain gives no measured gain here: round did
+     as well or better (at 0.1 m: 0.5-1.4% against 1.8-4.4%). The goal
+     heading (robot_navigation 903c8e2; nav_brain takes {"goal": [x, y,
+     heading]}, brain_node sends it) lowered the share against the
+     footprint without it (mean 2.4% against 4.8%, 3 runs each), and the
+     scans in a wall while turning on the spot (0, 3, 4 against 4, 9, 3),
+     but that is within the spread of round's runs.
+   - The plans themselves are right (the unit test: a 0.8 m robot backs
+     into a 0.7 m bay it must face out of, and fails the test without the
+     heading). What keeps the load off the pillars in Gazebo is mostly how
+     closely the robot follows its plan and AMCL's error, not the plan.

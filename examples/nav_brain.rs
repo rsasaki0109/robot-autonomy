@@ -8,7 +8,8 @@
 //!     n, "data": [0..100 or -1]}}`: an occupancy grid as ROS has it (row
 //!     by row from the origin; 50 and over is a wall, unknown (-1) free
 //!     unless `--unknown-is-wall`, as Nav2 plans through unknown space);
-//!   - `{"goal": [x, y]}` (or `null` to stop);
+//!   - `{"goal": [x, y]}` or `[x, y, heading]` (rad; with a footprint
+//!     the plan ends where the outline can turn to it), or `null` to stop;
 //!   - per scan: `{"t": s, "x": m, "y": m, "yaw": rad, "vx": m/s, "vy":
 //!     m/s, "angle_min": rad, "angle_increment": rad, "range_max": m,
 //!     "ranges": [m or null], "plan": bool}`: where the robot is in the
@@ -655,11 +656,11 @@ fn plan(
     hard_expansions: usize,
     problem: &NavProblem,
     (vel, yaw): (DVec3, f64),
-    (field, footprint): (Option<&CostField>, Option<&Footprint>),
+    (field, footprint): (Option<&CostField>, Option<(&Footprint, Option<f64>)>),
 ) -> Result<Trajectory3, robot_stack::foresight::ForesightError> {
     let free_start = planner.response_s <= 0.0 && planner.body_limits.is_none();
     if hard_expansions == 0 || !free_start || footprint.is_some() {
-        return planner.plan_with_footprint(problem, (vel, yaw), field, footprint);
+        return planner.plan_to_pose(problem, (vel, yaw), field, footprint);
     }
     let hard = SpaceTimeAstar {
         max_expansions: hard_expansions,
@@ -831,7 +832,7 @@ fn reply_plan(
     hard_expansions: usize,
     problem: &NavProblem,
     (vel, yaw): (DVec3, f64),
-    shape: (Option<&CostField>, Option<&Footprint>),
+    shape: (Option<&CostField>, Option<(&Footprint, Option<f64>)>),
 ) {
     let started = std::time::Instant::now();
     match plan(planner, hard_expansions, problem, (vel, yaw), shape) {
@@ -875,14 +876,12 @@ fn reply_path(
     problem: &NavProblem,
     from_given: bool,
     (vel, yaw): (DVec3, f64),
-    shape: (Option<&CostField>, Option<&Footprint>),
+    shape: (Option<&CostField>, Option<(&Footprint, Option<f64>)>),
 ) {
     let started = std::time::Instant::now();
     let found = match (from_given, shape.1) {
         (true, None) => planner.plan(problem),
-        (true, footprint) => {
-            planner.plan_with_footprint(problem, (DVec3::ZERO, 0.0), None, footprint)
-        }
+        (true, footprint) => planner.plan_to_pose(problem, (DVec3::ZERO, 0.0), None, footprint),
         (false, _) => plan(planner, hard_expansions, problem, (vel, yaw), shape),
     };
     match found {
@@ -962,7 +961,7 @@ fn main() {
     };
     let mut senses = Senses::with_tracker(laser, tracker_config(gate, accel, confirm, lost_s));
     let config = forecast_config(person_radius, sigma_growth, velocity_sigma);
-    let (mut map, mut goal): (Option<Map>, Option<DVec3>) = (None, None);
+    let (mut map, mut goal): (Option<Map>, Option<Goal>) = (None, None);
     // The last plan sent, [t, x, y]: where people who give way see the robot.
     let mut last_plan: Vec<[f64; 3]> = Vec::new();
     let mut flow = flow::Flow::new(flow_cost, blind_lanes);
@@ -1037,14 +1036,14 @@ fn main() {
             },
             risk_threshold: 0.05,
         };
-        if let (true, Some(g)) = (want_plan, goal) {
+        if let (true, Some((g, heading))) = (want_plan, goal) {
             reply_plan(
                 &mut reply,
                 &planner,
                 hard_expansions,
                 &problem(o, g),
                 (vel, yaw),
-                (flow.field(), footprint.as_ref()),
+                (flow.field(), footprint.as_ref().map(|f| (f, heading))),
             );
         }
         if let Some(to) = path_to {
@@ -1057,7 +1056,7 @@ fn main() {
                 &problem,
                 from.is_some(),
                 (vel, yaw),
-                (flow.field(), footprint.as_ref()),
+                (flow.field(), footprint.as_ref().map(|f| (f, None))),
             );
         }
         if want_plan {
@@ -1071,11 +1070,15 @@ fn main() {
     }
 }
 
+/// Where to go, and the heading to end at there (a third number in the
+/// `goal` line), which the plan respects with a footprint.
+type Goal = (DVec3, Option<f64>);
+
 /// A line that sets the map, the goal or the footprint (and gets no reply):
 /// whether `v` was one.
 fn setting(
     v: &serde_json::Value,
-    (map, goal, footprint): (&mut Option<Map>, &mut Option<DVec3>, &mut Option<Footprint>),
+    (map, goal, footprint): (&mut Option<Map>, &mut Option<Goal>, &mut Option<Footprint>),
     (margin, unknown_is_wall, cell): (f64, bool, f64),
 ) -> bool {
     if let Some(m) = v.get("map") {
@@ -1084,7 +1087,7 @@ fn setting(
             ..Map::from_json(m, unknown_is_wall, cell)
         });
     } else if let Some(g) = v.get("goal") {
-        *goal = point(g);
+        *goal = point(g).map(|at| (at, g.get(2).and_then(serde_json::Value::as_f64)));
     } else if let Some(outline) = v.get("footprint") {
         *footprint = Footprint::parse(&outline.to_string());
     } else {

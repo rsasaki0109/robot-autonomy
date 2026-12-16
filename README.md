@@ -634,8 +634,17 @@ short of things.
   cannot hold this load at all, so their failures were partly the goals'.
   On goals that fit, the load stayed out of walls on 99% of scans with or
   without a footprint, at the same speed (48-50 s): no gain shown there
-  yet. Still to do: a test in tight places that fit the load, a trailer's
-  hitch angle, and outlines that change along the plan (after a pickup).
+  yet. In tight places (the gaps between the pillars, goals facing out),
+  with a goal heading the plan now respects (it backs in rather than
+  turning round inside), the brain reached 15/15 in about 20 s with the
+  load in a wall on 1.4-3.3% of scans; Nav2's defaults 15/15 in about
+  52 s at 14-16%, and Nav2 set up with the same footprint (Smac Hybrid,
+  MPPI checking it; untuned, on 4 cores) 3/15. But the brain stops 0.25 m
+  short, at a gap's mouth, where Nav2 goes in to 0.1 m; told to stop
+  within 0.1 m it misses the tightest gap in 5 of 6 runs; and a round
+  brain kept the load off the pillars as well as the footprint one. Still
+  to do: reach a tight goal to 0.1 m, a trailer's hitch angle, and
+  outlines that change along the plan (after a pickup).
 
 Not there yet: costmap services, `compute_path_through_poses`, `wait` and
 `assisted_teleop`, a collision check of its own in the behaviours, and

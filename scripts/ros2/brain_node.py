@@ -773,6 +773,8 @@ class Brain(LifecycleNode):
         while rclpy.ok() and not self.stop.is_set():
             with self.lock:
                 scan, goal, m = self.scan, self.goal, self.map_msg
+                # With its heading: the plan ends where the outline can turn to it.
+                aim = goal if goal is None or self.goal_yaw is None else (*goal[:2], self.goal_yaw)
                 map_due = m is not None and not self.map_sent
                 if map_due:
                     self.map_sent = True
@@ -789,9 +791,9 @@ class Brain(LifecycleNode):
                         }
                     }
                 )
-            if goal != self.sent_goal:
-                send({"goal": None if goal is None else list(goal)})
-                self.sent_goal = goal
+            if aim != self.sent_goal:
+                send({"goal": None if aim is None else list(aim)})
+                self.sent_goal = aim
                 last_plan = -math.inf
             with self.lock:
                 footprint = self.footprint
