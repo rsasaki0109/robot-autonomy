@@ -187,6 +187,7 @@ def generate_launch_description():
             DeclareLaunchArgument("goal_tolerance", default_value="0.25"),
             DeclareLaunchArgument("localisation_padding", default_value="0.0"),
             DeclareLaunchArgument("scan_match", default_value="false"),
+            DeclareLaunchArgument("tight_follow", default_value="false"),
             Node(
                 package="nav2_collision_monitor", executable="collision_monitor", output="screen",
                 parameters=[monitor_yaml], condition=monitor,
@@ -228,6 +229,7 @@ def generate_launch_description():
                     "-p", ["goal_tolerance:=", arg("goal_tolerance")],
                     "-p", ["localisation_padding:=", arg("localisation_padding")],
                     "-p", ["scan_match:=", arg("scan_match")],
+                    "-p", ["tight_follow:=", arg("tight_follow")],
                     "-p", ["relocalise:=", arg("relocalise")], "-p", ["slip_check:=", arg("slip_check")], "-p", ["verify_goal:=", arg("verify_goal")],
                     "-p", ["cmd_vel_topic:=", PythonExpression(["'cmd_vel_smoothed' if '", arg("collision_monitor"), "'.lower() == 'true' else '/cmd_vel'"])],
                 ],

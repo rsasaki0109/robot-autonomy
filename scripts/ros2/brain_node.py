@@ -45,7 +45,10 @@ front of the robot; TIMEOUT past `time_allowance`, none if it is 0). A new
 goal of any kind ends the one under way.
 
 Parameters: `brain`, `brain_args`, `replan_s` (0.4), `kp` (1.0),
-`relocalise` (false: when the scan stops fitting the map, as after a
+`tight_follow` (false; with a footprint, on a body that cannot step
+sideways: follow the plan's path rather than its clock, a carrot 0.2 m
+along it, turning on the spot while the heading is off by more than 20
+degrees, as the planner checks the outline turning), `relocalise` (false: when the scan stops fitting the map, as after a
 shove the odometry did not feel, find the pose nearby that fits and hand
 it to AMCL as `/initialpose`; `relocalise.py`), `scan_match` (false: 5
 times a second, the pose within 0.25 m and 0.15 rad of AMCL's where the
@@ -283,6 +286,7 @@ class Brain(LifecycleNode):
         self.goal_tol = p("goal_tolerance", 0.25).value
         self.pre_turn = p("pre_turn", True).value
         self.lookahead_s = p("lookahead_s", 0.5).value
+        self.tight_follow = p("tight_follow", False).value
         self.reverse = p("reverse", False).value
         self.backing = False  # going backward (with `reverse`)
         self.map_frame = p("map_frame", "map").value
@@ -1012,6 +1016,38 @@ class Brain(LifecycleNode):
         return plan[-1][1], plan[-1][2]
 
     @staticmethod
+    def on_path(plan, t, x, y, ahead_m):
+        """For `tight_follow`: the point `ahead_m` along the plan's path
+        past where it passes nearest (x, y), but no further than `ahead_m`
+        past where the plan is at `t` (so the robot still waits where the
+        plan waits), and how far the path goes on from there (m)."""
+        pts = [(px, py) for _, px, py in plan]
+        s_at = [0.0]
+        for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+            s_at.append(s_at[-1] + math.hypot(bx - ax, by - ay))
+        near, s_near, s_time = math.inf, 0.0, 0.0
+        tx, ty = Brain.at(plan, t)
+        for k, ((ax, ay), (bx, by)) in enumerate(zip(pts, pts[1:])):
+            dx, dy = bx - ax, by - ay
+            l2 = dx * dx + dy * dy
+            if l2 < 1e-12:
+                continue
+            for (qx, qy), is_robot in (((x, y), True), ((tx, ty), False)):
+                u = max(0.0, min(1.0, ((qx - ax) * dx + (qy - ay) * dy) / l2))
+                d = math.hypot(ax + u * dx - qx, ay + u * dy - qy)
+                if is_robot and d < near:
+                    near, s_near = d, s_at[k] + u * math.sqrt(l2)
+                elif not is_robot and d < 1e-6:
+                    s_time = s_at[k] + u * math.sqrt(l2)
+        want = min(s_near + ahead_m, max(s_time, s_near) + ahead_m, s_at[-1])
+        for k in range(len(pts) - 1):
+            if s_at[k + 1] >= want and s_at[k + 1] > s_at[k]:
+                u = (want - s_at[k]) / (s_at[k + 1] - s_at[k])
+                (ax, ay), (bx, by) = pts[k], pts[k + 1]
+                return (ax + u * (bx - ax), ay + u * (by - ay)), s_at[-1] - s_near
+        return pts[-1], s_at[-1] - s_near
+
+    @staticmethod
     def heading_ahead(plan, t, x, y):
         """The direction to the first point of the plan, from `t` on, more
         than 0.3 m from (x, y); None if it stays within that."""
@@ -1063,7 +1099,23 @@ class Brain(LifecycleNode):
             vmax = self.max_speed if cap is None else min(self.max_speed, cap)
             if speed > vmax:
                 vx, vy, speed = vx / speed * vmax, vy / speed * vmax, vmax
-            if speed > 0.05:
+            tight = self.tight_follow and self.footprint is not None and not self.holonomic
+            if tight and speed > 0.05:
+                # Along the path, not the clock: turn on the spot where the
+                # heading is off by more than 20 degrees (as the planner
+                # checked the outline turning), else drive at the carrot.
+                (cx, cy), left = self.on_path(plan, t, x, y, 0.2)
+                if math.hypot(cx - x, cy - y) > 0.03:
+                    err = wrap(math.atan2(cy - y, cx - x) - yaw)
+                    if self.reverse:
+                        self.backing = abs(err) > math.radians(80.0 if self.backing else 100.0)
+                        if self.backing:
+                            err = wrap(err - math.pi)
+                    cmd.angular.z = max(-self.max_turn, min(self.max_turn, 2.0 * err))
+                    if abs(err) < math.radians(20.0):
+                        go = min(speed, max(left, 0.0) / 0.5 + 0.05) * math.cos(err)
+                        cmd.linear.x = -go if self.reverse and self.backing else go
+            elif speed > 0.05:
                 err = wrap(math.atan2(vy, vx) - yaw)
                 turn = max(-self.max_turn, min(self.max_turn, 2.0 * err))
                 if self.holonomic:

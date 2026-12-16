@@ -327,3 +327,41 @@ Footprint (Nav2's footprint / published_footprint), without a simulator.
    get it back. outline_guard and scan_match stay off by default. Next
    for this: a follower that keeps to the plan's heading while backing
    (the lag is there), not a guard on top of it.
+
+10. A follower for the outline: along the path, turning on the spot.
+
+   brain_node's follower steers for where the plan is by the clock (and
+   0.8 s ahead of that, `lookahead_s`), and turns while it drives; when it
+   falls behind, the point it chases runs on and it cuts across, and it
+   turns where the planner did not check the outline turning.
+   `tight_follow` (false by default; with a footprint, a body that cannot
+   step sideways): a point 0.2 m along the plan's path past where it
+   passes nearest the robot (no further than 0.2 m past where the plan is
+   by the clock, so it still waits where the plan waits); while the
+   heading is off by more than 20 degrees, turn on the spot, else drive at
+   it, slowing within 0.5 m of the path's end.
+
+   Same setup as 9, with scan_match, 6 runs:
+                           reached  time a run (s)                 stops off goal  load in a wall (% of scans)
+                                                                   median / p90
+   neither (from 9)        30/30    22.8-29.9                      0.119 / 0.207   17.5 7.8 5.1 10.5 12.4 6.4  (median 9.2)
+   scan_match (from 9)     30/30    24.4-37.4                      0.079 / 0.132   1.1 7.3 0.0 17.7 8.3 5.8    (median 6.6)
+   + tight_follow (tF1-6)  30/30    39.6 44.3 34.1 26.9 36.5 37.9  0.100 / 0.126   11.2 8.3 4.6 4.5 5.3 3.4    (median 5.0)
+
+   Lower again and the worst run better (11.2% against 17.7%), but slower
+   (36 s a run against 26-28 s), and not significant: exact Mann-Whitney
+   p = 0.13 against neither, 0.39 for scan_match alone against neither, 6
+   runs each. Most scans in a wall are now while turning on the spot
+   (20 of 27, 14 of 22, ...), 0.11-0.13 m from a goal, and the brain's own
+   pose had the load in the wall too (24 of 27, 21 of 22): the turn to
+   the goal's heading, made where the robot stopped (within 0.1 m), not at
+   the goal where the plan checked it.
+
+   Tried and taken out: in the last 0.5 m, going forward or backing by
+   which ends facing the goal's heading (as the plan does), not by which
+   needs less turning. 6 runs (tH1-6): 7.4 2.1 7.4 8.4 6.2 7.5% (median
+   7.4), no better.
+
+   Left: turning to the goal's heading where the plan checked it, or
+   checking the outline where the robot stops; more runs before turning
+   any of this on by default.

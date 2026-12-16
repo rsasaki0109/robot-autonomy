@@ -657,9 +657,13 @@ short of things.
   each it stopped nearer the goal (0.08 m against 0.12 m median) and put
   the load in a wall somewhat less (median 6.6% against 9.2% of scans,
   but the runs overlap). What is left is the follower lagging the plan
-  while backing in, not the localisation. Still to do: that follower, a
-  trailer's hitch angle, and outlines that change along the plan (after
-  a pickup).
+  while backing in, not the localisation. `tight_follow` (off) follows
+  the path, not the clock, and turns on the spot as the planner checks:
+  with scan_match, median 5.0% (worst 11.2% against 17.7%), but slower
+  and not significant over 6 runs (p = 0.13). What is left is the turn to
+  the goal's heading where the robot stops rather than at the goal. Still
+  to do: that, a trailer's hitch angle, and outlines that change along
+  the plan (after a pickup).
 
 Not there yet: costmap services, `compute_path_through_poses`, `wait` and
 `assisted_teleop`, a collision check of its own in the behaviours, and
