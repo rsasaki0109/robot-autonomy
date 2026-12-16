@@ -436,3 +436,12 @@ Footprint (Nav2's footprint / published_footprint), without a simulator.
    where the robot stops 0.05-0.15 m from it, not at it: the goal
    tolerance (0.1 m) lets it stop where the turn the plan checked at the
    goal does not fit.
+
+   Tried and taken out: most of what is left is not the turn at a goal
+   but leaving one, backing out of the gap: the follower turns on the
+   spot once the carrot 0.2 m ahead is 20 degrees off, 0.1-0.2 m before
+   the plan turns, still in the gap. Holding the plan's heading where the
+   robot is, steering for the carrot only within 20 degrees of it (so it
+   turns where the plan turns): 6 runs (tT1-4, 6, 7; tT5 never started,
+   Nav2 did not come up), 0.0 1.0 8.7 5.0 9.3 1.6% (median 3.3), no
+   better than tS.
