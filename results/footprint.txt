@@ -26,7 +26,8 @@ Footprint (Nav2's footprint / published_footprint), without a simulator.
    brain got: {"footprint": [[0.41, 0.16], [-0.41, 0.16], [-0.41, -0.16], [0.41, -0.16]]}
    empty Polygon -> brain got {"footprint": []}; published_footprint 16 points again
 
-3. In Gazebo: Nav2's TB3 sandbox, no people, the 5 goals of tb3_compare.py,
+3. In Gazebo: Nav2's TB3 sandbox, no people, the 5 goals of tb3_compare.py
+   (in fact its 4 corners: see 5, a bug sent every run there),
    the default brain (tb3_brain.launch.py), one run each. The robot carries
    a virtual 0.8 m x 0.3 m load centred on it (Gazebo does not collide it).
    Scored from Gazebo's true pose at every scan: how often, and how deep,
@@ -108,3 +109,54 @@ Footprint (Nav2's footprint / published_footprint), without a simulator.
    overlaps a wall (moves that lessen the overlap), as without it the
    robot cannot recover; then try the guard and the cost again, with
    more runs than two.
+
+5. Planning out of an overlapping start, and a mistake in sections 3-4.
+
+   robot_navigation d2b5a97: when the outline at the start already
+   overlaps a wall, the walls under it are ignored within the outline's
+   reach of the start, so the plan can back out; further on the full check
+   applies. Replaying the frames recorded in section 4 (requests that got
+   "no solution", before -> after):
+     F2 (guard v3)          28 of 75  ->  0 of 75
+     G2 (guard v3 + 0.1)    34 of 181 -> 22 of 181
+     v2 F2                  45 of 72  ->  2 of 72
+   at a cost in time: v2 F2's median plan went from 1.5 ms (mostly quick
+   failures) to 102 ms.
+
+   The mistake: tb3_compare.py's drive() reused the name `people` for its
+   count of people seen, which is always true, so every run without
+   --people also went to the 4 corners (PEOPLE_GOALS), not to GOALS.
+   Fixed here. For tb3_people_compare.txt this changes nothing (its runs
+   without people were meant as the same route). For sections 3-4 it does:
+   two of the corners cannot hold the 0.8 m x 0.3 m outline with the
+   planner's 0.087 m padding at any heading (best room 0.075 m, at
+   (-1.5, 1.6) and (-1.6, -1.5)); the other two leave 0.108-0.123 m. So
+   in 3-4 a footprint run could only "reach" those goals with the load in
+   a wall, and the failures there were partly the goals', not the robot's.
+   The 5 GOALS all fit (0.24-0.39 m of room).
+
+   Corners again, with the escape (fp5 build; H = footprint, I = footprint
+   + --clearance 0.1 + outline_guard + the people-run brain flags):
+     run   reached   time      load in a wall (true pose)
+     H1    2/5       35.1 s    40.6%   stuck by goal 2: goal 3 cannot hold the load
+     I1    3/5       269.4 s   16.9%   guard: halved 116, turn only 61, escaped/stood 669 of 2721
+     H2    5/5       46.1 s     8.4%
+     I2    5/5       208.6 s   17.5%   guard: halved 164, turn only 86, escaped/stood 408 of 2334
+
+   GOALS, where the load fits (R = round, no footprint, scored with the
+   same virtual load):
+     run   reached   time      load in a wall   worst overlap
+     R1    5/5       47.4 s    1.1%             0.050 m
+     R2    5/5       47.7 s    0.7%             0.017 m
+     H1    5/5       48.9 s    0.7%             0.049 m
+     H2    5/5       49.6 s    0.7%             0.006 m
+     I1    4/5       349.1 s   66.2%            0.174 m   goal 5 cancelled after 240 s by the pillar
+     I2    5/5       73.2 s    0.5%             0.007 m   guard: turn only 12, escaped/stood 21 of 599
+
+   On this route the footprint costs nothing (49 s against 47-48 s) but
+   shows no gain either: a round robot's plans already keep the load
+   nearly off the walls here, as the legs are short and open. The guard
+   with the near-wall cost had one bad run of two (I1: the outline in the
+   wall for most of the last leg), so it stays off by default. To show
+   what the footprint buys, the next test needs goals the load can hold
+   in tight places (a door, a corridor's end), with more than two runs.

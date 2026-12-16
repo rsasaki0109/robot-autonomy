@@ -627,9 +627,15 @@ short of things.
   versions, once the outline overlapped a wall the planner found no clear
   state next to it, and the goals after failed. With the guard,
   `--clearance 0.1` did better than without it in both pairs (9.8% vs
-  22.7%, 37.9% vs 53.9% of scans), two runs each. Still to do: planning
-  out of an overlapping start, a trailer's hitch angle, and outlines that
-  change along the plan (after a pickup).
+  22.7%, 37.9% vs 53.9% of scans), two runs each. The planner now backs
+  out of a start whose outline overlaps a wall (replayed, "no solution"
+  fell from 28 of 75 requests to 0). A correction: those Gazebo runs went
+  to the sandbox's corners (a bug in tb3_compare.py, fixed), two of which
+  cannot hold this load at all, so their failures were partly the goals'.
+  On goals that fit, the load stayed out of walls on 99% of scans with or
+  without a footprint, at the same speed (48-50 s): no gain shown there
+  yet. Still to do: a test in tight places that fit the load, a trailer's
+  hitch angle, and outlines that change along the plan (after a pickup).
 
 Not there yet: costmap services, `compute_path_through_poses`, `wait` and
 `assisted_teleop`, a collision check of its own in the behaviours, and

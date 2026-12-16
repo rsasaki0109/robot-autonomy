@@ -183,6 +183,7 @@ def generate_launch_description():
             DeclareLaunchArgument("imu", default_value="true"),
             # Nav2's footprint, "[[x, y], ...]" (base_footprint): "" is round --radius.
             DeclareLaunchArgument("footprint", default_value=""),
+            DeclareLaunchArgument("outline_guard", default_value="false"),
             Node(
                 package="nav2_collision_monitor", executable="collision_monitor", output="screen",
                 parameters=[monitor_yaml], condition=monitor,
@@ -220,6 +221,7 @@ def generate_launch_description():
                     "-p", ["max_turn:=", arg("max_turn")], "-p", ["lookahead_s:=", arg("lookahead_s")],
                     "-p", ["reverse:=", arg("reverse")],
                     "-p", ["footprint:='", arg("footprint"), "'"],
+                    "-p", ["outline_guard:=", arg("outline_guard")],
                     "-p", ["relocalise:=", arg("relocalise")], "-p", ["slip_check:=", arg("slip_check")], "-p", ["verify_goal:=", arg("verify_goal")],
                     "-p", ["cmd_vel_topic:=", PythonExpression(["'cmd_vel_smoothed' if '", arg("collision_monitor"), "'.lower() == 'true' else '/cmd_vel'"])],
                 ],

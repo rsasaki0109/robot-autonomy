@@ -89,7 +89,7 @@ WALLS = None
 CONTACT_M = 0.42
 
 
-def drive(mode, out, people=False, corners=False):
+def drive(mode, out, with_people=False, corners=False):
     import rclpy
     import tf2_ros
     from geometry_msgs.msg import PoseStamped
@@ -218,7 +218,8 @@ def drive(mode, out, people=False, corners=False):
         rclpy.spin_once(nav, timeout_sec=0.05)
     rows = []
     start_people.publish(Empty())
-    for gx, gy, gyaw in PEOPLE_GOALS if people or corners else GOALS:
+    # (`people` below is the count of people seen, not the flag.)
+    for gx, gy, gyaw in PEOPLE_GOALS if with_people or corners else GOALS:
         near["m"], near["at"] = math.inf, None
         people["frames"], people["seen"] = 0, []
         t_start, last, length = sim_now(), where(), 0.0
