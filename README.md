@@ -605,15 +605,25 @@ short of things.
   `footprint_topic`. The brain checks the polygon at each move's heading,
   as Smac does, rather than a circle round it (`--footprint` in
   `nav_brain`; `robot_navigation::Footprint`). Checked so far without a
-  simulator ([output](results/footprint.txt)):
+  simulator, then in Gazebo ([output](results/footprint.txt)):
   - Planning from (1, 1) to (5, 3) through a 0.7 m door: the 0.8 m x 0.3 m
     outline plans, a 1.2 m x 0.9 m one finds no way, and `[]` goes back to
     round.
   - Over ROS: a Polygon sent on `footprint` reaches the brain padded, and
     `published_footprint` turns with the robot.
 
-  It has not yet been driven in Gazebo. A trailer's hitch angle and outlines
-  that change along the plan (after a pickup) are still to come.
+  In Gazebo (TB3 sandbox, a virtual 0.8 m x 0.3 m load on the robot), the
+  plans are now clear of walls: replaying a recorded run, plans whose
+  outline met a wall went from 26 of 70 to 2 of 64, after making a
+  differential drive face the way it moves, checking turns on the spot and
+  checking the last leg into the goal. The robot's motion is not yet safer
+  for it, though. It put the load in a wall in 10.9% and 21.7% of scans
+  (two runs), against 11.3% without a footprint: AMCL's error (0.06 m
+  median, up to 0.16 m) and corner-cutting by the follower eat the few
+  centimetres the plans leave. Padding the outline by 0.05-0.1 m leaves no
+  way through this sandbox. Still to do: a near-wall cost that knows the
+  outline, a follower that checks it, a trailer's hitch angle, and outlines
+  that change along the plan (after a pickup).
 
 Not there yet: costmap services, `compute_path_through_poses`, `wait` and
 `assisted_teleop`, a collision check of its own in the behaviours, and

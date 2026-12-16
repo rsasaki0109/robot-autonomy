@@ -23,6 +23,10 @@ brain it froze the robot for good, 0.13-0.2 m from a wall or pillar
 motion, backing away too), and in the walking people's way
 (`results/tb3_people_compare.txt`).
 
+`footprint:="[[x, y], ...]"` gives the brain Nav2's footprint for the
+robot (in base_footprint) instead of a circle of `--radius`; see
+`results/footprint.txt` for how a long load fared in this world.
+
 `imu:=true` takes the robot's heading from its IMU: the bridge leaves out
 the wheels' odom -> base_footprint transform, and robot_localization's
 EKF publishes it instead, from the wheels' forward speed and the IMU's
@@ -177,6 +181,8 @@ def generate_launch_description():
             # brain's velocity and the robot.
             DeclareLaunchArgument("collision_monitor", default_value="false"),
             DeclareLaunchArgument("imu", default_value="true"),
+            # Nav2's footprint, "[[x, y], ...]" (base_footprint): "" is round --radius.
+            DeclareLaunchArgument("footprint", default_value=""),
             Node(
                 package="nav2_collision_monitor", executable="collision_monitor", output="screen",
                 parameters=[monitor_yaml], condition=monitor,
@@ -213,6 +219,7 @@ def generate_launch_description():
                     "-p", "base_frame:=base_footprint", "-p", ["max_speed:=", arg("max_speed")],
                     "-p", ["max_turn:=", arg("max_turn")], "-p", ["lookahead_s:=", arg("lookahead_s")],
                     "-p", ["reverse:=", arg("reverse")],
+                    "-p", ["footprint:='", arg("footprint"), "'"],
                     "-p", ["relocalise:=", arg("relocalise")], "-p", ["slip_check:=", arg("slip_check")], "-p", ["verify_goal:=", arg("verify_goal")],
                     "-p", ["cmd_vel_topic:=", PythonExpression(["'cmd_vel_smoothed' if '", arg("collision_monitor"), "'.lower() == 'true' else '/cmd_vel'"])],
                 ],

@@ -25,3 +25,43 @@ Footprint (Nav2's footprint / published_footprint), without a simulator.
      (padded to 0.82 m x 0.32 m, turned 90 degrees)
    brain got: {"footprint": [[0.41, 0.16], [-0.41, 0.16], [-0.41, -0.16], [0.41, -0.16]]}
    empty Polygon -> brain got {"footprint": []}; published_footprint 16 points again
+
+3. In Gazebo: Nav2's TB3 sandbox, no people, the 5 goals of tb3_compare.py,
+   the default brain (tb3_brain.launch.py), one run each. The robot carries
+   a virtual 0.8 m x 0.3 m load centred on it (Gazebo does not collide it).
+   Scored from Gazebo's true pose at every scan: how often, and how deep,
+   the load's outline met a wall cell of the map (fpclear: signed distance
+   from the outline to the nearest wall cell's edge).
+
+   run                                         reached  time    load in a wall  deepest
+   A1 round --radius 0.22 (no footprint)        5/5     40.4 s  11.3% of scans  0.124 m
+   B1 footprint:=0.8x0.3 (first version)        5/5     41.0 s  11.9%           0.116 m
+   B2 footprint:=0.8x0.3 (first version)        5/5     41.5 s  10.0%           0.094 m
+   C1 footprint:=0.8x0.3 (fixed planner)        4/5     76.8 s  21.7%           0.174 m
+   C2 footprint:=0.8x0.3 (fixed planner)        5/5     46.1 s  10.9%           0.082 m
+   D1, D2 footprint:=1.0x0.5 (0.1 m padding)    0/5     -       no plan anywhere: search space exhausted
+   E1 footprint:=0.9x0.4 (0.05 m padding)       0/5     -       stuck after the first leg (no plan)
+   E2 footprint:=0.9x0.4 (0.05 m padding)       2/5     -       8.8%            0.147 m
+
+   The first version's plans themselves met walls. Replaying B2's recorded
+   frames (BRAIN_FRAMES) through nav_brain, plans whose outline (facing each
+   0.1 s step's way) met a wall:
+     first version                                        26 of 70
+     + a differential drive faces the way it moves,
+       turns on the spot are checked                      17 of 64
+     + a plan ends within the goal's tolerance only if
+       the leg added to the goal is clear                  2 of 64
+   (With --response and --limits the outline was checked at the body
+   model's heading, which lags a turn; and the straight leg from within
+   the 0.4 m tolerance to the goal was not checked: it took the load's
+   nose into the wall at (1.5, 1.6).) C2's frames, replayed: 4 of 73.
+
+   The plans are clear now, but the robot still puts the load in walls
+   about as often as without a footprint: it is where AMCL says it is to
+   0.058 m (median; 90th percentile 0.098 m, worst 0.160 m) and its
+   following of the plan cuts corners, while the plans pass walls with the
+   outline a few centimetres off. With room for that (padding 0.05 or 0.1 m)
+   this sandbox has no way through for a 0.9-1.0 m outline. What would
+   help, not yet done: a cost for passing near walls that knows the
+   outline (as Nav2's inflation layer does for its footprint), not a hard
+   padding; and a follower that checks the outline as it turns.
