@@ -445,3 +445,22 @@ Footprint (Nav2's footprint / published_footprint), without a simulator.
    turns where the plan turns): 6 runs (tT1-4, 6, 7; tT5 never started,
    Nav2 did not come up), 0.0 1.0 8.7 5.0 9.3 1.6% (median 3.3), no
    better than tS.
+
+   Rechecked with robot_navigation 86497a6, where a body that follows its
+   plan exactly (--response 0) may back up for a whole move, not only by
+   chance of where it heads (before, with response 0 a footprint always
+   faced along its move, so a plan that had to end facing out of a gap
+   found none). Same setup, 6 runs each:
+                                   reached  time a run (s)                 load in a wall (% of scans)
+   default, --response 0.3 (tV1-3) 15/15    30.5 33.6 36.0                 1.0 6.6 0.9                 (median 1.0)
+   --response 0, before (tW1-6)    30/30    52.4 50.1 49.6 48.2 55.5 43.5  15.7 13.4 16.2 15.4 20.9 14.1 (median 15.6)
+   --response 0, after (tU1-6)     30/30    50.0 41.2 52.6 54.5 45.8 43.2  17.7 13.0 18.6 27.3 19.7 17.1 (median 18.2)
+
+   The default (response 0.3) does not take the changed path and stays
+   where tS was. With response 0 the change does not help here: no
+   better (exact Mann-Whitney p = 0.24, after against before), and both
+   are far worse than the default, most of it (80-100%) turning on the
+   spot: a plan that ignores how the body turns has it turn where the
+   outline does not fit. The fix matters to planning (a long robot can
+   now back into a bay with response 0), not to following in this world;
+   the TB3 setup keeps --response 0.3.
