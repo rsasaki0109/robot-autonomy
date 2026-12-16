@@ -459,7 +459,7 @@ Footprint (Nav2's footprint / published_footprint), without a simulator.
    The default (response 0.3) does not take the changed path and stays
    where tS was. With response 0 the change does not help here: no
    better (exact Mann-Whitney p = 0.24, after against before), and both
-   are far worse than the default, most of it (80-100%) turning on the
+   are far worse than the default, most of it (77-100%) turning on the
    spot: a plan that ignores how the body turns has it turn where the
    outline does not fit. The fix matters to planning (a long robot can
    now back into a bay with response 0), not to following in this world;
