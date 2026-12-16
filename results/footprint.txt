@@ -257,8 +257,10 @@ Footprint (Nav2's footprint / published_footprint), without a simulator.
    sigma with each scan. Same setup as 7 (slots, footprint + goal
    heading, goal_tolerance 0.1).
 
-   Is AMCL's sigma a measure of its error here? Over a run (k = 0, run
-   vZ1: 5/5, 18.5 s, the load in a wall on 4.4% of scans): sigma 0.20 m
+   Is AMCL's sigma a measure of its error here? Over a run (vZ1, which
+   by a slip in my batch script ran the brain's defaults, round with a
+   0.25 m tolerance, not section 7's setup; sigma does not depend on
+   that): sigma 0.20 m
    median (0.23 at the 90th percentile) while the true error was 0.05 m
    median (0.16); they rise together (correlation 0.73-0.81 over 4 runs)
    but sigma is 2-4 times the error and changes little once the robot
@@ -271,10 +273,57 @@ Footprint (Nav2's footprint / published_footprint), without a simulator.
    vK2   2/5      50.2      8.8
    vK3   2/5      54.4      4.8
    vK4   0/5      93.1      6.5   (the first leg wandered 17 m)
-   against 5/5 in all 4 runs at k = 0 (section 7 and vZ1). With the extra
+   against 5/5 in the 3 runs at k = 0 of section 7. With the extra
    padding the gaps hold the outline only just or not at all, the plan
    fails, and the goals after fail in 5 s each. So `localisation_padding`
    stays off. A margin from AMCL's covariance would need it calibrated
    (scaled to its real error) and a floor on the gaps it may close; a
    measure of the error from the scan's fit to the map may serve better.
    Not done.
+
+9. Measuring the localisation error from the scan's fit to the map.
+
+   Offline first, on the scans recorded in 7 (and vZ1): relocalise.py's
+   local search (within 0.25 m and 0.15 rad of AMCL's pose, scoring the
+   mean distance of the scan's points to the map's walls) against
+   Gazebo's pose:
+     the search's offset from AMCL's pose follows AMCL's true error:
+       correlation 0.89-0.96 a run, 0.92 over all, the same scale
+       (offset 0.045-0.072 m median, error 0.046-0.068 m);
+       every scan with an error over 0.087 m (97) had an offset over 0.05 m;
+     the pose found is 0.030 m from Gazebo's (median; 0.041-0.046 m at the
+       90th percentile), against AMCL's 0.05 m (0.12-0.16 m);
+     about 22 ms a scan in Python.
+   So rather than a margin from it, the pose itself: brain_node
+   `scan_match` (false by default) runs that search 5 times a second and,
+   where 75% or more of the scan fits, plans and follows from the pose
+   found instead of AMCL's (AMCL is left alone), until 2 s pass with no
+   such fit.
+
+   Gazebo, as 7 (slots facing out, footprint + goal heading,
+   goal_tolerance 0.1), 6 runs each (the second three alternated):
+                     reached  time a run (s)               stops off goal (m)  load in a wall (% of scans)
+                                                           median / p90
+   without (uJ1-3,
+     vZ4-6)          30/30    28.4 24.7 22.8 24.7 29.9 25.4  0.119 / 0.207     17.5 7.8 5.1 10.5 12.4 6.4  (median 9.2)
+   scan_match
+     (sM1-6)         30/30    26.6 24.4 25.6 37.4 34.6 26.7  0.079 / 0.132     1.1 7.3 0.0 17.7 8.3 5.8    (median 6.6)
+   (A first three sM runs, and vZ1 in 8, ran with the brain's defaults by
+   a slip in my batch script; they are left out.)
+
+   The robot now stops nearer the goal (0.08 m median against 0.12 m),
+   and the load went into a wall somewhat less, but the runs overlap
+   (17.7% in the worst with, 5.1% in the best without): not a clear gain
+   in 6 runs. Where it still goes in, it is no longer the localisation:
+   in the scan_match runs 38 of 41, 18 of 18 and 11 of 12 such scans have
+   the load in a wall at the scan-matched pose too, that is where the
+   brain knew it was. It goes in as the follower lags the plan, mostly on
+   the first gap, backing in.
+
+   With an accurate pose, the outline guard (section 4) again:
+   scan_match + outline_guard, 3 runs: 0/5, 1/5, 2/5 goals, the load in
+   a wall on 55.0%, 36.4%, 44.7% of scans. Still far worse than none: it
+   stops or turns the robot off its plan, and the planner then cannot
+   get it back. outline_guard and scan_match stay off by default. Next
+   for this: a follower that keeps to the plan's heading while backing
+   (the lag is there), not a guard on top of it.

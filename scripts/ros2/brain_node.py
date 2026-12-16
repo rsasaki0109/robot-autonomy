@@ -47,7 +47,11 @@ goal of any kind ends the one under way.
 Parameters: `brain`, `brain_args`, `replan_s` (0.4), `kp` (1.0),
 `relocalise` (false: when the scan stops fitting the map, as after a
 shove the odometry did not feel, find the pose nearby that fits and hand
-it to AMCL as `/initialpose`; `relocalise.py`), `slip_check` (false: when
+it to AMCL as `/initialpose`; `relocalise.py`), `scan_match` (false: 5
+times a second, the pose within 0.25 m and 0.15 rad of AMCL's where the
+scan fits the map best; where 75 % or more of it fits, the brain plans
+and follows from that pose instead of AMCL's, until 2 s pass with no
+such fit; AMCL is left as it is), `slip_check` (false: when
 the odometry says the robot went 0.1 m in half a second and the scan has
 barely changed (under 15 % of its beams by 3 cm or more), the wheels are
 slipping, as when someone holds the robot: stand for a second rather
@@ -165,6 +169,17 @@ def pose2d(tf):
     """A TransformStamped as (x, y, yaw)."""
     t = tf.transform.translation
     return t.x, t.y, yaw_of(tf.transform.rotation)
+
+
+def compose(a, b):
+    """The 2D transform `a` then `b` (each (x, y, yaw)): `a` applied to `b`."""
+    c, s = math.cos(a[2]), math.sin(a[2])
+    return a[0] + c * b[0] - s * b[1], a[1] + s * b[0] + c * b[1], wrap(a[2] + b[2])
+
+
+def inverse(a):
+    c, s = math.cos(a[2]), math.sin(a[2])
+    return -c * a[0] - s * a[1], s * a[0] - c * a[1], -a[2]
 
 
 def carried(pose, then, now):
@@ -286,6 +301,8 @@ class Brain(LifecycleNode):
         autostart = p("autostart", True).value
         filter_topics = [t.strip() for t in p("filter_info_topics", "").value.split(",") if t.strip()]
         self.relocalise = p("relocalise", False).value
+        self.scan_match = p("scan_match", False).value
+        self.correction, self.corrected_at = None, -math.inf  # (x, y, yaw) on AMCL's pose
         self.slip_check = p("slip_check", False).value
         self.verify_goal = p("verify_goal", False).value
         self.padding = p("footprint_padding", 0.01).value
@@ -365,13 +382,15 @@ class Brain(LifecycleNode):
         self.tf = Buffer()
         TransformListener(self.tf, self)
         self.create_timer(0.05, self.control, callback_group=group)
-        if (self.relocalise or self.verify_goal) and not self.cloud_topic:
+        if (self.relocalise or self.verify_goal or self.scan_match) and not self.cloud_topic:
             self.relocaliser = None  # built from the map
             self.relocalised_at = -math.inf
             self.initial_pub = self.create_publisher(PoseWithCovarianceStamped, "/initialpose", 10)
             self.relocalising = threading.Lock()  # one search at a time
         if self.relocalise and not self.cloud_topic:
             self.create_timer(0.25, self.check_localisation, callback_group=group)
+        if self.scan_match and not self.cloud_topic:
+            self.create_timer(0.2, self.match_scan, callback_group=group)
         for action, name, run in (
             (NavigateToPose, "navigate_to_pose", self.navigate),
             (NavigateThroughPoses, "navigate_through_poses", self.navigate_through),
@@ -623,9 +642,10 @@ class Brain(LifecycleNode):
             self.behaviour = None
             return self.task
 
-    def pose(self, stamp=None):
+    def pose(self, stamp=None, raw=False):
         """The robot in `map_frame`: at `stamp` (where the scan was taken)
-        if the TF has it, else the latest."""
+        if the TF has it, else the latest; with `scan_match`, corrected by
+        the last fit of the scan to the map (unless `raw`)."""
         tf = None
         if stamp is not None:
             try:
@@ -638,7 +658,30 @@ class Brain(LifecycleNode):
             except Exception:  # noqa: BLE001 (no TF yet)
                 return None
         yaw = yaw_of(tf.transform.rotation)
-        return tf.transform.translation.x, tf.transform.translation.y, yaw
+        pose = tf.transform.translation.x, tf.transform.translation.y, yaw
+        if raw or self.correction is None:
+            return pose
+        if self.get_clock().now().nanoseconds * 1e-9 - self.corrected_at > 2.0:
+            self.correction = None
+            return pose
+        return compose(self.correction, pose)
+
+    def match_scan(self):
+        """With `scan_match`: fit the latest scan to the map near AMCL's
+        pose, and keep the correction from AMCL's pose to the fit."""
+        if not self.relocalising.acquire(blocking=False):
+            return
+        try:
+            seen = self.scan_on_map()
+            if seen is None or len(seen[0]) < 30:
+                return
+            pts, pose, _ = seen
+            found, fit = self.relocaliser.search(pts, pose, window_m=0.25, window_rad=0.15)
+            if fit >= 0.75 and fit >= self.relocaliser.fit(pts, pose):
+                self.correction = compose(found, inverse(pose))
+                self.corrected_at = self.get_clock().now().nanoseconds * 1e-9
+        finally:
+            self.relocalising.release()
 
     # --- staying on the map ----------------------------------------------
 
@@ -675,7 +718,7 @@ class Brain(LifecycleNode):
             laser = self.tf.lookup_transform(self.base_frame, scan.header.frame_id, Time())
         except Exception:  # noqa: BLE001 (no TF yet)
             return None
-        pose = self.pose(scan.header.stamp)
+        pose = self.pose(scan.header.stamp, raw=True)
         if pose is None:
             return None
         pts = scan_points(

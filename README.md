@@ -650,9 +650,16 @@ short of things.
   0.125 m) is more than the margin the plan leaves. A margin from AMCL's
   covariance (`localisation_padding`, off) made it worse (0-2/5 goals):
   AMCL's sigma here is 2-4 times its real error and nearly constant, so
-  it closed the gaps. Still to do: a measure of the localisation error
-  that fits it, a trailer's hitch angle, and outlines that change along
-  the plan (after a pickup).
+  it closed the gaps. Fitting the scan to the map does measure it (its
+  offset from AMCL's pose follows AMCL's true error, correlation 0.92, and
+  the pose it finds is 0.03 m from the truth against AMCL's 0.05-0.16 m),
+  so `scan_match` (off) plans and follows from that pose: over 6 runs
+  each it stopped nearer the goal (0.08 m against 0.12 m median) and put
+  the load in a wall somewhat less (median 6.6% against 9.2% of scans,
+  but the runs overlap). What is left is the follower lagging the plan
+  while backing in, not the localisation. Still to do: that follower, a
+  trailer's hitch angle, and outlines that change along the plan (after
+  a pickup).
 
 Not there yet: costmap services, `compute_path_through_poses`, `wait` and
 `assisted_teleop`, a collision check of its own in the behaviours, and
