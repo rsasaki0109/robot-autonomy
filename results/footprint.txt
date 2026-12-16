@@ -365,3 +365,39 @@ Footprint (Nav2's footprint / published_footprint), without a simulator.
    Left: turning to the goal's heading where the plan checked it, or
    checking the outline where the robot stops; more runs before turning
    any of this on by default.
+
+11. Forward or back as the plan has it.
+
+   Why the turns in 10 end in a wall: in the last metre the robot drove
+   nose first into the gap and turned round inside it (40-140 degrees
+   still to turn, turnwhy.py), where the plan had it back in. The
+   follower chose forward or back by itself (back when the carrot is more
+   than 100 degrees behind, 80 to switch back), not by the plan.
+   robot-navigation's `plan_to_pose_facing` returns the heading the
+   outline was checked at for each waypoint; nav_brain sends it with the
+   plan (`facing`), and with `tight_follow` brain_node backs where the
+   plan's heading at the carrot points away from it.
+
+   Same setup as 10, 6 runs (tP1-6):
+                           reached  time a run (s)                 stops off goal  load in a wall (% of scans)
+                                                                   median / p90
+   + tight_follow (tF1-6)  30/30    39.6 44.3 34.1 26.9 36.5 37.9  0.100 / 0.126   11.2 8.3 4.6 4.5 5.3 3.4    (median 5.0)
+   + facing (tP1-6)        30/30    43.2 30.0 46.3 46.9 34.9 30.2  0.090 / 0.134   6.6 5.3 7.6 4.7 6.8 5.6     (median 6.1)
+
+   The worst run is the best yet (7.6% against 11.2 for tF, 17.5 for
+   neither) and the spread the narrowest (4.7-7.6), but the median is
+   not lower than tF's (6.1 against 5.0) and nothing here is significant:
+   exact Mann-Whitney p = 0.13 against neither, 0.51 against tF, 6 runs
+   each. About half the scans in a wall are still while turning on the
+   spot (8 of 17, 8 of 10, 14 of 21, ...), most at the first slot
+   (-0.55, 0).
+
+   Tried and taken out: at the goal, creeping in toward it before turning
+   where turning here would sweep nearer a wall than turning at the goal
+   (tK1-6, before facing): 29/30 reached, 42-89 s a run, 20.0 5.7 16.0
+   3.8 6.6 7.1% (median 6.9), worse than tF.
+
+   Kept, off by default as tight_follow is: it does what the plan checked,
+   and no run was worse than 7.6%. Left: the turns on the spot themselves
+   (the outline sweeps between the plan's checked headings; the follower
+   turns 0.2 m from where the plan does); more runs.

@@ -36,7 +36,9 @@
 //!   "plan": [[t, x, y]]}` (`plan` only when asked: 3 s of it every 0.1 s,
 //!   empty when there is none, with why in `plan_error`, and how long
 //!   the planner took in `plan_ms`, and `plan_risk`: the highest collision
-//!   probability along those 3 s on its own forecast).
+//!   probability along those 3 s on its own forecast; with a footprint,
+//!   `facing`: the heading the outline was checked at for each point, so
+//!   the follower can go forward or back as the plan does).
 //! - **Flags:** `--radius M` (0.35), `--speed M/S` (1), `--response S`
 //!   (the body's velocity time constant), `--limits F,S,B,T` (forward,
 //!   sideways, backward m/s and turn rad/s from its heading; `1,0,0,1.5`
@@ -657,10 +659,12 @@ fn plan(
     problem: &NavProblem,
     (vel, yaw): (DVec3, f64),
     (field, footprint): (Option<&CostField>, Option<(&Footprint, Option<f64>)>),
-) -> Result<Trajectory3, robot_stack::foresight::ForesightError> {
+) -> Result<(Trajectory3, Option<Vec<f64>>), robot_stack::foresight::ForesightError> {
     let free_start = planner.response_s <= 0.0 && planner.body_limits.is_none();
     if hard_expansions == 0 || !free_start || footprint.is_some() {
-        return planner.plan_to_pose(problem, (vel, yaw), field, footprint);
+        return planner
+            .plan_to_pose_facing(problem, (vel, yaw), field, footprint)
+            .map(|(tr, facing)| (tr, footprint.map(|_| facing)));
     }
     let hard = SpaceTimeAstar {
         max_expansions: hard_expansions,
@@ -674,6 +678,20 @@ fn plan(
         }
         r => r,
     }
+    .map(|tr| (tr, None))
+}
+
+/// With a footprint, which way the robot faces at each of `points` (as
+/// `sample` gives them): that of the plan's move under way then.
+fn facing_at(tr: &Trajectory3, facing: &[f64], points: &[[f64; 3]]) -> Vec<f64> {
+    points
+        .iter()
+        .map(|&[t, _, _]| {
+            let last = facing.len() - 1;
+            let i = tr.waypoints.iter().position(|w| w.t_s >= t).unwrap_or(last);
+            facing[i.clamp(1, last)]
+        })
+        .collect()
 }
 
 /// 3 s of the plan every 0.1 s from `t`, as `[t, x, y]`.
@@ -836,8 +854,11 @@ fn reply_plan(
 ) {
     let started = std::time::Instant::now();
     match plan(planner, hard_expansions, problem, (vel, yaw), shape) {
-        Ok(tr) => {
+        Ok((tr, facing)) => {
             let points = sample(&tr, problem.start_t_s);
+            if let Some(facing) = facing.filter(|f| f.len() > 1) {
+                reply["facing"] = serde_json::json!(facing_at(&tr, &facing, &points));
+            }
             // The plan's highest collision probability on its own forecast
             // (over `risk_threshold`: the least-risk fallback's plan).
             let risk = points
@@ -882,7 +903,7 @@ fn reply_path(
     let found = match (from_given, shape.1) {
         (true, None) => planner.plan(problem),
         (true, footprint) => planner.plan_to_pose(problem, (DVec3::ZERO, 0.0), None, footprint),
-        (false, _) => plan(planner, hard_expansions, problem, (vel, yaw), shape),
+        (false, _) => plan(planner, hard_expansions, problem, (vel, yaw), shape).map(|(tr, _)| tr),
     };
     match found {
         Ok(tr) => {

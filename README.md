@@ -660,10 +660,12 @@ short of things.
   while backing in, not the localisation. `tight_follow` (off) follows
   the path, not the clock, and turns on the spot as the planner checks:
   with scan_match, median 5.0% (worst 11.2% against 17.7%), but slower
-  and not significant over 6 runs (p = 0.13). What is left is the turn to
-  the goal's heading where the robot stops rather than at the goal. Still
-  to do: that, a trailer's hitch angle, and outlines that change along
-  the plan (after a pickup).
+  and not significant over 6 runs (p = 0.13). The plan now says which
+  way it faces at each point, and tight_follow backs where the plan does
+  rather than nosing into a gap and turning round in it: every run 4.7-7.6%
+  (median 6.1, no better than 5.0; not significant). Still to do: the
+  turns on the spot themselves, a trailer's hitch angle, and outlines that
+  change along the plan (after a pickup).
 
 Not there yet: costmap services, `compute_path_through_poses`, `wait` and
 `assisted_teleop`, a collision check of its own in the behaviours, and

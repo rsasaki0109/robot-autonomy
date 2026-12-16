@@ -48,7 +48,8 @@ Parameters: `brain`, `brain_args`, `replan_s` (0.4), `kp` (1.0),
 `tight_follow` (false; with a footprint, on a body that cannot step
 sideways: follow the plan's path rather than its clock, a carrot 0.2 m
 along it, turning on the spot while the heading is off by more than 20
-degrees, as the planner checks the outline turning), `relocalise` (false: when the scan stops fitting the map, as after a
+degrees, as the planner checks the outline turning, and forward or back
+as the plan faces), `relocalise` (false: when the scan stops fitting the map, as after a
 shove the odometry did not feel, find the pose nearby that fits and hand
 it to AMCL as `/initialpose`; `relocalise.py`), `scan_match` (false: 5
 times a second, the pose within 0.25 m and 0.15 rad of AMCL's where the
@@ -344,6 +345,7 @@ class Brain(LifecycleNode):
         self.odom_at = None  # clock time (s) of the last /odom
         self.goal = None
         self.plan = []  # [[t, x, y]]
+        self.facing = []  # with a footprint: the plan's heading at each point
         self.sent_goal = None
         self.map_msg = None
         self.map_sent = False
@@ -965,6 +967,7 @@ class Brain(LifecycleNode):
                 with self.lock:
                     if self.goal == goal and not self.following:
                         self.plan = reply.get("plan", [])
+                        self.facing = reply.get("facing", [])
                 self.publish_path(reply.get("plan", []), scan.header.stamp)
 
     def publish_footprint(self, outline, pose, stamp):
@@ -1020,7 +1023,8 @@ class Brain(LifecycleNode):
         """For `tight_follow`: the point `ahead_m` along the plan's path
         past where it passes nearest (x, y), but no further than `ahead_m`
         past where the plan is at `t` (so the robot still waits where the
-        plan waits), and how far the path goes on from there (m)."""
+        plan waits), how far the path goes on from there (m), and the index
+        of the plan point that ends the carrot's segment."""
         pts = [(px, py) for _, px, py in plan]
         s_at = [0.0]
         for (ax, ay), (bx, by) in zip(pts, pts[1:]):
@@ -1044,8 +1048,8 @@ class Brain(LifecycleNode):
             if s_at[k + 1] >= want and s_at[k + 1] > s_at[k]:
                 u = (want - s_at[k]) / (s_at[k + 1] - s_at[k])
                 (ax, ay), (bx, by) = pts[k], pts[k + 1]
-                return (ax + u * (bx - ax), ay + u * (by - ay)), s_at[-1] - s_near
-        return pts[-1], s_at[-1] - s_near
+                return (ax + u * (bx - ax), ay + u * (by - ay)), s_at[-1] - s_near, k + 1
+        return pts[-1], s_at[-1] - s_near, len(pts) - 1
 
     @staticmethod
     def heading_ahead(plan, t, x, y):
@@ -1080,7 +1084,7 @@ class Brain(LifecycleNode):
             return
         cmd = Twist()
         with self.lock:
-            plan, goal, goal_yaw = self.plan, self.goal, self.goal_yaw
+            plan, facing, goal, goal_yaw = self.plan, self.facing, self.goal, self.goal_yaw
         pose = self.pose()
         if goal is not None and pose is not None and math.hypot(goal[0] - pose[0], goal[1] - pose[1]) <= self.goal_tol:
             # Arrived: turn in place to the goal's heading, if it has one.
@@ -1104,10 +1108,17 @@ class Brain(LifecycleNode):
                 # Along the path, not the clock: turn on the spot where the
                 # heading is off by more than 20 degrees (as the planner
                 # checked the outline turning), else drive at the carrot.
-                (cx, cy), left = self.on_path(plan, t, x, y, 0.2)
+                (cx, cy), left, k = self.on_path(plan, t, x, y, 0.2)
                 if math.hypot(cx - x, cy - y) > 0.03:
-                    err = wrap(math.atan2(cy - y, cx - x) - yaw)
-                    if self.reverse:
+                    way = math.atan2(cy - y, cx - x)
+                    err = wrap(way - yaw)
+                    if self.reverse and len(facing) == len(plan):
+                        # Forward or back as the plan has it (it checked
+                        # the outline facing that way).
+                        self.backing = abs(wrap(facing[k] - way)) > math.pi / 2
+                        if self.backing:
+                            err = wrap(err - math.pi)
+                    elif self.reverse:
                         self.backing = abs(err) > math.radians(80.0 if self.backing else 100.0)
                         if self.backing:
                             err = wrap(err - math.pi)
