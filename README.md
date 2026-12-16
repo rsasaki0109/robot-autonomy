@@ -663,9 +663,13 @@ short of things.
   and not significant over 6 runs (p = 0.13). The plan now says which
   way it faces at each point, and tight_follow backs where the plan does
   rather than nosing into a gap and turning round in it: every run 4.7-7.6%
-  (median 6.1, no better than 5.0; not significant). Still to do: the
-  turns on the spot themselves, a trailer's hitch angle, and outlines that
-  change along the plan (after a pickup).
+  (median 6.1, no better than 5.0; not significant). In the last 0.15 m
+  it holds the goal's heading and closes the gap along the body rather
+  than turning to point at a goal a few centimetres aside: median 2.9%,
+  30-33 s a run, but two runs of six at 7.9 and 9.2% (p = 0.063 against
+  neither). Still to do: the turn where the robot stops short of the
+  goal, a trailer's hitch angle, and outlines that change along the plan
+  (after a pickup).
 
 Not there yet: costmap services, `compute_path_through_poses`, `wait` and
 `assisted_teleop`, a collision check of its own in the behaviours, and

@@ -401,3 +401,38 @@ Footprint (Nav2's footprint / published_footprint), without a simulator.
    and no run was worse than 7.6%. Left: the turns on the spot themselves
    (the outline sweeps between the plan's checked headings; the follower
    turns 0.2 m from where the plan does); more runs.
+
+12. The last 0.15 m: hold the goal's heading, close the gap along the body.
+
+   Where 11 still put the load in a wall: within 0.06 m of the first goal
+   (-0.55, 0), turning 45-85 degrees on the spot. At that goal the
+   outline clears the walls at headings within 45 degrees of the goal's
+   (and of its reverse), and overlaps them between. Two things turned it
+   there: the carrot was the goal itself, a few centimetres to one side,
+   and the follower turned to point at it; and once there, a replan from
+   a few centimetres off is a move of a few centimetres whose facing (a
+   differential drive faces along its move) can be across the gap, which
+   the follower then turned to (tQ, which held the plan's facing: 4.0 1.2
+   3.4 7.0 6.5 6.6%, median 5.3).
+
+   With tight_follow, once the carrot is the path's end and under 0.15 m
+   away: hold the goal's heading (the plan's facing if it has none; the
+   plan ends only where the outline can turn to it at the goal), and
+   close the gap along the body at up to 0.1 m/s, not by turning.
+
+   Same setup as 10-11, 6 runs (tS1-6):
+                           reached  time a run (s)                 stops off goal  load in a wall (% of scans)
+                                                                   median / p90
+   neither (from 9)        30/30    22.8-29.9                      0.119 / 0.207   17.5 7.8 5.1 10.5 12.4 6.4  (median 9.2)
+   + tight_follow (tF1-6)  30/30    39.6 44.3 34.1 26.9 36.5 37.9  0.100 / 0.126   11.2 8.3 4.6 4.5 5.3 3.4    (median 5.0)
+   + facing (tP1-6)        30/30    43.2 30.0 46.3 46.9 34.9 30.2  0.090 / 0.134   6.6 5.3 7.6 4.7 6.8 5.6     (median 6.1)
+   + goal heading (tS1-6)  30/30    32.1 33.0 32.3 33.1 29.7 29.7  0.094 / 0.136   2.4 7.9 9.2 3.3 1.0 1.0     (median 2.9)
+
+   The lowest median yet, and faster and steadier than tF or tP (30-33 s
+   a run). But two runs are no better than before (7.9, 9.2%), and over 6
+   runs it is not significant: exact Mann-Whitney p = 0.063 against
+   neither, 0.17 against tF, 0.37 against tP. What is left is still a
+   turn of 30-80 degrees near a goal (the first, in 4 of 6 runs), now
+   where the robot stops 0.05-0.15 m from it, not at it: the goal
+   tolerance (0.1 m) lets it stop where the turn the plan checked at the
+   goal does not fit.

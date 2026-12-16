@@ -49,7 +49,8 @@ Parameters: `brain`, `brain_args`, `replan_s` (0.4), `kp` (1.0),
 sideways: follow the plan's path rather than its clock, a carrot 0.2 m
 along it, turning on the spot while the heading is off by more than 20
 degrees, as the planner checks the outline turning, and forward or back
-as the plan faces), `relocalise` (false: when the scan stops fitting the map, as after a
+as the plan faces; in the last 0.15 m, holding the goal's heading and
+closing the gap along the body), `relocalise` (false: when the scan stops fitting the map, as after a
 shove the odometry did not feel, find the pose nearby that fits and hand
 it to AMCL as `/initialpose`; `relocalise.py`), `scan_match` (false: 5
 times a second, the pose within 0.25 m and 0.15 rad of AMCL's where the
@@ -1109,7 +1110,20 @@ class Brain(LifecycleNode):
                 # heading is off by more than 20 degrees (as the planner
                 # checked the outline turning), else drive at the carrot.
                 (cx, cy), left, k = self.on_path(plan, t, x, y, 0.2)
-                if math.hypot(cx - x, cy - y) > 0.03:
+                if left < 0.2 and math.hypot(cx - x, cy - y) < 0.15 and len(facing) == len(plan):
+                    # Near the end: hold the goal's heading (the plan's, if
+                    # none; the plan ends only where it can turn to it) and
+                    # close the gap along the body, rather than turn to point
+                    # at a goal a few centimetres to one side, or to face a
+                    # replanned move of a few centimetres.
+                    err = wrap((facing[k] if goal_yaw is None else goal_yaw) - yaw)
+                    on = math.cos(yaw) * (cx - x) + math.sin(yaw) * (cy - y)
+                    if not self.reverse:
+                        on = max(on, 0.0)
+                    cmd.angular.z = max(-self.max_turn, min(self.max_turn, 2.0 * err))
+                    if abs(err) < math.radians(20.0):
+                        cmd.linear.x = max(-0.1, min(0.1, 2.0 * on)) * math.cos(err)
+                elif math.hypot(cx - x, cy - y) > 0.03:
                     way = math.atan2(cy - y, cx - x)
                     err = wrap(way - yaw)
                     if self.reverse and len(facing) == len(plan):
