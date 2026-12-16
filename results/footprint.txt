@@ -247,3 +247,34 @@ Footprint (Nav2's footprint / published_footprint), without a simulator.
    0.087 m the planner leaves: the plan was clear, the robot was not where
    it thought. Round with goal_tolerance 0.1 is unchanged by this (it still
    snaps by its radius).
+
+8. A margin that follows AMCL's uncertainty: tried, does not help here.
+
+   brain_node `localisation_padding` k (0: off, the default) pads the
+   outline the brain plans with by k times AMCL's standard deviation of
+   position (the larger axis of amcl_pose's covariance), up to
+   `max_localisation_padding` (0.1 m); tb3_compare.py now dumps that
+   sigma with each scan. Same setup as 7 (slots, footprint + goal
+   heading, goal_tolerance 0.1).
+
+   Is AMCL's sigma a measure of its error here? Over a run (k = 0, run
+   vZ1: 5/5, 18.5 s, the load in a wall on 4.4% of scans): sigma 0.20 m
+   median (0.23 at the 90th percentile) while the true error was 0.05 m
+   median (0.16); they rise together (correlation 0.73-0.81 over 4 runs)
+   but sigma is 2-4 times the error and changes little once the robot
+   moves. Before AMCL's first update it holds the initial pose's sigma
+   (0.19 m), so k = 1 padded by the full 0.1 m from the start: no plan
+   anywhere, 0/5 goals.
+
+   k = 0.25 (about 0.05-0.07 m more):
+   run   reached  time (s)  load in a wall (% of scans)
+   vK2   2/5      50.2      8.8
+   vK3   2/5      54.4      4.8
+   vK4   0/5      93.1      6.5   (the first leg wandered 17 m)
+   against 5/5 in all 4 runs at k = 0 (section 7 and vZ1). With the extra
+   padding the gaps hold the outline only just or not at all, the plan
+   fails, and the goals after fail in 5 s each. So `localisation_padding`
+   stays off. A margin from AMCL's covariance would need it calibrated
+   (scaled to its real error) and a floor on the gaps it may close; a
+   measure of the error from the scan's fit to the map may serve better.
+   Not done.

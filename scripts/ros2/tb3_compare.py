@@ -106,7 +106,7 @@ def drive(mode, out, with_people=False, corners=False, slots=False):
     from std_msgs.msg import Empty
     from sensor_msgs.msg import LaserScan
 
-    from geometry_msgs.msg import Pose
+    from geometry_msgs.msg import Pose, PoseWithCovarianceStamped
 
     import tb3_robot
 
@@ -132,6 +132,15 @@ def drive(mode, out, with_people=False, corners=False, slots=False):
     near = {"m": math.inf}
     dump = open(out + ".tracks", "w") if os.environ.get("TB3_DUMP") else None
     people = {"frames": 0, "seen": []}
+    # AMCL's standard deviation of position (m, the larger axis), for the dump.
+    amcl = {"sigma": None}
+
+    def on_amcl(m):
+        c = m.pose.covariance
+        big = 0.5 * (c[0] + c[7]) + math.sqrt(max(0.0, 0.25 * (c[0] - c[7]) ** 2 + c[1] * c[1]))
+        amcl["sigma"] = round(math.sqrt(max(0.0, big)), 4)
+
+    nav.create_subscription(PoseWithCovarianceStamped, "/amcl_pose", on_amcl, 10)
 
     def on_scan(msg):
         if dump is not None and len(people.get("scans", [])) % 1 == 0:
@@ -142,6 +151,7 @@ def drive(mode, out, with_people=False, corners=False, slots=False):
             except Exception:  # noqa: BLE001
                 odom = None
             dump.write(json.dumps({"scan_t": round(sim_now(), 2), "robot": p, "real": real["pose"], "odom": odom,
+                                   "amcl_sigma": amcl["sigma"],
                                    "truth": truth["people"],
                                    "a0": msg.angle_min, "da": msg.angle_increment,
                                    "r": [round(x, 3) if math.isfinite(x) else None for x in msg.ranges]}) + "\n")

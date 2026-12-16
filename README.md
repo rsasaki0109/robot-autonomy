@@ -647,9 +647,12 @@ short of things.
   by the outline's inscribed radius only, and reached 15/15 to 0.1 m in
   23-28 s (Nav2 52 s), the load in a wall on 5-18% of scans (Nav2
   14-16%): mostly turning at a gap's mouth, where AMCL's error (up to
-  0.125 m) is more than the margin the plan leaves. Still to do: a margin
-  that follows the localisation's uncertainty, a trailer's hitch angle,
-  and outlines that change along the plan (after a pickup).
+  0.125 m) is more than the margin the plan leaves. A margin from AMCL's
+  covariance (`localisation_padding`, off) made it worse (0-2/5 goals):
+  AMCL's sigma here is 2-4 times its real error and nearly constant, so
+  it closed the gaps. Still to do: a measure of the localisation error
+  that fits it, a trailer's hitch angle, and outlines that change along
+  the plan (after a pickup).
 
 Not there yet: costmap services, `compute_path_through_poses`, `wait` and
 `assisted_teleop`, a collision check of its own in the behaviours, and

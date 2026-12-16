@@ -95,6 +95,11 @@ the map's walls than `outline_margin` (0.05 m; or, inside that, nearer
 than it already is), the node halves the speed, or only turns; if neither
 helps, it takes the small move or turn (0.1 m/s, 0.5 rad/s) that takes
 the outline furthest from the walls, or stands if none takes it further.
+With a footprint and `localisation_padding` k (0: off), the outline the
+brain plans with is padded by a further k times AMCL's standard deviation
+of position (the larger axis of `amcl_pose`'s covariance; to the
+centimetre, at most `max_localisation_padding`, 0.1 m), so the plan
+leaves more room where the robot is less sure where it is.
 """
 
 import collections
@@ -287,6 +292,9 @@ class Brain(LifecycleNode):
         outline = p("footprint", "").value.strip()
         self.footprint = padded(json.loads(outline), self.padding) if outline else None
         self.sent_footprint = None
+        self.loc_k = p("localisation_padding", 0.0).value
+        self.loc_max = p("max_localisation_padding", 0.1).value
+        self.loc_sigma = 0.0
         self.outline_guard = p("outline_guard", False).value
         self.outline_margin = p("outline_margin", 0.05).value
         self.outline_horizon = p("outline_horizon_s", 0.6).value
@@ -351,6 +359,8 @@ class Brain(LifecycleNode):
         self.path_pub = self.create_publisher(Path, "/plan", 10)
         self.people_pub = self.create_publisher(PoseArray, "/people", 10)
         self.create_subscription(Polygon, "footprint", self.on_footprint, 10, callback_group=group)
+        if self.loc_k > 0.0:
+            self.create_subscription(PoseWithCovarianceStamped, "amcl_pose", self.on_amcl_pose, 10, callback_group=group)
         self.footprint_pub = self.create_publisher(PolygonStamped, "published_footprint", 10)
         self.tf = Buffer()
         TransformListener(self.tf, self)
@@ -561,6 +571,14 @@ class Brain(LifecycleNode):
             self.odom_at = self.get_clock().now().nanoseconds * 1e-9
             stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
             self.odom_hist.append((stamp, msg.pose.pose.position.x, msg.pose.pose.position.y))
+
+    def on_amcl_pose(self, msg):
+        c = msg.pose.covariance
+        sxx, sxy, syy = c[0], c[1], c[7]
+        # The larger eigenvalue of the 2x2 position covariance.
+        big = 0.5 * (sxx + syy) + math.sqrt(max(0.0, 0.25 * (sxx - syy) ** 2 + sxy * sxy))
+        with self.lock:
+            self.loc_sigma = math.sqrt(max(0.0, big))
 
     def on_footprint(self, msg):
         outline = [[p.x, p.y] for p in msg.points]
@@ -797,6 +815,9 @@ class Brain(LifecycleNode):
                 last_plan = -math.inf
             with self.lock:
                 footprint = self.footprint
+                extra = round(min(self.loc_k * self.loc_sigma, self.loc_max), 2)
+            if footprint and extra > 0.0:
+                footprint = padded(footprint, extra)
             if footprint != self.sent_footprint:
                 send({"footprint": footprint or []})
                 self.sent_footprint = footprint
