@@ -613,3 +613,9 @@ and 0.78 m off) and touched on two legs fewer, the first leg once in three (thre
 but for longer (7.1 s on one leg of cb3: the plans crossed the lane of a person walking down it,
 0.02-0.12 m from their real path 1-2.5 s ahead, i.e. plans under the cap, not stopping) and was
 15 s a run slower. Three runs each do not tell these apart; it stays off.
+Among people who give way (--give-way 0.8 in the sim, the brain not told), interleaved, 3 runs each:
+  run                                  reached  time a run (runs)            path    nearest  touching
+  without, 3 runs                       15/15   103.1 s (57.7 130.4 121.1)   31.1 m  0.39 m   1 leg (0.7 s)
+  --fallback-max-risk 0.5, 3 runs       15/15   104.2 s (133.7 67.3 111.7)   29.8 m  0.53 m   none
+"No plan" 2-3 times a run with it (0 without). The same, to the spread (57.7-133.7 s, a slow leg
+of 58-74 s in each set). It stays off.
