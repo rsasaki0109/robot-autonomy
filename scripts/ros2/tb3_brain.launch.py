@@ -56,6 +56,7 @@ from launch_ros.actions import Node
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import tb3_robot  # noqa: E402 (next to this file)
+import tb3_scene  # noqa: E402
 
 # The brain's defaults: a 0.22 m robot (Nav2's robot_radius for the
 # waffle) that backs up as fast as it drives (reverse:=true), and people
@@ -214,7 +215,8 @@ def generate_launch_description():
             ),
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(os.path.join(bringup, "launch", "localization_launch.py")),
-                launch_arguments={"map": os.path.join(bringup, "maps", "tb3_sandbox.yaml"), "use_sim_time": "True",
+                # The sandbox's map, or a variant's with its walls (TB3_SCENE).
+                launch_arguments={"map": tb3_scene.map_yaml(), "use_sim_time": "True",
                                   "params_file": os.path.join(bringup, "params", "nav2_params.yaml")}.items(),
             ),
             ExecuteProcess(

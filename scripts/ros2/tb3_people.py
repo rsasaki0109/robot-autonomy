@@ -32,6 +32,7 @@ import rclpy
 from geometry_msgs.msg import Pose, PoseArray
 
 import tb3_robot
+import tb3_scene
 from rclpy.node import Node
 from std_msgs.msg import Empty
 from ros_gz_interfaces.srv import SetEntityPose
@@ -46,6 +47,15 @@ LANES = [
 ]
 # Where along its lane each person starts (fraction of a round trip).
 PHASES = [0.0, 0.35, 0.7]
+# How long (s) they stand at each end of their lane before turning back.
+PAUSE_S = 0.0
+# TB3_SCENE=corridor: one person, to and fro through the corridor
+# (tb3_scene.py) from its east end, standing a while outside each end:
+# the corridor is free for a while after they come out of it.
+if tb3_scene.name() == "corridor":
+    LANES = [tb3_scene.CORRIDOR_LANE]
+    PHASES = [0.0]
+    PAUSE_S = tb3_scene.CORRIDOR_PAUSE_S
 SDF = """<?xml version="1.0"?><sdf version="1.9"><model name="{name}"><static>true</static>
 <link name="body"><pose>0 0 0.85 0 0 0</pose>
 <collision name="c"><geometry><cylinder><radius>{r}</radius><length>1.7</length></cylinder></geometry></collision>
@@ -59,13 +69,22 @@ def where(k, t):
 
 
 def along(k, walked_m):
-    """Person k having walked `walked_m` from their start: (x, y, the unit
-    vector of the way they walk)."""
+    """Person k having walked `walked_m` from their start (standing at an
+    end counts as walking on at `SPEED_MPS`): (x, y, the unit vector of the
+    way they walk, or will when they set off again)."""
     (ax, ay), (bx, by) = LANES[k]
     length = math.hypot(bx - ax, by - ay)
-    s = (walked_m / (2 * length) + PHASES[k]) % 1.0
-    f = 2 * s if s < 0.5 else 2 - 2 * s
-    sign = 1.0 if s < 0.5 else -1.0
+    pause = PAUSE_S * SPEED_MPS
+    cycle = 2 * (length + pause)
+    s = (walked_m + PHASES[k] * cycle) % cycle
+    if s < length:
+        f, sign = s / length, 1.0
+    elif s < length + pause:
+        f, sign = 1.0, -1.0
+    elif s < 2 * length + pause:
+        f, sign = 1.0 - (s - length - pause) / length, -1.0
+    else:
+        f, sign = 0.0, 1.0
     return ax + (bx - ax) * f, ay + (by - ay) * f, (sign * (bx - ax) / length, sign * (by - ay) / length)
 
 
@@ -134,6 +153,7 @@ class People(Node):
 def main():
     world = "default"
     procs = []
+    tb3_scene.spawn_walls(world)
     for k in range(len(LANES)):
         x, y = where(k, 0.0)
         subprocess.run(

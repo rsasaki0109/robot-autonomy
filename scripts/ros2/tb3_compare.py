@@ -68,8 +68,11 @@ def walls():
     import yaml
     from PIL import Image
 
-    d = os.path.join("/opt/ros/jazzy/share/nav2_bringup/maps")
-    meta = yaml.safe_load(open(os.path.join(d, "tb3_sandbox.yaml")))
+    import tb3_scene
+
+    path = tb3_scene.map_yaml()
+    d = os.path.dirname(path)
+    meta = yaml.safe_load(open(path))
     im = np.array(Image.open(os.path.join(d, meta["image"])))[::-1]
     res, origin = meta["resolution"], meta["origin"]
     ij = np.argwhere(im < 100)
@@ -236,7 +239,12 @@ def drive(mode, out, with_people=False, corners=False, slots=False):
     rows = []
     start_people.publish(Empty())
     # (`people` below is the count of people seen, not the flag.)
-    for gx, gy, gyaw in SLOT_GOALS if slots else PEOPLE_GOALS if with_people or corners else GOALS:
+    import tb3_scene
+
+    goals = SLOT_GOALS if slots else PEOPLE_GOALS if with_people or corners else GOALS
+    if tb3_scene.name() == "corridor":
+        goals = tb3_scene.CORRIDOR_GOALS
+    for gx, gy, gyaw in goals:
         near["m"], near["at"] = math.inf, None
         people["frames"], people["seen"] = 0, []
         t_start, last, length = sim_now(), where(), 0.0
@@ -295,12 +303,14 @@ def drive(mode, out, with_people=False, corners=False, slots=False):
 
 
 def run(mode, out, brain, brain_args=None, launch_args=None, people=False, corners=False, give_way_m=0.0):
+    import tb3_scene
+
     if mode == "nav2":
         import tb3_robot
 
         # The same robot as tb3_brain.launch.py's: IMU joined, Gazebo's pose of it.
         cmd = ROS2 + ["launch", "nav2_bringup", "tb3_simulation_launch.py", "headless:=True", "use_rviz:=False",
-                      f"robot_sdf:={tb3_robot.robot_sdf()}"] + (launch_args or [])  # params_file:=..., say
+                      f"robot_sdf:={tb3_robot.robot_sdf()}", f"map:={tb3_scene.map_yaml()}"] + (launch_args or [])  # params_file:=..., say
     else:
         cmd = ROS2 + ["launch", os.path.join(HERE, "tb3_brain.launch.py"), f"brain:={brain}"]
         if brain_args:
@@ -391,6 +401,9 @@ def report(specs):
 
 def main():
     args = sys.argv[1:]
+    if "--corridor" in args:
+        # tb3_scene.py's corridor, for everything started from here on.
+        os.environ["TB3_SCENE"] = "corridor"
     if args[0] == "_drive":
         drive(args[1], args[2], "--people" in args, "--corners" in args, "--slots" in args)
     elif args[0] == "report":
