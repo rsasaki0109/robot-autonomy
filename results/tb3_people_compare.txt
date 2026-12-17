@@ -597,3 +597,19 @@ slow without it (the same set took 70.1 s a run in the batch before). Among peop
 give way it reached all 15 and touched on 5 legs for 6.8 s, against 12/15 and 10 legs (17.8 s)
 with --wall-margin 0.25 alone and Nav2's 24/30 and 10 legs (24.6 s) over six; 3 runs, from
 different batches. It is in tb3_brain.launch.py's defaults now.
+
+== Capping the least-risk plan (nav_brain --fallback-max-risk 0.5; tried, off by default) ==
+robot-navigation's SpaceTimeAstar::fallback_max_risk: when no plan keeps under the risk threshold,
+the least-risk fallback may still move to lower risk but never into a collision probability over
+0.5, so with someone in the only way it plans none (plan_error) and brain_node stops, instead of a
+plan through them. The launch defaults (--fit-radius 0.2 set), people who do not give way,
+interleaved, scored by the real pose:
+  run                                  reached  time a run (runs)           path    nearest  touching           by leg (1-5)  max lean
+  without, 3 runs                       13/15    93.9 s (111.2 104.7 65.9)   28.5 m  0.01 m   8 legs (9.5 s)     3 2 1 0 2     21 deg
+  --fallback-max-risk 0.5, 3 runs       15/15   108.8 s (84.9 114.6 126.8)   30.1 m  0.02 m   6 legs (14.0 s)    1 1 1 2 1     14 deg
+Plans over the risk threshold: 15-29 of 58-67 a run without, 12-36 with; "no plan" 0 times a run
+without, 1-10 with. With the cap it reached every goal (the two misses without were SUCCEEDED 0.70
+and 0.78 m off) and touched on two legs fewer, the first leg once in three (three times without),
+but for longer (7.1 s on one leg of cb3: the plans crossed the lane of a person walking down it,
+0.02-0.12 m from their real path 1-2.5 s ahead, i.e. plans under the cap, not stopping) and was
+15 s a run slower. Three runs each do not tell these apart; it stays off.

@@ -68,7 +68,10 @@
 //!   `--clearance M` (0: room the plan keeps from the map's walls beyond
 //!   `--radius` where it can, as Nav2's inflation does; a move nearer
 //!   costs `--clearance-weight W`, 1, times its time, scaled by the room
-//!   missing); `--lost-s S` (2: how long a track not seen any more, as
+//!   missing); `--fallback-max-risk P` (1: off; the least-risk fallback
+//!   may move away from people but never into a collision probability
+//!   over P, so with someone in the only way it plans none and the robot
+//!   stops, instead of planning through them); `--lost-s S` (2: how long a track not seen any more, as
 //!   behind someone or something, stays a person at its last velocity);
 //!   `--velocity-sigma M/S` (0: off; a track whose velocity the tracker is
 //!   unsure of, as one just seen again from behind a pillar, is forecast
@@ -324,6 +327,7 @@ struct Options {
     wall_margin: f64,
     clearance: f64,
     clearance_weight: f64,
+    fallback_max_risk: f64,
     lost_s: f64,
     velocity_sigma: f64,
     sigma_growth: f64,
@@ -345,7 +349,8 @@ struct Options {
 
 impl Options {
     /// The planner from the flags: `--expansions`, `--response`,
-    /// `--limits`, `--plan-budget-ms`, `--clearance`, `--clearance-weight`.
+    /// `--limits`, `--plan-budget-ms`, `--clearance`, `--clearance-weight`,
+    /// `--fallback-max-risk`.
     fn planner(&self) -> SpaceTimeAstar {
         SpaceTimeAstar {
             max_duration_s: 30.0,
@@ -357,6 +362,7 @@ impl Options {
             partial_on_budget: self.plan_budget_ms > 0.0,
             clearance_m: self.clearance,
             clearance_weight: self.clearance_weight,
+            fallback_max_risk: self.fallback_max_risk,
             ..SpaceTimeAstar::default()
         }
     }
@@ -397,6 +403,7 @@ impl Options {
             wall_margin: flag("--wall-margin", 0.0),
             clearance: flag("--clearance", 0.0),
             clearance_weight: flag("--clearance-weight", 1.0),
+            fallback_max_risk: flag("--fallback-max-risk", 1.0),
             lost_s: flag("--lost-s", 2.0),
             velocity_sigma: flag("--velocity-sigma", 0.0),
             sigma_growth: flag("--sigma-growth", 0.15),
