@@ -631,15 +631,24 @@ One run each, the robot starting south-west; launch defaults for the brain:
   brain                              3/5      both ended 1.1-1.2 m short (67-154 s)  70.0 m  0.27 m   2 legs (15.5 s)
 Nav2 never got through: its planner gave up ("Failed to create plan", 29 times) from inside the
 corridor or at its west end each time the person was in it or at its west entrance, walking
-ahead of the robot or standing for it there; the westward legs were the short ones back. The brain got through, back and forth, but
-touched the person standing just outside the east end: they stood 0.1 m past the corridor's wall
-ends, where --wall-margin 0.25 takes returns for the wall, and the track slid 0.2-0.6 m off
-them (to 1.6-1.95, 0.1-0.9 against their 1.39, 0.55) while the robot drove into them.
+ahead of the robot or standing for it there; the westward legs were the short ones back.
+The brain got through, back and forth, but touched the person by the east end. They stood 8 s
+outside it while the robot came in, then turned back and met it face to face in the middle
+(t 151.5 s); its tracks had them right (1.21-1.41, 0.52-0.56 against 1.39-1.47, 0.55), but with
+no plan under the risk threshold the least-risk one ran on toward them, 0.40 m centre to
+centre, and pushed; the wheels slipped and AMCL's pose ran off (0.13 m at contact, 1.1 m 8 s
+later), after which nothing it saw was where it thought.
+With --fallback-max-risk 0.5 (one run): 3/5, no touching (nearest 0.45 m), eastward legs
+CANCELED at 240 s and FAILED at 93 s, 91 m of path. Met face to face, it backed out of the
+corridor instead of pushing (e.g. t 37-41 s, 0.32 -> -1.36 m) and tried again, but it went in
+while the person stood outside the far end, which is when they come back toward it: it was
+turned back every time. The way through here is behind the person as they walk out and round
+them while they stand; a forecast at constant velocity does not know when they set off again.
 Earlier versions, for the record: a corridor 0.6 m wide (no room for the brain's grid at 0.1 m
 cells and the radius; it stopped against a dividing wall south of it, 240 s, every eastward
 leg) and the person walking to and fro without stopping (never 5 s free, so every policy meets
 them face to face in it; the brain touched them for 4.3 s on its first eastward leg). Also
 tried: steering the brain's search by the way round the map's walls instead of the straight
 line (a distance pass on the grid); no better here (3/5, 102 m, 3 legs touching), not kept.
-Next: stand the person aside of the robot's way at the ends, and keep people near wall ends
-from turning into wall.
+(Checked against the recorded scans: at the brain's own pose 0-4 of the person's returns were
+within --wall-margin of a wall; the wall margin was not the cause.)
