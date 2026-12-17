@@ -44,8 +44,16 @@ compiled to WebAssembly, in a 3D room you can change: a drone over a crowd
 and a counter, people forecast or as they are now (what a costmap holds),
 a long robot backing into a bay ([90 s video](https://github.com/rsasaki0109/robot-navigation/blob/main/docs/media/demo3d.mp4);
 in it, at the counter, people as they are now arrive sooner).
+[Side by side](https://rsasaki0109.github.io/robot-navigation/compare.html),
+the same planner told where people will be and given them where they are
+now, with height as time: people's forecasts as tubes, a costmap's people
+as upright pillars, and the plan rising between them
+([84 s video](https://github.com/rsasaki0109/robot-navigation/blob/main/docs/media/compare.mp4):
+in a lobby 0 contacts against 5, in a narrow corridor it arrives where the
+costmap view stands face to face; at the counter the costmap view is faster).
 
 <p align="center"><a href="https://rsasaki0109.github.io/robot-navigation/"><img src="https://raw.githubusercontent.com/rsasaki0109/robot-navigation/main/docs/media/demo3d.gif" width="70%" alt="In the browser demo, a drone plans over the heads of people standing across a passage, under the ceiling"></a></p>
+<p align="center"><a href="https://rsasaki0109.github.io/robot-navigation/compare.html"><img src="https://raw.githubusercontent.com/rsasaki0109/robot-navigation/main/docs/media/compare.jpg" width="100%" alt="The same lobby side by side at 11.8 s, height as time. Left, planning on where people will be: forecasts as red tubes leaning along each person's way, the blue plan rising between them, 0 contacts. Right, planning on where people are now: upright pillars and costmap discs, 4 contacts."></a></p>
 
 <picture>
 <source media="(prefers-color-scheme: dark)" srcset="docs/media/thor_collisions_dark.png">
