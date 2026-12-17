@@ -38,6 +38,15 @@ once; `python3 scripts/nav2_montage.py OUT.mp4`), or its
 [upright 36 s cut](docs/media/nav2_short.mp4) for phones
 (`python3 scripts/nav2_short.py OUT.mp4`).
 
+Or try the planner in your browser:
+[rsasaki0109.github.io/robot-navigation](https://rsasaki0109.github.io/robot-navigation/),
+compiled to WebAssembly, in a 3D room you can change: a drone over a crowd
+and a counter, people forecast or as they are now (what a costmap holds),
+a long robot backing into a bay ([one-minute video](https://github.com/rsasaki0109/robot-navigation/blob/main/docs/media/demo3d.mp4);
+in it, at the counter, people as they are now arrive sooner).
+
+<p align="center"><a href="https://rsasaki0109.github.io/robot-navigation/"><img src="https://raw.githubusercontent.com/rsasaki0109/robot-navigation/main/docs/media/demo3d.gif" width="70%" alt="In the browser demo, a drone plans over the heads of people standing across a passage, under the ceiling"></a></p>
+
 <picture>
 <source media="(prefers-color-scheme: dark)" srcset="docs/media/thor_collisions_dark.png">
 <img src="docs/media/thor_collisions_light.png" width="100%" alt="Collisions on 197 THÖR crossings. People as recorded: real Nav2 MPPI 46.2 %, a Nav2-style navigator 38.6 %, real Nav2 DWB 27.4 %, our planner with people as still obstacles 25.9 %; on a forecast, a Go2 in MuJoCo on its own laser 10.7 % (8.8 % planned for its response), a point robot on its own laser 1.5 %, on motion capture 0.5 %. People who step aside: Nav2-style 16.8 %, still obstacles 17.8 %, Go2 5.2 %, point robot 0 %">
