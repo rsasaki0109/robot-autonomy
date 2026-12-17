@@ -42,7 +42,7 @@ Or try the planner in your browser:
 [rsasaki0109.github.io/robot-navigation](https://rsasaki0109.github.io/robot-navigation/),
 compiled to WebAssembly, in a 3D room you can change: a drone over a crowd
 and a counter, people forecast or as they are now (what a costmap holds),
-a long robot backing into a bay ([one-minute video](https://github.com/rsasaki0109/robot-navigation/blob/main/docs/media/demo3d.mp4);
+a long robot backing into a bay ([90 s video](https://github.com/rsasaki0109/robot-navigation/blob/main/docs/media/demo3d.mp4);
 in it, at the counter, people as they are now arrive sooner).
 
 <p align="center"><a href="https://rsasaki0109.github.io/robot-navigation/"><img src="https://raw.githubusercontent.com/rsasaki0109/robot-navigation/main/docs/media/demo3d.gif" width="70%" alt="In the browser demo, a drone plans over the heads of people standing across a passage, under the ceiling"></a></p>
