@@ -644,6 +644,13 @@ corridor instead of pushing (e.g. t 37-41 s, 0.32 -> -1.36 m) and tried again, b
 while the person stood outside the far end, which is when they come back toward it: it was
 turned back every time. The way through here is behind the person as they walk out and round
 them while they stand; a forecast at constant velocity does not know when they set off again.
+Also tried, with --fallback-max-risk 0.5, one run each: --turn-at-walls (3/5, eastward legs FAILED
+at 69 and 218 s, 90 m, no touching) and with it a forecast in which someone standing where people
+walk may set off again either way along there (half the probability in all; nav_brain --set-off,
+not kept): 3/5, eastward legs CANCELED at 240 s twice, 132 m, no touching. It held the robot
+back while the person stood beside the west end, the one time it could go in ahead of them,
+and could not stop it going in while they stood at the east end: 3.2 m away, at the waffle's
+3.5 m range, the brain had a track of them in 131-184 of 407-761 frames of that (24-43 %).
 Earlier versions, for the record: a corridor 0.6 m wide (no room for the brain's grid at 0.1 m
 cells and the radius; it stopped against a dividing wall south of it, 240 s, every eastward
 leg) and the person walking to and fro without stopping (never 5 s free, so every policy meets
