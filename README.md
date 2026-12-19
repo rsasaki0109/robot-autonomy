@@ -18,6 +18,35 @@ In three lines:
 All of it is in simulation, on recorded people and scanned places; nothing
 here has run on a real robot yet.
 
+## Why not Nav2?
+
+- **3 collisions where real Nav2 has 54.** Across 197 recorded crowd
+  crossings (THÖR), real Nav2 (ROS 2 Jazzy, DWB) hits someone in 54; this
+  planner, seeing only through its own laser and tracker, in 3
+  ([below](#on-the-robots-own-laser-not-motion-capture)).
+- **People where they will be, not where they stand.** Nav2's costmap keeps
+  each person as an obstacle where they are now. Given people that way,
+  the same planner collides in 26 % of those crossings; given their
+  forecast, in 0.5 %, and arrives just as soon (7.6 s on average).
+- **Goes first or waits, on purpose.** It can plan on people who stop for
+  it or step aside, and choose to make them wait or to wait itself. Every
+  plan also comes with its chance of touching someone along the way.
+- **A drop-in for Nav2 on ROS 2.** It answers `NavigateToPose`,
+  `NavigateThroughPoses`, `ComputePathToPose`, `FollowPath`, `Spin` and
+  `BackUp`: `BasicNavigator`, RViz's Nav2 panel and behaviour trees drive
+  it unchanged ([below](#in-ros-2-in-nav2s-place)).
+- **Quicker with nobody around too.** In Nav2's own TurtleBot3 sandbox,
+  five goals in 49.6 s against Nav2's 85.9 s, keeping as far from the walls.
+- **Beyond one flat map.** A drone over heads and furniture, stairs and
+  floors, goals in words, scanned 3D ground; and the planner runs in a
+  browser ([try it](https://rsasaki0109.github.io/robot-navigation/)).
+
+Where it is not ahead: nothing has run on a real robot yet. In CrowdBot's
+dense market it is not significantly better than a Nav2-style navigator
+(31.5 % against 35.9 % of crossings with a contact, at 0.5 m/s), and with
+people walking in Nav2's own Gazebo world, Nav2 did better
+([below](#in-ros-2-in-nav2s-place)).
+
 ## What a costmap navigator cannot do
 
 Nav2 and other costmap navigators plan between coordinates on one flat map,
