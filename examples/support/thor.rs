@@ -12,7 +12,7 @@ use robot_stack::foresight::{
     Provenance, TimedState, TrajectoryMode,
 };
 use robot_stack::navigation::{
-    KinematicLimits, NavProblem, SpaceTimeAstar, Trajectory3, VoxelGrid,
+    KinematicLimits, NavProblem, SpaceTimeAstar, StepAside, Trajectory3, VoxelGrid,
 };
 
 pub(crate) const FRAME_DT_S: f64 = 0.4;
@@ -403,6 +403,31 @@ pub(crate) fn step_aside(forecast: &mut ForecastSet, r: &Reaction, robot: impl F
     }
 }
 
+/// How a navigator plans on people who step aside for it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Anticipate {
+    /// Each person's forecast pushed off its path by the robot's last
+    /// plan ([`step_aside`]).
+    LastPlan(Reaction),
+    /// The planner's search pushes them, branch by branch
+    /// (`SpaceTimeAstar::step_aside`).
+    Search(Reaction),
+}
+
+impl Reaction {
+    /// The same reaction as the planner's search takes it (no look-ahead).
+    pub(crate) fn for_search(&self) -> StepAside {
+        StepAside {
+            strength_mps2: self.strength_mps2,
+            range_m: self.range_m,
+            behind: self.behind,
+            spring_per_s2: self.spring,
+            max_speed_mps: self.max_speed_mps,
+            max_offset_m: self.max_offset_m,
+        }
+    }
+}
+
 /// The robot at one replanning step: where it is, the plan it follows
 /// next, and the forecast it planned on.
 #[derive(Clone, Debug)]
@@ -490,7 +515,7 @@ pub(crate) fn episode_anticipating(
         &cv,
         false,
         reaction,
-        Some(Reaction::default()),
+        Some(Anticipate::LastPlan(Reaction::default())),
         t0,
         start,
         goal,
@@ -506,7 +531,7 @@ pub(crate) fn episode_with(
     forecaster: &dyn Forecaster,
     still: bool,
     reaction: Option<Reaction>,
-    anticipate: Option<Reaction>,
+    anticipate: Option<Anticipate>,
     t0: f64,
     start: DVec3,
     goal: DVec3,
@@ -519,6 +544,10 @@ pub(crate) fn episode_with(
         // `SpaceTimeAstar::fallback_risk_weight_s`), not standing still;
         // THOR_LEAST_RISK=0 turns it off.
         fallback_risk_weight_s: env_f("THOR_LEAST_RISK", 50.0),
+        step_aside: match anticipate {
+            Some(Anticipate::Search(r)) => Some(r.for_search()),
+            _ => None,
+        },
         ..SpaceTimeAstar::default()
     };
     let (mut p, mut t) = (start, t0);
@@ -536,7 +565,7 @@ pub(crate) fn episode_with(
                 6.0,
             )
             .expect("forecast");
-        if let Some(r) = &anticipate {
+        if let Some(Anticipate::LastPlan(r)) = &anticipate {
             // THOR_ANTICIPATE=line: people step aside from the straight
             // line to the goal at full speed, not the last plan.
             let line = std::env::var("THOR_ANTICIPATE").is_ok_and(|v| v == "line");

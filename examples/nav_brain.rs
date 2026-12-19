@@ -103,7 +103,13 @@
 //!   keeps what was seen from one run to the next); `--give-way-search`
 //!   (with either: the planner's search knows people stand for it, branch
 //!   by branch, instead of standing for its last plan; robot_navigation's
-//!   `SpaceTimeAstar::give_way_m`); `--turn-at-walls` (people's forecasts
+//!   `SpaceTimeAstar::give_way_m`); `--step-aside [A,R,B,K,V,O]` (off;
+//!   the planner's search knows people step aside for it, branch by
+//!   branch, and back to their way after: A m/s² of push where they touch
+//!   the robot facing it, falling by e over R m, B of it from behind, a
+//!   spring of K/s² back, at most V m/s and O m off their way; without
+//!   values `8,0.3,0.35,2,1,2`, as CrowdBot's market crowds were fitted;
+//!   robot_navigation's `SpaceTimeAstar::step_aside`); `--turn-at-walls` (people's forecasts
 //!   turn where they would walk within 0.35 m of a wall: to a side people
 //!   have been seen walking, else back: `support/turn.rs`); `--fit-radius
 //!   M` (0: off; a person on a scan is the centre of the circle of radius
@@ -151,8 +157,8 @@ use robot_stack::foresight::{
     AgentForecast, ForecastSet, TimedState, TrajectoryMode, WorldForecast,
 };
 use robot_stack::navigation::{
-    BodyLimits, CostField, Footprint, KinematicLimits, NavProblem, SpaceTimeAstar, Trajectory3,
-    VoxelGrid,
+    BodyLimits, CostField, Footprint, KinematicLimits, NavProblem, SpaceTimeAstar, StepAside,
+    Trajectory3, VoxelGrid,
 };
 use robot_stack::perception::{Cartesian3DTrackerConfig, Track3DSnapshot, TrackLifecycleState};
 use sense::{Laser, Senses};
@@ -339,6 +345,7 @@ struct Options {
     give_way_m: f64,
     learn_give_way: bool,
     give_way_search: bool,
+    step_aside: Option<StepAside>,
     turn_at_walls: bool,
     fit_radius: f64,
     footprint: Option<Footprint>,
@@ -347,10 +354,41 @@ struct Options {
     detect: Detect,
 }
 
+/// `--step-aside [A,R,B,K,V,O]`: how people make room for the robot,
+/// for the planner's search; without values, as people in CrowdBot's
+/// markets do (`crowdbot_crossing --fit`).
+fn step_aside(args: &[String]) -> Option<StepAside> {
+    let i = args.iter().position(|a| a == "--step-aside")?;
+    let crowd = StepAside {
+        strength_mps2: 8.0,
+        range_m: 0.3,
+        behind: 0.35,
+        spring_per_s2: 2.0,
+        max_speed_mps: 1.0,
+        max_offset_m: 2.0,
+    };
+    let Some(v) = args.get(i + 1).filter(|v| !v.starts_with("--")) else {
+        return Some(crowd);
+    };
+    let v: Vec<f64> = v
+        .split(',')
+        .map(|x| x.parse().expect("--step-aside A,R,B,K,V,O"))
+        .collect();
+    assert!(v.len() == 6, "--step-aside A,R,B,K,V,O");
+    Some(StepAside {
+        strength_mps2: v[0],
+        range_m: v[1],
+        behind: v[2],
+        spring_per_s2: v[3],
+        max_speed_mps: v[4],
+        max_offset_m: v[5],
+    })
+}
+
 impl Options {
     /// The planner from the flags: `--expansions`, `--response`,
     /// `--limits`, `--plan-budget-ms`, `--clearance`, `--clearance-weight`,
-    /// `--fallback-max-risk`.
+    /// `--fallback-max-risk`, `--step-aside`.
     fn planner(&self) -> SpaceTimeAstar {
         SpaceTimeAstar {
             max_duration_s: 30.0,
@@ -363,6 +401,7 @@ impl Options {
             clearance_m: self.clearance,
             clearance_weight: self.clearance_weight,
             fallback_max_risk: self.fallback_max_risk,
+            step_aside: self.step_aside,
             ..SpaceTimeAstar::default()
         }
     }
@@ -415,6 +454,7 @@ impl Options {
             give_way_m: flag("--give-way", 0.0),
             learn_give_way: args.iter().any(|a| a == "--learn-give-way"),
             give_way_search: args.iter().any(|a| a == "--give-way-search"),
+            step_aside: step_aside(args),
             turn_at_walls: args.iter().any(|a| a == "--turn-at-walls"),
             fit_radius: flag("--fit-radius", 0.0),
             footprint: value("--footprint")

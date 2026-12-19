@@ -1,0 +1,137 @@
+$ cargo run --release --example crowdbot_crossing --features navigation -- data/crowdbot --react-crowd
+people react to the robot: Reaction { strength_mps2: 8.0, range_m: 0.3, behind: 0.35, spring: 2.0, max_speed_mps: 1.0, max_offset_m: 2.0, anticipation_s: 0.0 }
+defaced_2021-12-03-19-12-00_filtered_lidar_odom: 120 s, space 75 x 26 m, 45 crossings (0 more start in contact)
+== defaced_2021-12-03-19-12-00_filtered_lidar_odom
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  qolo            45       0.0%    0.0-7.9   %      100%      27.6s          0.15m
+  static          45      48.9%   35.0-63.0  %      100%      10.3s          0.02m
+  cv              45      42.2%   29.0-56.7  %      100%      11.2s          0.08m
+  nav2            45      37.8%   25.1-52.4  %      100%      13.3s          0.06m
+  anticipate       45      40.0%   27.0-54.5  %      100%      10.4s          0.04m
+  aside           45      42.2%   29.0-56.7  %      100%      10.2s          0.03m
+defaced_2021-12-03-19-27-16_filtered_lidar_odom: 67 s, space 49 x 26 m, 18 crossings (0 more start in contact)
+== defaced_2021-12-03-19-27-16_filtered_lidar_odom
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  qolo            18      22.2%    9.0-45.2  %      100%      18.6s          0.16m
+  static          18      66.7%   43.7-83.7  %      100%      11.1s         -0.07m
+  cv              18      50.0%   29.0-71.0  %      100%      11.2s         -0.02m
+  nav2            18      50.0%   29.0-71.0  %      100%      13.2s          0.03m
+  anticipate       18      55.6%   33.7-75.4  %      100%      10.7s         -0.06m
+  aside           18      38.9%   20.3-61.4  %      100%      10.5s          0.01m
+defaced_2021-12-03-19-29-35_filtered_lidar_odom: 88 s, space 64 x 22 m, 29 crossings (0 more start in contact)
+== defaced_2021-12-03-19-29-35_filtered_lidar_odom
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  qolo            29       0.0%    0.0-11.7  %      100%      19.2s          0.32m
+  static          29      37.9%   22.7-56.0  %       90%      14.9s         -0.00m
+  cv              29      37.9%   22.7-56.0  %       90%      14.9s          0.03m
+  nav2            29      27.6%   14.7-45.7  %      100%      14.2s          0.09m
+  anticipate       29      37.9%   22.7-56.0  %       90%      14.0s          0.03m
+  aside           29      44.8%   28.4-62.5  %       90%      13.6s          0.05m
+== all sequences
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  qolo            92       4.3%    1.7-10.7  %      100%      23.2s          0.20m
+  static          92      48.9%   38.9-59.0  %       97%      11.9s         -0.00m
+  cv              92      42.4%   32.8-52.6  %       97%      12.4s          0.05m
+  nav2            92      37.0%   27.8-47.2  %      100%      13.6s          0.06m
+  anticipate       92      42.4%   32.8-52.6  %       97%      11.6s          0.02m
+  aside           92      42.4%   32.8-52.6  %       97%      11.3s          0.03m
+== paired (same crossings): only cv collided 11, only static collided 17, exact McNemar p = 0.3449
+== paired (same crossings): only cv collided 20, only nav2 collided 15, exact McNemar p = 0.4996
+== paired (same crossings): only nav2 collided 12, only static collided 23, exact McNemar p = 0.0895
+== paired (same crossings): only anticipate collided 10, only cv collided 10, exact McNemar p = 1.0000
+== paired (same crossings): only anticipate collided 21, only nav2 collided 16, exact McNemar p = 0.5114
+== paired (same crossings): only aside collided 11, only cv collided 11, exact McNemar p = 1.0000
+== paired (same crossings): only aside collided 10, only anticipate collided 10, exact McNemar p = 1.0000
+== paired (same crossings): only aside collided 17, only nav2 collided 12, exact McNemar p = 0.4583
+
+$ THOR_SPEED=0.5 NAV2_SPEED=0.5 cargo run --release --example crowdbot_crossing --features navigation -- data/crowdbot --react-crowd
+people react to the robot: Reaction { strength_mps2: 8.0, range_m: 0.3, behind: 0.35, spring: 2.0, max_speed_mps: 1.0, max_offset_m: 2.0, anticipation_s: 0.0 }
+defaced_2021-12-03-19-12-00_filtered_lidar_odom: 120 s, space 75 x 26 m, 45 crossings (0 more start in contact)
+== defaced_2021-12-03-19-12-00_filtered_lidar_odom
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  qolo            45       0.0%    0.0-7.9   %      100%      27.6s          0.15m
+  static          45      62.2%   47.6-74.9  %      100%      19.6s         -0.05m
+  cv              45      28.9%   17.7-43.4  %      100%      21.6s          0.06m
+  nav2            45      57.8%   43.3-71.0  %      100%      22.4s         -0.01m
+  anticipate       45      40.0%   27.0-54.5  %      100%      20.3s          0.04m
+  aside           45      33.3%   21.4-47.9  %      100%      20.2s          0.02m
+defaced_2021-12-03-19-27-16_filtered_lidar_odom: 67 s, space 49 x 26 m, 18 crossings (0 more start in contact)
+== defaced_2021-12-03-19-27-16_filtered_lidar_odom
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  qolo            18      22.2%    9.0-45.2  %      100%      18.6s          0.16m
+  static          18      44.4%   24.6-66.3  %      100%      20.0s          0.03m
+  cv              18      44.4%   24.6-66.3  %      100%      21.4s          0.05m
+  nav2            18      33.3%   16.3-56.3  %      100%      21.7s          0.09m
+  anticipate       18      33.3%   16.3-56.3  %      100%      20.6s          0.09m
+  aside           18      33.3%   16.3-56.3  %      100%      20.5s          0.06m
+defaced_2021-12-03-19-29-35_filtered_lidar_odom: 88 s, space 64 x 22 m, 29 crossings (0 more start in contact)
+== defaced_2021-12-03-19-29-35_filtered_lidar_odom
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  qolo            29       0.0%    0.0-11.7  %      100%      19.2s          0.32m
+  static          29      31.0%   17.3-49.2  %       90%      21.9s          0.08m
+  cv              29      27.6%   14.7-45.7  %       90%      25.0s          0.11m
+  nav2            29       3.4%    0.6-17.2  %      100%      21.9s          0.21m
+  anticipate       29      34.5%   19.9-52.7  %       90%      23.6s          0.10m
+  aside           29      31.0%   17.3-49.2  %       90%      23.6s          0.10m
+== all sequences
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  qolo            92       4.3%    1.7-10.7  %      100%      23.2s          0.20m
+  static          92      48.9%   38.9-59.0  %       97%      20.4s          0.01m
+  cv              92      31.5%   22.9-41.6  %       97%      22.7s          0.07m
+  nav2            92      35.9%   26.8-46.1  %      100%      22.1s          0.08m
+  anticipate       92      37.0%   27.8-47.2  %       97%      21.4s          0.07m
+  aside           92      32.6%   23.9-42.7  %       97%      21.3s          0.05m
+== paired (same crossings): only cv collided 11, only static collided 27, exact McNemar p = 0.0139
+== paired (same crossings): only cv collided 18, only nav2 collided 22, exact McNemar p = 0.6358
+== paired (same crossings): only nav2 collided 9, only static collided 21, exact McNemar p = 0.0428
+== paired (same crossings): only anticipate collided 14, only cv collided 9, exact McNemar p = 0.4049
+== paired (same crossings): only anticipate collided 22, only nav2 collided 21, exact McNemar p = 1.0000
+== paired (same crossings): only aside collided 14, only cv collided 13, exact McNemar p = 1.0000
+== paired (same crossings): only aside collided 15, only anticipate collided 19, exact McNemar p = 0.6076
+== paired (same crossings): only aside collided 20, only nav2 collided 23, exact McNemar p = 0.7608
+
+$ cargo run --release --example crowdbot_crossing --features navigation -- data/crowdbot_stitched --react-crowd
+people react to the robot: Reaction { strength_mps2: 8.0, range_m: 0.3, behind: 0.35, spring: 2.0, max_speed_mps: 1.0, max_offset_m: 2.0, anticipation_s: 0.0 }
+defaced_2021-12-03-19-12-00_filtered_lidar_odom: 120 s, space 75 x 26 m, 45 crossings (0 more start in contact)
+== defaced_2021-12-03-19-12-00_filtered_lidar_odom
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  qolo            45       0.0%    0.0-7.9   %      100%      27.6s          0.10m
+  static          45      28.9%   17.7-43.4  %      100%      10.7s          0.07m
+  cv              45      42.2%   29.0-56.7  %      100%      11.7s          0.07m
+  nav2            45      40.0%   27.0-54.5  %      100%      13.0s          0.08m
+  anticipate       45      37.8%   25.1-52.4  %      100%      10.5s          0.07m
+  aside           45      33.3%   21.4-47.9  %      100%      10.1s          0.07m
+defaced_2021-12-03-19-27-16_filtered_lidar_odom: 67 s, space 49 x 26 m, 18 crossings (0 more start in contact)
+== defaced_2021-12-03-19-27-16_filtered_lidar_odom
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  qolo            18      22.2%    9.0-45.2  %      100%      18.6s          0.14m
+  static          18      61.1%   38.6-79.7  %      100%      11.4s         -0.03m
+  cv              18      44.4%   24.6-66.3  %      100%      11.3s          0.00m
+  nav2            18      33.3%   16.3-56.3  %      100%      14.0s          0.06m
+  anticipate       18      44.4%   24.6-66.3  %      100%      10.9s         -0.01m
+  aside           18      44.4%   24.6-66.3  %      100%      10.5s          0.00m
+defaced_2021-12-03-19-29-35_filtered_lidar_odom: 88 s, space 64 x 22 m, 29 crossings (0 more start in contact)
+== defaced_2021-12-03-19-29-35_filtered_lidar_odom
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  qolo            29       0.0%    0.0-11.7  %      100%      19.2s          0.24m
+  static          29      27.6%   14.7-45.7  %      100%      11.7s          0.06m
+  cv              29      37.9%   22.7-56.0  %      100%      11.9s          0.04m
+  nav2            29      27.6%   14.7-45.7  %      100%      15.5s          0.10m
+  anticipate       29      44.8%   28.4-62.5  %      100%      11.0s          0.01m
+  aside           29      44.8%   28.4-62.5  %      100%      10.4s          0.02m
+== all sequences
+  model     episodes collisions          95% CI   reached  mean time mean min clear
+  qolo            92       4.3%    1.7-10.7  %      100%      23.2s          0.15m
+  static          92      34.8%   25.8-44.9  %      100%      11.2s          0.05m
+  cv              92      41.3%   31.8-51.5  %      100%      11.7s          0.05m
+  nav2            92      34.8%   25.8-44.9  %      100%      14.0s          0.08m
+  anticipate       92      41.3%   31.8-51.5  %      100%      10.7s          0.03m
+  aside           92      39.1%   29.8-49.3  %      100%      10.3s          0.04m
+== paired (same crossings): only cv collided 21, only static collided 15, exact McNemar p = 0.4050
+== paired (same crossings): only cv collided 23, only nav2 collided 17, exact McNemar p = 0.4296
+== paired (same crossings): only nav2 collided 17, only static collided 17, exact McNemar p = 1.0000
+== paired (same crossings): only anticipate collided 14, only cv collided 14, exact McNemar p = 1.0000
+== paired (same crossings): only anticipate collided 22, only nav2 collided 16, exact McNemar p = 0.4177
+== paired (same crossings): only aside collided 12, only cv collided 14, exact McNemar p = 0.8450
+== paired (same crossings): only aside collided 12, only anticipate collided 14, exact McNemar p = 0.8450
+== paired (same crossings): only aside collided 21, only nav2 collided 17, exact McNemar p = 0.6271

@@ -1345,6 +1345,7 @@ reacting as fitted:**
 | **constant velocity forecast** | 75.0 % | 58.7 % | 42.4 % | **31.5 %** |
 | Nav2-style (costmap, A*, DWA) | 84.8 % | 65.2 % | 37.0 % | 35.9 % |
 | forecast, people stepping aside as fitted | 81.5 % | 60.9 % | 42.4 % | 37.0 % |
+| forecast, its search knowing people step aside (`aside`) | | | 42.4 % | 32.6 % |
 
 - **At Qolo's pace, among people who make room as these did, the forecast
   cuts the costmap's collisions by a third.** Paired on the same crossings,
@@ -1356,6 +1357,17 @@ reacting as fitted:**
   leaves people time to make room, and lets the forecast use it.
 - Planning on people stepping aside as fitted (`anticipate`, `step_aside`)
   gains nothing over the plain forecast (p ≥ 0.4), as on THÖR.
+- Nor does a search that knows people step aside, branch by branch
+  (`aside`: robot_navigation's `SpaceTimeAstar::step_aside` with the
+  fitted reaction, `nav_brain --step-aside`;
+  [output](results/crowdbot_crossing_aside.txt)). It collides as often
+  as the plain forecast at 1 m/s (42.4 %) and about as often at 0.5 m/s
+  (32.6 % against 31.5 %; only it collided in 14 crossings, only the
+  forecast in 13, p = 1), and it arrives a little sooner (21.3 s against
+  22.7 s at 0.5 m/s). The forecast's spread (0.15 m/s) already keeps the
+  plan wider of people than their sidestep would: on a corridor `nav_brain`
+  plans the same way with and without `--step-aside`, and only with that
+  spread near 0 does it swerve less (0.85 m against 0.95 m).
 - Every navigator still collides several times as often as Qolo did.
   Part of that is the fitted crowd's floor above. The rest is a robot that
   goes straight where Qolo waited, threaded and slowed down; 0.5 m/s is
@@ -1382,6 +1394,7 @@ over the three sequences, and 3341 tracks become 2452.
 | **constant velocity forecast** | 63.0 % | 41.3 % | **25.0 %** |
 | Nav2-style (costmap, A*, DWA) | 85.9 % | 34.8 % | 28.3 % |
 | forecast, people stepping aside as fitted | 77.2 % | 41.3 % | 26.1 % |
+| forecast, its search knowing people step aside (`aside`) | | 39.1 % | |
 
   At 0.5 m/s, the forecast still beats the still people (9 against 21,
   p = 0.043; 11 against 27, p = 0.014 unstitched). At 1 m/s, neither the

@@ -27,7 +27,9 @@
 //!   people (its "collisions" are how tight the crowd was, and how noisy
 //!   the tracks). `anticipate` is `cv` with each person stepping aside
 //!   for the robot's last plan as `--fit` found (`support/thor.rs`,
-//!   `step_aside`).
+//!   `step_aside`); `aside` is `cv` whose search itself knows people step
+//!   aside as `--fit` found, branch by branch (robot_navigation's
+//!   `SpaceTimeAstar::step_aside`, the reaction's look-ahead left out).
 //! - `--fit`: learn how these people make room for a robot. A robot
 //!   drives Qolo's path 2 s later or earlier, or 0.5 m to either side,
 //!   among people who react to it (`Reaction`, each setting of a grid of
@@ -44,7 +46,7 @@
 //!   the forecast planner on what a simulated laser sees and its tracker
 //!   follows (`support/sense.rs`, as `thor_crossing --tracked`).
 //! - `THOR_SPEED` and `NAV2_SPEED` set the robot's top speed (1 m/s);
-//!   `THOR_SLOW_S` slows `static`, `cv` and `anticipate` near people
+//!   `THOR_SLOW_S` slows `static`, `cv`, `anticipate` and `aside` near people
 //!   (`thor_crossing`).
 //!
 //! ```bash
@@ -71,8 +73,8 @@ mod sense;
 mod thor;
 
 use thor::{
-    episode, episode_nav2, episode_reactive, episode_with, free_space, room, Reaction, Run,
-    FRAME_DT_S, PED_RADIUS_M, ROBOT_RADIUS_M,
+    episode, episode_nav2, episode_reactive, episode_with, free_space, room, Anticipate, Reaction,
+    Run, FRAME_DT_S, PED_RADIUS_M, ROBOT_RADIUS_M,
 };
 
 /// How far along Qolo's path the goal is.
@@ -185,7 +187,7 @@ fn main() {
         .iter()
         .position(|a| a == "--outcomes")
         .and_then(|i| args.get(i + 1));
-    let mut methods = vec!["qolo", "static", "cv", "nav2", "anticipate"];
+    let mut methods = vec!["qolo", "static", "cv", "nav2", "anticipate", "aside"];
     if args.iter().any(|a| a == "--tracked") {
         methods.push("tracked");
     }
@@ -249,7 +251,7 @@ fn main() {
                                     ("tracked", _) => {
                                         episode_tracked(run, map, free, react, t0, s, g)
                                     }
-                                    ("anticipate", _) => episode_with(
+                                    ("anticipate" | "aside", _) => episode_with(
                                         run,
                                         map,
                                         &robot_stack::foresight::ConstantVelocityForecaster {
@@ -259,7 +261,11 @@ fn main() {
                                         },
                                         false,
                                         react,
-                                        Some(crowd_reaction()),
+                                        Some(if m == "aside" {
+                                            Anticipate::Search(crowd_reaction())
+                                        } else {
+                                            Anticipate::LastPlan(crowd_reaction())
+                                        }),
                                         t0,
                                         s,
                                         g,
@@ -309,6 +315,9 @@ fn main() {
         ("nav2", "static"),
         ("anticipate", "cv"),
         ("anticipate", "nav2"),
+        ("aside", "cv"),
+        ("aside", "anticipate"),
+        ("aside", "nav2"),
         ("tracked", "cv"),
         ("tracked", "static"),
     ]
