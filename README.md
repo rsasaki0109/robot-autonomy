@@ -1,5 +1,20 @@
 # robot-stack
 
+**Robot navigation that plans for where people *will be*.** Nav2 plans on a
+flat map of where people are now; this stack plans in space and time, from
+the robot's own laser to its legs. It waits for a gap, lets people pass,
+climbs stairs, crouches under tables and lets robots take turns.
+
+<p align="center"><a href="https://rsasaki0109.github.io/robot-navigation/"><img src="docs/media/og.jpg" width="100%" alt="The live browser demo: a quadruped climbing stairs to a loft among people, beside the claim: 3 collisions where real Nav2 has 54 on 197 recorded crowd crossings"></a></p>
+
+| **3 vs 54** | **0.5 % vs 26 %** | **Beyond flat** |
+|:--|:--|:--|
+| collisions against real Nav2 (ROS 2 Jazzy), 197 recorded crowd crossings | of those crossings collide with people forecast, against people where they stand | stairs, crouching, flying over heads, robots taking turns |
+
+**[▶ Try it live in your browser](https://rsasaki0109.github.io/robot-navigation/)** ([日本語](https://rsasaki0109.github.io/robot-navigation/ja.html))
+· [Side by side with a costmap](https://rsasaki0109.github.io/robot-navigation/compare.html)
+· [71 s video: what a flat costmap cannot plan](https://rsasaki0109.github.io/robot-navigation/beyond_flat.mp4)
+
 One entry point to the `robot-*` crates, pinned to versions that are built and
 tested together.
 
@@ -37,9 +52,11 @@ here has run on a real robot yet.
   it unchanged ([below](#in-ros-2-in-nav2s-place)).
 - **Quicker with nobody around too.** In Nav2's own TurtleBot3 sandbox,
   five goals in 49.6 s against Nav2's 85.9 s, keeping as far from the walls.
-- **Beyond one flat map.** A drone over heads and furniture, stairs and
-  floors, goals in words, scanned 3D ground; and the planner runs in a
-  browser ([try it](https://rsasaki0109.github.io/robot-navigation/)).
+- **Beyond one flat map.** A quadruped up stairs to a loft and crouching
+  under 0.5 m tables, four robots through one door reserving space-time, a
+  drone over heads and furniture, goals in words, scanned 3D ground; and
+  the planner runs in a browser
+  ([try it](https://rsasaki0109.github.io/robot-navigation/)).
 
 Where it is not ahead: nothing has run on a real robot yet. In CrowdBot's
 dense market it is not significantly better than a Nav2-style navigator
