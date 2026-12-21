@@ -94,7 +94,9 @@
 //!   what is hidden within `--blind-range M`, 3, deep enough to hide a
 //!   person, someone is there with probability `--blind-p P`, 0.5, walking
 //!   out at M/S in any direction the map leaves open for `--blind-run M`,
-//!   0.4; `support/blind.rs`); `--give-way M` (0: off; people stand while
+//!   0.4; `support/blind.rs`); `--blind-slow` (instead, or as well:
+//!   slow down near the hidden ahead, 0.35 m/s within 1 m of it, 0.35
+//!   m/s more each metre on; the reply's `blind_cap`); `--give-way M` (0: off; people stand while
 //!   the robot's last plan has it within M m in front of them, and walk on
 //!   after: `support/give_way.rs`); `--learn-give-way` (without
 //!   `--give-way`: its M learnt from how close in front of tracked people
@@ -149,7 +151,7 @@ use std::collections::HashSet;
 use std::io::{BufRead, Write};
 use std::sync::Arc;
 
-use blind::{hidden_people, Blind};
+use blind::{blind_cap, hidden_people, openings, Blind};
 use give_way::give_way;
 use glam::DVec3;
 use robot_stack::bridge::{forecast_from_tracks, TrackForecastConfig};
@@ -470,6 +472,7 @@ impl Options {
                 range_m: flag("--blind-range", 3.0),
                 run_m: flag("--blind-run", 0.4),
                 body_m: 0.2,
+                slow: args.iter().any(|a| a == "--blind-slow"),
             },
             detect: Detect {
                 min_points: flag("--person-points", 10.0) as usize,
@@ -796,6 +799,30 @@ fn sense(
     beams.iter().map(|b| b.0).collect()
 }
 
+/// `speed`, or with `--blind-slow` and a goal, as slow as the openings to
+/// the unseen ahead call for (`support/blind.rs`), told in `blind_cap`.
+fn slowed_near_hidden(
+    reply: &mut serde_json::Value,
+    blind: &Blind,
+    map: &Map,
+    people: &[Track3DSnapshot],
+    (o, goal): (DVec3, Option<(DVec3, Option<f64>)>),
+    ranges: &[f64],
+    speed: f64,
+) -> f64 {
+    let (true, Some((g, _))) = (blind.slow, goal) else {
+        return speed;
+    };
+    let near: Vec<DVec3> = people
+        .iter()
+        .map(|p| DVec3::new(p.position.x, p.position.y, 0.0))
+        .collect();
+    let spots = openings(&map.grid, &map.known_free, o, ranges, &near, blind);
+    let cap = blind_cap(&spots, o, g, speed);
+    reply["blind_cap"] = serde_json::json!(cap);
+    cap
+}
+
 /// `forecast` and, with `--blind-speed`, the people who may be where the
 /// laser (`ranges`, from the robot at `o`) cannot see; with `lanes`
 /// (`--blind-lanes`), only where people have been seen walking.
@@ -1063,6 +1090,7 @@ fn main() {
             .as_f64()
             .filter(|c| *c > 0.0)
             .map_or(speed, |c| c.min(speed));
+        let speed = slowed_near_hidden(&mut reply, &blind, map, &people, (o, goal), &ranges, speed);
         let search_m = if give_way_search { give_way_m } else { 0.0 };
         let planner = capped_planner(&planner, speed, search_m);
         let path_to = v.get("path_to").and_then(point);

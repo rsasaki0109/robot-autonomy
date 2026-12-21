@@ -950,6 +950,20 @@ when the wheels slip while the scan does not move (`slip_check:=true`)
 did not either. Not shown: the
 brain against Nav2 among people who make room, as on THÖR and CrowdBot.
 
+Slowing down near what the laser cannot see instead (`--blind-slow`, new,
+off by default) came from the web demo's blind doorways, where it kept
+0.30 to 0.68 m from people stepping out, against 0.14 to 0.19 m not
+slowing; round blind corners it bought nothing but time, so the demo
+does not slow there. The brain finds openings: seen floor next to unseen
+floor, not across a wall, with room behind to hide a person, within
+`--blind-range`; ahead of it (passed by no more than 0.5 m on the way to
+the goal) it plans at 0.35 m/s within 1 m of the nearest, 0.35 m/s more
+each metre further, and says so in `blind_cap`. Driven along a 1.4 m
+corridor with doorways on both sides it slows to 0.35 m/s at each and is
+back to full speed 1 m past the last; in an open room it does not slow;
+passing a 0.8 m pillar 1 m off its way it slows to 0.5 m/s. Not yet run
+on people or a robot (`scripts/blind_slow_check.py`).
+
 #### Through ROS 2 on THÖR's crossings
 
 In the simulator and on the crossings real Nav2 drove, on the 197 that do
