@@ -659,3 +659,17 @@ tried: steering the brain's search by the way round the map's walls instead of t
 line (a distance pass on the grid); no better here (3/5, 102 m, 3 legs touching), not kept.
 (Checked against the recorded scans: at the brain's own pose 0-4 of the person's returns were
 within --wall-margin of a wall; the wall margin was not the cause.)
+
+== Slowing down near openings the laser cannot see into (--blind-slow) ==
+The launch defaults plus --blind-slow (nav_brain caps the plan's speed at 0.35 m/s within 1 m of
+an opening into unseen free space ahead, 0.35 m/s more each metre further), three runs, with three
+runs of the defaults alone in the same batch; people who do not give way:
+  run                          reached  time a run (runs)               touching
+  defaults, this batch, 3      14/15    194.4 s (108.8 349.4 125.1)     10 legs (108.7 s; 95.4 s in one run)
+  defaults + --blind-slow, 3   15/15    146.0 s (146.2 126.4 165.3)     10 legs (27.6 s)
+No gain: as many legs touching (3.3 a run either way) and slower than the defaults' good runs
+(126-165 s against 109-125 s). The defaults' second run lost 240 s on goal 2 pressed against a
+person (95.4 s touching), which is the whole of its lead in time and touching here. This batch
+ran slower than the earlier one of the same defaults (77.7 s, 2.2 s touching a run, above): the
+sandbox has pillars, not doorways, and the people come out from behind them faster (0.8 m/s) than
+a robot at 0.35-0.5 m/s gets out of their way. --blind-slow stays off.
