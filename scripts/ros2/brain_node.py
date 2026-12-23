@@ -70,7 +70,12 @@ where the plan goes next), `lookahead_s` (0.5: a differential drive steers
 for where the plan will be this much later), `reverse` (false: a
 differential drive that may back up goes backward where the plan goes
 behind it, and waiting lines up with where the plan goes next, either
-way, instead of turning round on the spot), `map_frame` (map), `base_frame`
+way, instead of turning round on the spot), `foresee` (false: a round
+differential drive takes, of 405 commands played forward 1.6 s as fast as
+it speeds up (`accel`, 1.0 m/s²) and starts to turn (`turn_accel`, 2.0
+rad/s²), the one that stays nearest the plan and off people and walls,
+`foresee.py`; `lookahead_s` and `pre_turn` then count for nothing),
+`map_frame` (map), `base_frame`
 (base_link), `odom_frame` (odom),
 `points` (false: use /scan), `cloud` (utlidar/cloud), `cloud_min_z` /
 `cloud_max_z` (-0.2 / 1.4), `cloud_cell` (0.05), `autostart` (true:
@@ -156,6 +161,7 @@ from sensor_msgs.msg import LaserScan, PointCloud2
 from sensor_msgs_py import point_cloud2
 from tf2_ros import Buffer, TransformListener
 
+from foresee import Walls, foresee
 from relocalise import Relocaliser, scan_points
 
 
@@ -291,6 +297,10 @@ class Brain(LifecycleNode):
         self.tight_follow = p("tight_follow", False).value
         self.reverse = p("reverse", False).value
         self.backing = False  # going backward (with `reverse`)
+        self.foresee = p("foresee", False).value
+        self.accel, self.turn_accel = p("accel", 1.0).value, p("turn_accel", 2.0).value
+        self.people = (0.0, [])  # when seen, [x, y, vx, vy]: for `foresee`
+        self.wall_cells = (None, None)  # (map message, its Walls)
         self.map_frame = p("map_frame", "map").value
         self.base_frame = p("base_frame", "base_link").value
         self.odom_frame = p("odom_frame", "odom").value
@@ -324,6 +334,7 @@ class Brain(LifecycleNode):
         self.walls = (None, None)  # (map message, its wall cells' centres)
         self.outline_stops = [0, 0, 0, 0]  # commands: halved, turn only, stopped, of all
         radius = brain_flag(self.brain_args, "--radius", 0.35)
+        self.radius = radius
         self.round = [
             [radius * math.cos(i * math.pi / 8), radius * math.sin(i * math.pi / 8)] for i in range(16)
         ]
@@ -343,6 +354,7 @@ class Brain(LifecycleNode):
         self.lock = threading.Lock()
         self.scan = None  # latest LaserScan
         self.twist = (0.0, 0.0)  # body-frame linear velocity from /odom
+        self.turning = 0.0  # turn rate from /odom
         self.odom_at = None  # clock time (s) of the last /odom
         self.goal = None
         self.plan = []  # [[t, x, y]]
@@ -599,6 +611,7 @@ class Brain(LifecycleNode):
     def on_odom(self, msg):
         with self.lock:
             self.twist = (msg.twist.twist.linear.x, msg.twist.twist.linear.y)
+            self.turning = msg.twist.twist.angular.z
             self.odom_at = self.get_clock().now().nanoseconds * 1e-9
             stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
             self.odom_hist.append((stamp, msg.pose.pose.position.x, msg.pose.pose.position.y))
@@ -954,6 +967,8 @@ class Brain(LifecycleNode):
                         if self.last_plan_error is None:
                             self.plan_ok_at = self.get_clock().now().nanoseconds * 1e-9
             self.publish_people(reply.get("tracks", []), scan.header.stamp)
+            with self.lock:
+                self.people = (t, [q[:4] for q in reply.get("tracks", [])])
             if len(self.lags) == 200:
                 self.lags.sort()
                 self.get_logger().info(
@@ -1097,6 +1112,8 @@ class Brain(LifecycleNode):
             err = 0.0 if goal_yaw is None else wrap(goal_yaw - pose[2])
             if abs(err) > self.yaw_tol * 0.5:
                 cmd.angular.z = max(-self.max_turn, min(self.max_turn, 2.0 * err))
+        elif plan and goal is not None and pose is not None and self.foresee and self.footprint is None and not self.holonomic:
+            cmd.linear.x, cmd.angular.z = self.foreseen(pose, plan)
         elif plan and goal is not None and pose is not None:
             t = self.get_clock().now().nanoseconds * 1e-9
             x, y, yaw = pose
@@ -1194,6 +1211,23 @@ class Brain(LifecycleNode):
             pts = np.stack([i + 0.5, j + 0.5], 1) * info.resolution
             self.walls = (m, pts + [info.origin.position.x, info.origin.position.y])
         return self.walls[1], self.walls[0].info.resolution
+
+    def foreseen(self, pose, plan):
+        """With `foresee`: the command that does best, played forward."""
+        with self.lock:
+            m, (seen, people), moving = self.map_msg, self.people, (self.twist[0], self.turning)
+        if m is None:
+            return 0.0, 0.0
+        if self.wall_cells[0] is not m:
+            info = m.info
+            cells = np.argwhere(np.array(m.data, dtype=np.int16).reshape(info.height, info.width) >= 50)
+            self.wall_cells = (m, Walls(cells, info.resolution, (info.origin.position.x, info.origin.position.y)))
+        cap = self.speed_cap(pose[0], pose[1])
+        fastest = self.max_speed if cap is None else min(self.max_speed, cap)
+        robot = {"slowest": -fastest if self.reverse else 0.0, "fastest": fastest, "turn": self.max_turn, "accel": self.accel,
+                 "turn_accel": self.turn_accel, "radius": self.radius, "seen": seen}  # fmt: skip
+        t = self.get_clock().now().nanoseconds * 1e-9
+        return foresee(pose, moving, plan, t, people, self.wall_cells[1], robot)
 
     def guarded(self, pose, vx, vy, wz):
         """The command, unless played forward it brings the footprint's

@@ -24,6 +24,7 @@ and starts its own bridge for Gazebo's `set_pose` service.
 
 import math
 import os
+import random
 import signal
 import subprocess
 import sys
@@ -47,6 +48,11 @@ LANES = [
 ]
 # Where along its lane each person starts (fraction of a round trip).
 PHASES = [0.0, 0.35, 0.7]
+# TB3_PEOPLE_START=N: somewhere else along their lanes, as `tb3_light.py`'s
+# start N (0: as above).
+if START := int(os.environ.get("TB3_PEOPLE_START", "0")):
+    _rng = random.Random(START)
+    PHASES = [_rng.random() for _ in PHASES]
 # How long (s) they stand at each end of their lane before turning back.
 PAUSE_S = 0.0
 # TB3_SCENE=corridor: one person, to and fro through the corridor

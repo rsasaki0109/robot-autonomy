@@ -3,6 +3,7 @@
 
 use crate::node::{lock, pose_msg, seconds, Map, Node, Seen, TF_WAIT};
 use brain_node::follow::{padded, Point};
+use brain_node::foresee::People;
 use brain_node::Pose;
 use r2r::builtin_interfaces::msg::Time;
 use r2r::geometry_msgs::msg as geometry;
@@ -285,6 +286,12 @@ impl Thinking {
         }
         let mut reply: Value = serde_json::from_str(&answer)?;
         self.publish_people(&reply["tracks"], &stamp);
+        if node.p.foresee {
+            let at = reply["tracks"].as_array().into_iter().flatten();
+            let at = at.map(|q| [0, 1, 2, 3].map(|k| q[k].as_f64().unwrap_or(0.0)));
+            let at = at.collect();
+            lock(&node.state).people = Arc::new(People { seen: t, at });
+        }
         self.count(&reply, t);
         if reply.get("plan").is_some() {
             let error = reply["plan_error"].as_str().map(str::to_owned);

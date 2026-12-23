@@ -3,6 +3,7 @@
 //! `brain_node.py`'s.
 
 use brain_node::follow::{Follow, Guard, Task};
+use brain_node::foresee::{foresee, People, Robot, Walls};
 use brain_node::relocalise::{scan_points, Relocaliser};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
@@ -51,6 +52,39 @@ fn follow(v: &Value) -> Value {
     json!({ "velocity": velocity, "backing": backing })
 }
 
+fn ahead(v: &Value) -> Value {
+    let number = |k: &str| get::<f64>(v, k);
+    let people = People {
+        seen: number("seen"),
+        at: get(v, "people"),
+    };
+    let walls = Walls {
+        cells: get(v, "walls"),
+        width: get(v, "width"),
+        resolution: 0.05,
+        origin: get(v, "origin"),
+    };
+    let robot = Robot {
+        slowest: number("slowest"),
+        fastest: number("fastest"),
+        turn: number("turn"),
+        accel: number("accel"),
+        turn_accel: number("turn_accel"),
+        radius: number("radius"),
+    };
+    let plan: Vec<[f64; 3]> = get(v, "plan");
+    let (pose, moving) = (get(v, "pose"), get(v, "moving"));
+    json!(foresee(
+        pose,
+        moving,
+        &plan,
+        number("t"),
+        &people,
+        &walls,
+        &robot
+    ))
+}
+
 fn fit(v: &Value) -> Value {
     let walls: Vec<usize> = get(v, "walls");
     let size: (usize, usize) = get(v, "size");
@@ -80,10 +114,10 @@ fn main() {
         let v: Value = serde_json::from_str(&line.expect("stdin")).expect("json");
         println!(
             "{}",
-            if v["kind"] == "fit" {
-                fit(&v)
-            } else {
-                follow(&v)
+            match v["kind"].as_str() {
+                Some("fit") => fit(&v),
+                Some("ahead") => ahead(&v),
+                _ => follow(&v),
             }
         );
     }

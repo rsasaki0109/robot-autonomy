@@ -3,6 +3,7 @@
 
 use crate::params::Params;
 use brain_node::follow::{Guard, Guarded, Point, Task, Velocity};
+use brain_node::foresee::{foresee, People, Robot, Walls as WallCells};
 use brain_node::odometry::Odometry;
 use brain_node::relocalise::{scan_points, Relocaliser};
 use brain_node::tf::{yaw_of, Buffer, Transform};
@@ -87,6 +88,25 @@ pub struct Map {
     cells: Vec<i8>,
 }
 
+impl Map {
+    fn wall_cells(&self) -> WallCells {
+        let (mut cells, mut k) = (Vec::new(), 0);
+        for &(what, n) in &self.runs {
+            if what >= 50 {
+                cells.extend(k as u32..(k + n) as u32);
+            }
+            k += n;
+        }
+        let at = &self.info.origin.position;
+        WallCells {
+            cells,
+            width: self.info.width as usize,
+            resolution: f64::from(self.info.resolution),
+            origin: [at.x, at.y],
+        }
+    }
+}
+
 fn runs(cells: &[i8]) -> Vec<(i8, usize)> {
     let mut out: Vec<(i8, usize)> = Vec::new();
     for &v in cells {
@@ -158,6 +178,10 @@ pub struct State {
     pub map_sent: bool,
     /// The robot's velocity ahead and to the left, from `/odom`, and when.
     pub twist: (f64, f64),
+    /// How fast it turns, from `/odom` (rad/s).
+    turning: f64,
+    /// The people the brain last saw, for `foresee`.
+    pub people: Arc<People>,
     pub odom_at: Option<f64>,
     /// `/odom` as (t, x, y), for `slip_check`.
     odom: VecDeque<[f64; 3]>,
@@ -227,6 +251,8 @@ pub struct Node {
     backing: Mutex<bool>,
     /// The map's wall cells' centres, and the map.
     walls: Mutex<Option<Walls>>,
+    /// The map's wall cells, for `foresee`.
+    wall_cells: Mutex<Option<(Arc<Map>, WallCells)>>,
     /// Scans as (t, ranges), for `slip_check`.
     scans: Mutex<VecDeque<(f64, Arc<LaserScan>)>>,
 }
@@ -284,6 +310,7 @@ impl Node {
             }),
             backing: Mutex::default(),
             walls: Mutex::default(),
+            wall_cells: Mutex::default(),
             scans: Mutex::default(),
         }
     }
@@ -404,6 +431,7 @@ impl Node {
         let now = self.clock.now();
         let mut st = lock(&self.state);
         st.twist = (v.x, v.y);
+        st.turning = m.twist.twist.angular.z;
         st.odom_at = Some(now);
         if self.p.slip_check {
             let at = &m.pose.pose.position;
@@ -930,6 +958,11 @@ impl Node {
             footprint: footprint.is_some(),
         };
         let cap = self.speed_cap(pose[0], pose[1]);
+        let away = (goal[0] - pose[0]).hypot(goal[1] - pose[1]);
+        let looks = self.p.foresee && !self.p.follow.holonomic && footprint.is_none();
+        if looks && !plan.is_empty() && away > self.p.follow.goal_tolerance {
+            return self.command(self.foreseen(pose, &plan, now, cap));
+        }
         let v = self
             .p
             .follow
@@ -940,6 +973,37 @@ impl Node {
             }
             _ => v,
         });
+    }
+
+    /// With `foresee`: the command that does best, played forward.
+    fn foreseen(&self, pose: Pose, plan: &[Point], now: f64, cap: Option<f64>) -> Velocity {
+        let (moving, people, map) = {
+            let st = lock(&self.state);
+            let moving = [st.twist.0, st.turning];
+            (moving, st.people.clone(), st.map.clone())
+        };
+        let Some(map) = map else {
+            return [0.0; 3];
+        };
+        let mut cells = lock(&self.wall_cells);
+        if !cells.as_ref().is_some_and(|w| Arc::ptr_eq(&w.0, &map)) {
+            *cells = Some((map.clone(), map.wall_cells()));
+        }
+        let Some((_, walls)) = cells.as_ref() else {
+            return [0.0; 3];
+        };
+        let how = &self.p.follow;
+        let fastest = cap.map_or(how.max_speed, |c| c.min(how.max_speed));
+        let robot = Robot {
+            slowest: if how.reverse { -fastest } else { 0.0 },
+            fastest,
+            turn: how.max_turn,
+            accel: self.p.accel,
+            turn_accel: self.p.turn_accel,
+            radius: self.p.radius,
+        };
+        let [v, w] = foresee(pose, moving, plan, now, &people, walls, &robot);
+        [v, 0.0, w]
     }
 
     fn guarded(&self, outline: &[[f64; 2]], pose: Pose, v: Velocity) -> Velocity {

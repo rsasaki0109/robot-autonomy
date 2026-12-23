@@ -2,8 +2,8 @@
 //! it would come within reach of one.
 //!
 //! Each mode is followed step by step from its first state at its first
-//! velocity. Where the next step would bring the person within reach of a
-//! wall (`near_wall`), they turn: to a side where people have been seen
+//! velocity. Where a wall is close ahead of the person, the way they walk
+//! (`blocked`; walls and pillars they pass beside do not count), they turn: to a side where people have been seen
 //! walking (`walked`, half a metre on), each such side as a mode of its
 //! own; with none, back the way they came; and if that is blocked too,
 //! they stand. A person walking a lane to its end turns back, as the
@@ -32,14 +32,14 @@ struct Way {
 /// Turns `forecast`'s walking people where they would walk into a wall.
 pub(crate) fn turn_at_walls(
     forecast: &mut ForecastSet,
-    near_wall: &impl Fn(DVec3) -> bool,
+    blocked: &impl Fn(DVec3, DVec3) -> bool,
     walked: &impl Fn(DVec3) -> bool,
 ) {
     for agent in &mut forecast.agents {
         let modes = agent
             .modes
             .iter()
-            .flat_map(|m| turned(m, near_wall, walked))
+            .flat_map(|m| turned(m, blocked, walked))
             .collect();
         agent.modes = modes;
     }
@@ -47,7 +47,7 @@ pub(crate) fn turn_at_walls(
 
 fn turned(
     mode: &TrajectoryMode,
-    near_wall: &impl Fn(DVec3) -> bool,
+    blocked: &impl Fn(DVec3, DVec3) -> bool,
     walked: &impl Fn(DVec3) -> bool,
 ) -> Vec<TrajectoryMode> {
     let Some(first) = mode.states.first() else {
@@ -67,10 +67,9 @@ fn turned(
         let (t, dt) = (pair[1].t_s, pair[1].t_s - pair[0].t_s);
         let mut next = Vec::with_capacity(ways.len());
         for way in ways {
-            let ahead = way.at + way.velocity * dt;
-            let turns = if way.velocity.length() > 0.0 && near_wall(ahead) && !near_wall(way.at) {
+            let turns = if way.velocity.length() > 0.0 && blocked(way.at, way.velocity) {
                 turned_any = true;
-                headings(way.at, way.velocity, near_wall, walked)
+                headings(way.at, way.velocity, blocked, walked)
             } else {
                 vec![way.velocity]
             };
@@ -115,13 +114,10 @@ fn turned(
 fn headings(
     at: DVec3,
     v: DVec3,
-    near_wall: &impl Fn(DVec3) -> bool,
+    blocked: &impl Fn(DVec3, DVec3) -> bool,
     walked: &impl Fn(DVec3) -> bool,
 ) -> Vec<DVec3> {
-    let open = |h: DVec3| {
-        let p = at + h.normalize() * LOOK_M;
-        !near_wall(p)
-    };
+    let open = |h: DVec3| !blocked(at, h);
     let sides: Vec<DVec3> = [DVec3::new(-v.y, v.x, v.z), DVec3::new(v.y, -v.x, v.z)]
         .into_iter()
         .filter(|h| open(*h) && walked(at + h.normalize() * LOOK_M))
@@ -173,7 +169,7 @@ mod tests {
     fn a_person_walking_to_a_wall_turns_back() {
         // A wall at x = 2.35: within 0.35 m of it from x = 2.0.
         let mut f = walker();
-        turn_at_walls(&mut f, &|p: DVec3| p.x > 2.0, &|_| false);
+        turn_at_walls(&mut f, &|p, v| v.x > 0.0 && p.x > 1.95, &|_| false);
         let modes = &f.agents[0].modes;
         assert_eq!(modes.len(), 1);
         let end = modes[0].position_at(6.0).expect("position");
@@ -185,7 +181,7 @@ mod tests {
     fn at_a_corner_people_walk_it_goes_both_ways_they_do() {
         let mut f = walker();
         // People walk the cross corridor along x = 2 (|x - 2| < 0.3).
-        turn_at_walls(&mut f, &|p: DVec3| p.x > 2.3, &|p: DVec3| {
+        turn_at_walls(&mut f, &|p, v| v.x > 0.0 && p.x > 2.0, &|p: DVec3| {
             (p.x - 2.0).abs() < 0.3
         });
         let modes = &f.agents[0].modes;
@@ -201,7 +197,7 @@ mod tests {
     fn a_person_walking_away_from_walls_is_left_alone() {
         let mut f = walker();
         let before = f.clone();
-        turn_at_walls(&mut f, &|p: DVec3| p.x > 10.0, &|_| true);
+        turn_at_walls(&mut f, &|p, _| p.x > 10.0, &|_| true);
         assert_eq!(f, before);
     }
 }

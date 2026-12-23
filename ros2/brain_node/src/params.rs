@@ -9,6 +9,13 @@ pub struct Params {
     pub brain_args: Vec<String>,
     pub replan_s: f64,
     pub follow: Follow,
+    /// Choose commands by playing them forward ([`brain_node::foresee`]).
+    pub foresee: bool,
+    /// How fast the robot speeds up (m/s²) and starts to turn (rad/s²).
+    pub accel: f64,
+    pub turn_accel: f64,
+    /// `--radius`.
+    pub radius: f64,
     pub map_frame: String,
     pub base_frame: String,
     pub odom_frame: String,
@@ -140,6 +147,10 @@ impl Params {
                 tight_follow: flag("tight_follow", false)?,
                 reverse: flag("reverse", false)?,
             },
+            foresee: flag("foresee", false)?,
+            accel: number("accel", 1.0)?,
+            turn_accel: number("turn_accel", 2.0)?,
+            radius,
             map_frame: text("map_frame", "map")?,
             base_frame: text("base_frame", "base_link")?,
             odom_frame: text("odom_frame", "odom")?,

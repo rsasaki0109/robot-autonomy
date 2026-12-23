@@ -115,8 +115,8 @@
 //!   spring of K/s² back, at most V m/s and O m off their way; without
 //!   values `8,0.3,0.35,2,1,2`, as CrowdBot's market crowds were fitted;
 //!   robot_navigation's `SpaceTimeAstar::step_aside`); `--turn-at-walls` (people's forecasts
-//!   turn where they would walk within 0.35 m of a wall: to a side people
-//!   have been seen walking, else back: `support/turn.rs`); `--fit-radius
+//!   turn where a wall is within `--turn-m`, 0.55 m, ahead of them: to a side
+//!   people have been seen walking, else back: `support/turn.rs`); `--fit-radius
 //!   M` (0: off; a person on a scan is the centre of the circle of radius
 //!   M best through their points, not their mean pushed 0.2 m from the
 //!   robot: `support/sense.rs`); `--footprint '[[x, y], ...]'` (Nav2's
@@ -266,6 +266,13 @@ impl Map {
         })
     }
 
+    /// Whether a wall is within `reach` (m) of `p` the way `v` goes.
+    fn wall_ahead(&self, p: DVec3, v: DVec3, reach: f64) -> bool {
+        let step = v.normalize_or_zero() * self.fine.1;
+        let n = (reach / self.fine.1).ceil() as usize;
+        (1..=n).any(|k| self.near_wall(p + step * k as f64, 0.0))
+    }
+
     /// The tracks, without those centred on the walls when there is a
     /// margin: a person's centre is a body's half-width from any wall.
     fn off_walls(&self, tracks: &[Track3DSnapshot]) -> Vec<Track3DSnapshot> {
@@ -361,7 +368,8 @@ struct Options {
     learn_give_way: bool,
     give_way_search: bool,
     step_aside: Option<StepAside>,
-    turn_at_walls: bool,
+    /// How near a wall ahead of them (m, from their centre) people turn.
+    turn_at_walls: Option<f64>,
     fit_radius: f64,
     footprint: Option<Footprint>,
     give_way_memory: Option<std::path::PathBuf>,
@@ -470,7 +478,10 @@ impl Options {
             learn_give_way: args.iter().any(|a| a == "--learn-give-way"),
             give_way_search: args.iter().any(|a| a == "--give-way-search"),
             step_aside: step_aside(args),
-            turn_at_walls: args.iter().any(|a| a == "--turn-at-walls"),
+            turn_at_walls: args
+                .iter()
+                .any(|a| a == "--turn-at-walls")
+                .then(|| flag("--turn-m", 0.55)),
             fit_radius: flag("--fit-radius", 0.0),
             footprint: value("--footprint")
                 .map(|s| Footprint::parse(s).expect("--footprint '[[x, y], ...]'")),
@@ -766,10 +777,6 @@ fn sample(tr: &Trajectory3, t: f64) -> Vec<[f64; 3]> {
         })
         .collect()
 }
-
-/// How near a wall (m, a person's centre to a wall cell's) people walk
-/// before they turn (`--turn-at-walls`).
-const TURN_M: f64 = 0.35;
 
 /// `[x, y]` as a point in the plane.
 fn point(v: &serde_json::Value) -> Option<DVec3> {
@@ -1118,7 +1125,7 @@ fn main() {
                         &config,
                         (give_way_m - search_m, lead_s),
                         &last_plan,
-                        (o, turn_at_walls.then_some((map, &flow))),
+                        (o, turn_at_walls.map(|m| (map, &flow, m))),
                     ),
                     map,
                     o,
@@ -1262,11 +1269,11 @@ fn tracked_forecast(
     config: &TrackForecastConfig,
     (give_way_m, lead_s): (f64, f64),
     last_plan: &[[f64; 3]],
-    (here, turn): (DVec3, Option<(&Map, &flow::Flow)>),
+    (here, turn): (DVec3, Option<(&Map, &flow::Flow, f64)>),
 ) -> ForecastSet {
     let mut forecast = forecast_from_tracks(people, t, 6.0, config);
-    if let Some((map, flow)) = turn {
-        turn::turn_at_walls(&mut forecast, &|p| map.near_wall(p, TURN_M), &|p| {
+    if let Some((map, flow, turn_m)) = turn {
+        turn::turn_at_walls(&mut forecast, &|p, v| map.wall_ahead(p, v, turn_m), &|p| {
             flow.walked(p)
         });
     }
