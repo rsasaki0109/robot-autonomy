@@ -1,8 +1,10 @@
 //! What the node works out without ROS: where frames are to one another
-//! ([`tf`]), the velocity that follows a plan ([`follow`]) and the pose at
-//! which a scan fits the map ([`relocalise`]).
+//! ([`tf`]), where the robot has gone ([`odometry`]), the velocity that
+//! follows a plan ([`follow`]) and the pose at which a scan fits the map
+//! ([`relocalise`]).
 
 pub mod follow;
+pub mod odometry;
 pub mod relocalise;
 pub mod tf;
 

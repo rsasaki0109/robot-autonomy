@@ -88,8 +88,9 @@ impl<T: WrappedActionTypeSupport + 'static> Goal<T> {
     }
 }
 
-/// Called over and over from the node's loop.
-pub type Poll = Box<dyn FnMut()>;
+/// Called over and over from the node's loop: takes what has come, and says
+/// whether to look for more at once.
+pub type Poll = Box<dyn FnMut() -> bool>;
 
 fn watch_cancel(
     mut requests: impl Stream<Item = ActionServerCancelRequest> + Unpin + 'static,
@@ -143,6 +144,7 @@ where
             std::thread::spawn(move || run(&node, goal));
         }
         cancels.retain_mut(|c| c());
+        false
     })
 }
 

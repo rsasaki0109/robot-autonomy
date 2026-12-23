@@ -22,15 +22,18 @@ use node::{CmdVel, Node, Publishers};
 use params::Params;
 use r2r::geometry_msgs::msg as geometry;
 use r2r::nav_msgs::msg::{OccupancyGrid, Odometry};
-use r2r::sensor_msgs::msg::{LaserScan, PointCloud2};
+use r2r::sensor_msgs::msg::{Imu, LaserScan, PointCloud2};
 use r2r::tf2_msgs::msg::TFMessage;
 use r2r::{log_error, QosProfile, WrappedTypesupport};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const CONTROL_S: f64 = 0.05;
+const TICK: Duration = Duration::from_millis(10);
+/// Spins a tick at most, while messages keep coming.
+const SPINS: usize = 10;
 
 fn latched() -> QosProfile {
     QosProfile::default()
@@ -58,9 +61,12 @@ fn each<M: 'static>(
     take: impl Fn(M) + 'static,
 ) -> Poll {
     Box::new(move || {
+        let mut any = false;
         while let Some(Some(m)) = from.next().now_or_never() {
             take(m);
+            any = true;
         }
+        any
     })
 }
 
@@ -70,6 +76,12 @@ fn publishers(ros: &mut r2r::Node, p: &Params) -> r2r::Result<Publishers> {
         CmdVel::Stamped(ros.create_publisher(&p.cmd_vel_topic, qos())?)
     } else {
         CmdVel::Plain(ros.create_publisher(&p.cmd_vel_topic, qos())?)
+    };
+    let tf = match &p.imu_topic {
+        Some(_) => Some(Mutex::new(
+            ros.create_publisher("/tf", qos().keep_last(100))?,
+        )),
+        None => None,
     };
     let initial = if p.fits_scans() {
         Some(Mutex::new(ros.create_publisher("/initialpose", qos())?))
@@ -81,6 +93,7 @@ fn publishers(ros: &mut r2r::Node, p: &Params) -> r2r::Result<Publishers> {
         plan: Mutex::new(ros.create_publisher("/plan", qos())?),
         people: Mutex::new(ros.create_publisher("/people", qos())?),
         footprint: Mutex::new(ros.create_publisher("published_footprint", qos())?),
+        tf,
         initial,
     })
 }
@@ -121,13 +134,17 @@ fn subscriptions(
     ];
     if node.p.use_sim_time {
         let qos = QosProfile::sensor_data().keep_last(1);
-        polls.push(listen(
+        let mut clock = listen(
             ros,
             node,
             "/clock",
             qos,
             |n, m: r2r::rosgraph_msgs::msg::Clock| n.on_clock(&m.clock),
-        )?);
+        )?;
+        polls.push(Box::new(move || {
+            clock();
+            false // the latest is all there is
+        }));
     }
     // Best effort, as laser drivers and pointcloud_to_laserscan publish.
     let sensor = QosProfile::sensor_data();
@@ -135,6 +152,10 @@ fn subscriptions(
         Some(topic) => listen(ros, node, topic, sensor, |n, m: PointCloud2| n.on_cloud(m))?,
         None => listen(ros, node, "/scan", sensor, |n, m: LaserScan| n.on_scan(m))?,
     });
+    if let Some(topic) = &node.p.imu_topic {
+        let qos = QosProfile::sensor_data().keep_last(50);
+        polls.push(listen(ros, node, topic, qos, |n, m: Imu| n.on_imu(&m))?);
+    }
     if node.p.localisation_padding > 0.0 {
         polls.push(listen(
             ros,
@@ -199,10 +220,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let mut next = node.clock.now();
+    let mut tick = Instant::now();
     loop {
-        ros.spin_once(Duration::from_millis(10));
-        for poll in &mut polls {
-            poll();
+        // Not woken by each message: what has come, every 10 ms. A spin costs
+        // the same for one message as for one of every topic, and a
+        // simulation's /clock alone has hundreds a second.
+        std::thread::sleep(TICK.saturating_sub(tick.elapsed()));
+        tick = Instant::now();
+        for _ in 0..SPINS {
+            ros.spin_once(Duration::ZERO); // at most one message of each
+            let more = polls.iter_mut().fold(false, |any, poll| poll() | any);
+            if !more {
+                break;
+            }
         }
         let _ = parameters.as_mut().now_or_never();
         for topic in masks.take() {

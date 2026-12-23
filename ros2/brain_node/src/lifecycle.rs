@@ -207,5 +207,6 @@ pub fn servers(ros: &mut r2r::Node, node: &Arc<Node>) -> r2r::Result<Vec<Poll>> 
                 }),
             );
         }
+        false
     })])
 }

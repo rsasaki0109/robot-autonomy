@@ -32,9 +32,10 @@ robot (in base_footprint) instead of a circle of `--radius`; see
 `results/footprint.txt` for how a long load fared in this world.
 
 `imu:=true` takes the robot's heading from its IMU: the bridge leaves out
-the wheels' odom -> base_footprint transform, and robot_localization's
-EKF publishes it instead, from the wheels' forward speed and the IMU's
-turn rate (as Nav2 setups commonly do). Held by a person, the TB3's
+the wheels' odom -> base_footprint transform, and the Rust node publishes
+it instead, from the wheels' forward speed and the IMU's turn rate. With
+`brain_node.py`, or `ekf:=true`, robot_localization's EKF does (as Nav2
+setups commonly have it). Held by a person, the TB3's
 wheels kept turning, and its wheel odometry's heading came round 180
 degrees while the robot stood still.
 
@@ -52,7 +53,7 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription, OpaqueFunction, RegisterEventHandler
 from launch.actions import AppendEnvironmentVariable
 from launch.conditions import IfCondition, UnlessCondition
-from launch.event_handlers import OnShutdown
+from launch.event_handlers import OnProcessExit, OnShutdown
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import Command, LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
@@ -113,6 +114,10 @@ MONITOR = """collision_monitor:
       enabled: true
 """
 
+# With imu:=true the Rust node itself joins the wheels' speed and the IMU's
+# turn rate (`imu_topic`); for brain_node.py, or with ekf:=true, an EKF does.
+IMU_ON = ["'", LaunchConfiguration("imu"), "'.lower() == 'true'"]
+EKF_RUNS = [*IMU_ON, " and ('", LaunchConfiguration("node"), "' == 'python' or '", LaunchConfiguration("ekf"), "'.lower() == 'true')"]
 # robot_localization: odom -> base_footprint from the wheels' forward
 # speed and the IMU's turn rate (2D).
 EKF = """ekf_filter_node:
@@ -155,7 +160,7 @@ def imu_actions(sim, imu, robot_sdf):
                        "-x", "-2.00", "-y", "-0.50", "-z", "0.01", "-R", "0.00", "-P", "0.00", "-Y", "0.00"],
         ),
         Node(package="robot_localization", executable="ekf_node", name="ekf_filter_node", output="screen",
-             parameters=[ekf_yaml], condition=imu),
+             parameters=[ekf_yaml], condition=IfCondition(PythonExpression(EKF_RUNS))),
     ]
 
 
@@ -172,6 +177,7 @@ def generate_launch_description():
     monitor = IfCondition(arg("collision_monitor"))
     imu = IfCondition(arg("imu"))
     robot_sdf = tb3_robot.robot_sdf()  # IMU joined; Gazebo's pose of it for scoring
+    write_world = ExecuteProcess(cmd=["xacro", "-o", world_sdf, "headless:=True", os.path.join(sim, "worlds", "tb3_sandbox.sdf.xacro")])
     return LaunchDescription(
         [
             # The Rust node's executable, or "python": brain_node.py.
@@ -189,6 +195,9 @@ def generate_launch_description():
             # brain's velocity and the robot.
             DeclareLaunchArgument("collision_monitor", default_value="false"),
             DeclareLaunchArgument("imu", default_value="true"),
+            DeclareLaunchArgument("ekf", default_value="false"),
+            # map_server, AMCL and their manager in one process, as Nav2's own bringup has them.
+            DeclareLaunchArgument("use_composition", default_value="True"),
             # Nav2's footprint, "[[x, y], ...]" (base_footprint): "" is round --radius.
             DeclareLaunchArgument("footprint", default_value=""),
             DeclareLaunchArgument("outline_guard", default_value="false"),
@@ -205,7 +214,7 @@ def generate_launch_description():
                 output="screen", condition=monitor,
                 parameters=[{"use_sim_time": True, "autostart": True, "node_names": ["collision_monitor"]}],
             ),
-            ExecuteProcess(cmd=["xacro", "-o", world_sdf, "headless:=True", os.path.join(sim, "worlds", "tb3_sandbox.sdf.xacro")]),
+            write_world,
             RegisterEventHandler(OnShutdown(on_shutdown=[OpaqueFunction(function=lambda _: os.path.exists(world_sdf) and os.remove(world_sdf))])),
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(os.path.join(sim, "launch", "spawn_tb3.launch.py")),
@@ -215,15 +224,23 @@ def generate_launch_description():
             ),
             *imu_actions(sim, imu, robot_sdf),
             # After the spawn include, which sets GZ_SIM_RESOURCE_PATH (as Nav2's).
-            ExecuteProcess(cmd=["gz", "sim", "-r", "-s", world_sdf], output="screen"),
+            # Once its world is written: started together, it now and then found no file.
+            RegisterEventHandler(OnProcessExit(target_action=write_world, on_exit=[
+                ExecuteProcess(cmd=["gz", "sim", "-r", "-s", world_sdf], output="screen")])),
             Node(
                 package="robot_state_publisher", executable="robot_state_publisher", output="screen",
                 parameters=[{"use_sim_time": True, "robot_description": robot_description}],
+            ),
+            Node(
+                package="rclcpp_components", executable="component_container_isolated", name="nav2_container", output="screen",
+                parameters=[os.path.join(bringup, "params", "nav2_params.yaml"), {"use_sim_time": True, "autostart": True}],
+                condition=IfCondition(arg("use_composition")),
             ),
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(os.path.join(bringup, "launch", "localization_launch.py")),
                 # The sandbox's map, or a variant's with its walls (TB3_SCENE).
                 launch_arguments={"map": tb3_scene.map_yaml(), "use_sim_time": "True",
+                                  "use_composition": arg("use_composition"),
                                   "params_file": os.path.join(bringup, "params", "nav2_params.yaml")}.items(),
             ),
             ExecuteProcess(
@@ -232,6 +249,7 @@ def generate_launch_description():
                     PythonExpression([f"'{os.path.join(HERE, 'brain_node.py')}' if '", arg("node"), "' == 'python' else '--ros-args'"]),
                     "--ros-args",
                     "-p", "use_sim_time:=true", "-p", ["brain:=", arg("brain")], "-p", ["brain_args:=", arg("brain_args")],
+                    "-p", ["imu_topic:=", PythonExpression(["'\\'\\'' if ", *EKF_RUNS, " or not ", *IMU_ON, " else '/imu'"])],
                     "-p", "base_frame:=base_footprint", "-p", ["max_speed:=", arg("max_speed")],
                     "-p", ["max_turn:=", arg("max_turn")], "-p", ["lookahead_s:=", arg("lookahead_s")],
                     "-p", ["reverse:=", arg("reverse")],

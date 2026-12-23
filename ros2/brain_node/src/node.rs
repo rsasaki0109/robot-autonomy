@@ -3,14 +3,16 @@
 
 use crate::params::Params;
 use brain_node::follow::{Guard, Guarded, Point, Task, Velocity};
+use brain_node::odometry::Odometry;
 use brain_node::relocalise::{scan_points, Relocaliser};
 use brain_node::tf::{yaw_of, Buffer, Transform};
 use brain_node::{carried, compose, inverse, wrap, Pose};
 use r2r::builtin_interfaces::msg::{Duration as DurationMsg, Time};
 use r2r::geometry_msgs::msg as geometry;
-use r2r::nav_msgs::msg::{MapMetaData, OccupancyGrid, Odometry, Path};
-use r2r::sensor_msgs::msg::{LaserScan, PointCloud2};
+use r2r::nav_msgs::msg::{MapMetaData, OccupancyGrid, Path};
+use r2r::sensor_msgs::msg::{Imu, LaserScan, PointCloud2};
 use r2r::std_msgs::msg::Header;
+use r2r::tf2_msgs::msg::TFMessage;
 use r2r::{log_info, log_warn, Publisher};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering::SeqCst};
@@ -25,6 +27,9 @@ const SPEED_ABSOLUTE: u8 = 2;
 
 /// How long a scan waits for the transform of its time, at most.
 pub const TF_WAIT: Duration = Duration::from_millis(100);
+
+/// How often the node gives its odometry's transform, with `imu_topic` (s).
+const ODOMETRY_S: f64 = 1.0 / 30.0;
 
 pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -192,6 +197,7 @@ pub struct Publishers {
     pub plan: Mutex<Publisher<Path>>,
     pub people: Mutex<Publisher<geometry::PoseArray>>,
     pub footprint: Mutex<Publisher<geometry::PolygonStamped>>,
+    pub tf: Option<Mutex<Publisher<TFMessage>>>,
     pub initial: Option<Mutex<Publisher<geometry::PoseWithCovarianceStamped>>>,
 }
 
@@ -211,6 +217,8 @@ pub struct Node {
     pub active: AtomicBool,
     pub state: Mutex<State>,
     tf: Mutex<Buffer>,
+    /// With `imu_topic`.
+    odometry: Mutex<Odometry>,
     /// With `scan_match`: the correction on AMCL's pose, and when.
     correction: Mutex<Option<(Pose, f64)>>,
     /// One search at a time.
@@ -268,6 +276,7 @@ impl Node {
             active: AtomicBool::new(false),
             state: Mutex::new(state),
             tf: Mutex::default(),
+            odometry: Mutex::default(),
             correction: Mutex::default(),
             fitting: Mutex::new(Fitting {
                 relocalised_at: f64::NEG_INFINITY,
@@ -304,6 +313,9 @@ impl Node {
     pub fn on_tf(&self, transforms: &[geometry::TransformStamped], fixed: bool) {
         let mut tf = lock(&self.tf);
         for t in transforms {
+            if self.p.imu_topic.is_some() && t.child_frame_id == self.p.base_frame {
+                continue; // the node's own, back again
+            }
             let (o, q) = (&t.transform.translation, &t.transform.rotation);
             let place = Transform {
                 t: [o.x, o.y, o.z],
@@ -387,7 +399,7 @@ impl Node {
         lock(&self.state).seen = Some(Seen::Cloud(Arc::new(cloud)));
     }
 
-    pub fn on_odom(&self, m: &Odometry) {
+    pub fn on_odom(&self, m: &r2r::nav_msgs::msg::Odometry) {
         let v = &m.twist.twist.linear;
         let now = self.clock.now();
         let mut st = lock(&self.state);
@@ -399,6 +411,54 @@ impl Node {
                 st.odom.pop_front();
             }
             st.odom.push_back([seconds(&m.header.stamp), at.x, at.y]);
+        }
+    }
+
+    /// With `imu_topic`: the gyro's turn rate, about the robot's upright axis.
+    pub fn on_imu(&self, m: &Imu) {
+        let rate = &m.angular_velocity;
+        let mounted = lock(&self.tf).lookup(&self.p.base_frame, &m.header.frame_id, None);
+        let Some((mounted, _)) = mounted else {
+            return;
+        };
+        let turned = |p| mounted.apply(p)[2];
+        let rate = turned([rate.x, rate.y, rate.z]) - turned([0.0; 3]);
+        let speed = {
+            let st = lock(&self.state);
+            let fresh = st.odom_at.is_some_and(|at| self.clock.now() - at <= 0.5);
+            if fresh {
+                st.twist
+            } else {
+                (0.0, 0.0)
+            }
+        };
+        let t = seconds(&m.header.stamp);
+        let went = lock(&self.odometry).turned(t, rate, speed, ODOMETRY_S);
+        let Some(([x, y, yaw], tell)) = went else {
+            return;
+        };
+        let (z, w) = (0.5 * yaw).sin_cos();
+        let place = Transform {
+            t: [x, y, 0.0],
+            q: [0.0, 0.0, z, w],
+        };
+        let at = nanos(&m.header.stamp);
+        lock(&self.tf).insert(&self.p.odom_frame, &self.p.base_frame, at, place, false);
+        if let Some(to) = self.publish.tf.as_ref().filter(|_| tell) {
+            let transform = geometry::TransformStamped {
+                header: Header {
+                    stamp: m.header.stamp.clone(),
+                    frame_id: self.p.odom_frame.clone(),
+                },
+                child_frame_id: self.p.base_frame.clone(),
+                transform: geometry::Transform {
+                    translation: geometry::Vector3 { x, y, z: 0.0 },
+                    rotation: quaternion(yaw),
+                },
+            };
+            let _ = lock(to).publish(&TFMessage {
+                transforms: vec![transform],
+            });
         }
     }
 

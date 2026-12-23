@@ -12,6 +12,9 @@ pub struct Params {
     pub map_frame: String,
     pub base_frame: String,
     pub odom_frame: String,
+    /// The gyro's topic: the node then gives TF `odom_frame` -> `base_frame`
+    /// from the wheels' speed and the gyro's turn rate. None: something else does.
+    pub imu_topic: Option<String>,
     /// The point cloud's topic, with `points`; else the laser's scans.
     pub cloud: Option<String>,
     pub cloud_z: (f64, f64),
@@ -140,6 +143,7 @@ impl Params {
             map_frame: text("map_frame", "map")?,
             base_frame: text("base_frame", "base_link")?,
             odom_frame: text("odom_frame", "odom")?,
+            imu_topic: Some(text("imu_topic", "")?).filter(|t| !t.is_empty()),
             cloud: points.then_some(cloud),
             cloud_z: (number("cloud_min_z", -0.2)?, number("cloud_max_z", 1.4)?),
             cloud_cell: number("cloud_cell", 0.05)?,

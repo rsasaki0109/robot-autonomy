@@ -54,12 +54,14 @@ here has run on a real robot yet.
   it unchanged ([below](#in-ros-2-in-nav2s-place)).
 - **Quicker with nobody around too.** In Nav2's own TurtleBot3 sandbox,
   five goals in 49.6 s against Nav2's 85.9 s, keeping as far from the walls.
-- **Less memory.** On that drive, navigation and localisation together
-  peak at 84 MB against Nav2's 224 MB; with the same drive on a 100 m x
-  100 m map, 161 MB against 992 MB (517 MB with Nav2 as separate
-  processes). Nav2's default bringup also runs a docking and a route
-  server, which the brain lacks. Of the 84 MB, the brain and its ROS 2
-  node, both in Rust, take 22; with the node in Python the total was 124-130
+- **Less memory and processor time.** On that drive, navigation and
+  localisation together peak at 51-61 MB against Nav2's 220-226 MB, and take
+  22 % of one core against 97-104 %; with the same drive on a 100 m x 100 m
+  map, 143 MB against 992-1164 MB (517 MB with Nav2 as separate processes)
+  and 24 % against 100 %. Nav2's default bringup also runs a docking and a
+  route server, which the brain lacks. The brain and its ROS 2 node, both
+  in Rust, are 22 MB and 7 % of it; the rest is Nav2's own map server and
+  AMCL. With the node in Python it is 111 MB and 111 %
   ([output](results/tb3_memory.txt), `scripts/ros2/tb3_memory.py`).
 - **Beyond one flat map.** A quadruped up stairs to a loft and crouching
   under 0.5 m tables, four robots through one door reserving space-time, a
@@ -628,7 +630,8 @@ python3 scripts/nav2_thor.py thor_crossings.json results.jsonl   # the simulator
 ```
 
 **The same node in Rust**, `ros2/brain_node`, takes the same parameters and
-topics and answers the same actions in 20 MB instead of 61-66. It is a
+topics and answers the same actions in 21 MB and 5-7 % of a core instead of
+61-66 MB and 85-88 %. It is a
 workspace of its own, since it needs a ROS 2 install to build ([r2r](https://github.com/sequenceplanner/r2r);
 [its own CI](.github/workflows/ros2.yml)):
 
@@ -646,7 +649,12 @@ what each sends the brain from the same messages
 ([output](results/nav2_dropin_check_rust.txt)). One difference is meant: a
 scan waits up to 0.1 s for the transform of its own time. It mostly comes
 some milliseconds earlier, and `brain_node.py` then places it by the
-latest transform, out by what the robot has turned since.
+latest transform, out by what the robot has turned since. And it can do
+without `robot_localization`: with `imu_topic:=/imu` it joins the wheels'
+speed (`/odom`) and the gyro's turn rate itself and publishes `odom_frame`
+-> `base_frame` (nothing else may), as far off after 17 m as the EKF was
+(0.23-0.27 m against 0.22-0.23, two runs each). `tb3_brain.launch.py` does
+so with this node; `ekf:=true` brings the EKF back.
 
 **What drives Nav2 drives it** ([output](results/nav2_dropin_check.txt)).
 The node is a lifecycle node that Nav2's own `lifecycle_manager` starts,
