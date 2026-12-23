@@ -630,7 +630,7 @@ python3 scripts/nav2_thor.py thor_crossings.json results.jsonl   # the simulator
 **The same node in Rust**, `ros2/brain_node`, takes the same parameters and
 topics and answers the same actions in 20 MB instead of 61-66. It is a
 workspace of its own, since it needs a ROS 2 install to build ([r2r](https://github.com/sequenceplanner/r2r);
-CI does not build it):
+[its own CI](.github/workflows/ros2.yml)):
 
 ```bash
 source /opt/ros/jazzy/setup.bash

@@ -1,0 +1,63 @@
+# The Rust ROS 2 node (ros2/brain_node), which needs a ROS 2 install to
+# build: apart from ci.yml, and only when something it is made of changes.
+name: ROS 2 node
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ros2/**
+      - scripts/ros2/brain_node.py
+      - scripts/ros2/brain_node_check.py
+      - scripts/ros2/relocalise.py
+      - .github/workflows/ros2.yml
+  pull_request:
+    paths:
+      - ros2/**
+      - scripts/ros2/brain_node.py
+      - scripts/ros2/brain_node_check.py
+      - scripts/ros2/relocalise.py
+      - .github/workflows/ros2.yml
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  node:
+    runs-on: ubuntu-latest
+    container: ros:jazzy
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: ros2/brain_node
+    steps:
+      - uses: actions/checkout@v4
+      - name: What it is built with
+        working-directory: .
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends curl libclang-dev python3-numpy \
+            ros-jazzy-nav2-msgs ros-jazzy-sensor-msgs-py ros-jazzy-tf2-ros-py
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt -- --check
+      - run: source /opt/ros/jazzy/setup.bash && cargo clippy --locked --release --all-targets -- -D warnings
+      - run: source /opt/ros/jazzy/setup.bash && cargo test --locked --release
+      - run: source /opt/ros/jazzy/setup.bash && cargo build --locked --release --bins --examples
+      - name: The same sums as brain_node.py
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          python3 ../../scripts/ros2/brain_node_check.py target/release/examples/worked_out
+      - name: It starts and becomes active
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          target/release/brain_node --ros-args -p brain:=/bin/cat &
+          for _ in 1 2 3 4 5; do
+            state=$(timeout 10 ros2 lifecycle get /space_time_brain || true)
+            echo "$state"
+            [[ $state == active* ]] && exit 0
+            sleep 2
+          done
+          exit 1
