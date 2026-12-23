@@ -7,20 +7,33 @@ in every run (5/5).
 
                                           peak   driving
 20 m map (the sandbox's own)
-  brain, run 1 (map sent as a list)        129       118
-  brain, run 2                             130       119
-  brain, run 3                             129       118
+  brain, Rust node, run 1                   84        78
+  brain, Rust node, run 2                   84        80
+  brain, Rust node, run 3                   83        80
+  brain, Python node, run 1 (map as list)  129       118
+  brain, Python node, run 2                130       119
+  brain, Python node, run 3                129       118
+  brain, Python node, the Rust runs' day   124       118
   Nav2, one process (its default), run 1   220       217
   Nav2, one process, run 2                 224       219
   Nav2, separate processes                 317       315
 100 m x 100 m map, the same drive
-  brain                                    227       216
+  brain, Rust node                         161       157
+  brain, Python node                       227       216
   Nav2, one process (its default)          992       841
   Nav2, separate processes                 517       513
 
 Each process, own / pss / rss at its peak:
 
-brain2
+brain, Rust node, run 2
+  localisation/amcl                       18.7    25.1    47.2
+  localisation/lifecycle_manager          13.1    18.6    38.4
+  localisation/map_server                 15.6    21.3    45.2
+  navigation/brain_node                   20.3    23.0    39.9
+  navigation/ekf_node                     15.7    19.5    40.2
+  navigation/nav_brain                     2.1     2.2     4.2
+
+brain, Python node, run 2
   localisation/amcl                       38.1    40.8    47.3
   localisation/lifecycle_manager          12.8    19.9    38.4
   localisation/map_server                 18.4    26.4    45.2
@@ -47,7 +60,15 @@ nav2sep
   navigation/velocity_smoother            15.0    16.4    39.9
   navigation/waypoint_follower            17.9    21.8    47.1
 
-brain100
+brain, Rust node, 100 m map
+  localisation/amcl                       73.9    79.0   102.9
+  localisation/lifecycle_manager          12.1    18.2    38.5
+  localisation/map_server                 30.7    38.7    59.7
+  navigation/brain_node                   24.0    26.8    44.0
+  navigation/ekf_node                     15.7    19.4    40.2
+  navigation/nav_brain                     5.4     5.5     7.6
+
+brain, Python node, 100 m map
   localisation/amcl                       73.8    78.9   102.7
   localisation/lifecycle_manager          11.9    17.3    38.3
   localisation/map_server                 29.7    35.4    59.7
@@ -78,9 +99,14 @@ Not like for like:
 - Nav2's default bringup also starts a docking server, a route server and a
   path smoother, which the brain has no counterpart of (60 MB together as
   separate processes on the small map, 94 MB on the large one).
-- The brain's own process (Rust: tracker, forecast, planner) is 1.5 MB on
-  the small map and 12 MB on the large one; most of the rest is its ROS 2
-  node, in Python (66 and 84 MB, 38 MB of it before it does anything).
+- The brain's own process (tracker, forecast, planner) is 2 MB on the
+  small map and 5-12 MB on the large one. Its ROS 2 node takes 20 and
+  24 MB in Rust (ros2/brain_node), 66 and 84 MB in Python (brain_node.py).
+- The Python node's first three runs are of the day before. On the Rust
+  runs' day AMCL and the lifecycle manager peaked lower with either node
+  (localisation together 46 MB against 50): 124 against 84 is the fair pair.
+- With the options that fit the scan to the map (relocalise, scan_match,
+  verify_goal, slip_check), the Rust node takes 21 MB.
 - One run each on the large map.
 
 The brain alone (`nav_brain`, no ROS), its peak on synthetic floors of 10 m

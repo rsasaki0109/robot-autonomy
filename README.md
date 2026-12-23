@@ -55,11 +55,11 @@ here has run on a real robot yet.
 - **Quicker with nobody around too.** In Nav2's own TurtleBot3 sandbox,
   five goals in 49.6 s against Nav2's 85.9 s, keeping as far from the walls.
 - **Less memory.** On that drive, navigation and localisation together
-  peak at 130 MB against Nav2's 224 MB; with the same drive on a 100 m x
-  100 m map, 227 MB against 992 MB (517 MB with Nav2 as separate
+  peak at 84 MB against Nav2's 224 MB; with the same drive on a 100 m x
+  100 m map, 161 MB against 992 MB (517 MB with Nav2 as separate
   processes). Nav2's default bringup also runs a docking and a route
-  server, which the brain lacks. The brain's Rust core takes 1.5 and 12 MB of it;
-  most of the rest is its Python ROS 2 node
+  server, which the brain lacks. Of the 84 MB, the brain and its ROS 2
+  node, both in Rust, take 22; with the node in Python the total was 124-130
   ([output](results/tb3_memory.txt), `scripts/ros2/tb3_memory.py`).
 - **Beyond one flat map.** A quadruped up stairs to a loft and crouching
   under 0.5 m tables, four robots through one door reserving space-time, a
@@ -626,6 +626,27 @@ python3 scripts/ros2/brain_node.py --ros-args -p use_sim_time:=true \
     -p brain:=target/release/examples/nav_brain -p brain_args:="--radius 0.25 --limits 1,0,0,1.5"
 python3 scripts/nav2_thor.py thor_crossings.json results.jsonl   # the simulator real Nav2 ran in
 ```
+
+**The same node in Rust**, `ros2/brain_node`, takes the same parameters and
+topics and answers the same actions in 20 MB instead of 61-66. It is a
+workspace of its own, since it needs a ROS 2 install to build ([r2r](https://github.com/sequenceplanner/r2r);
+CI does not build it):
+
+```bash
+source /opt/ros/jazzy/setup.bash
+(cd ros2/brain_node && cargo build --release)   # a minute; then run it with the arguments above:
+ros2/brain_node/target/release/brain_node --ros-args -p use_sim_time:=true ...
+```
+
+Once built, the launch files here start it in place of `brain_node.py`
+(`node:=python` for the other). Held against that one: the velocities and
+the scan's fit to the map on made-up cases (`scripts/ros2/brain_node_check.py`),
+what each sends the brain from the same messages
+(`scripts/ros2/brain_node_frames.py`), and Nav2's parts below
+([output](results/nav2_dropin_check_rust.txt)). One difference is meant: a
+scan waits up to 0.1 s for the transform of its own time. It mostly comes
+some milliseconds earlier, and `brain_node.py` then places it by the
+latest transform, out by what the robot has turned since.
 
 **What drives Nav2 drives it** ([output](results/nav2_dropin_check.txt)).
 The node is a lifecycle node that Nav2's own `lifecycle_manager` starts,

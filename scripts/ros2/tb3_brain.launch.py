@@ -9,6 +9,10 @@ localization brings up map_server and AMCL as there.
 
     ros2 launch scripts/ros2/tb3_brain.launch.py brain:=target/release/examples/nav_brain
 
+The node is the Rust one, `ros2/brain_node`, where it has been built, else
+`brain_node.py` (the same parameters, topics and actions); `node:=python`
+runs the latter anyway.
+
 The defaults (`BRAIN_ARGS`, `reverse:=true`, `imu:=true`) are the set that
 did best in `results/tb3_people_compare.txt`, among people who do not give
 way, people who do, and none. Until then they were `--radius 0.25 --speed
@@ -54,6 +58,7 @@ from launch.substitutions import Command, LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+RUST_NODE = os.path.join(HERE, "..", "..", "ros2", "brain_node", "target", "release", "brain_node")
 sys.path.insert(0, HERE)
 import tb3_robot  # noqa: E402 (next to this file)
 import tb3_scene  # noqa: E402
@@ -169,6 +174,8 @@ def generate_launch_description():
     robot_sdf = tb3_robot.robot_sdf()  # IMU joined; Gazebo's pose of it for scoring
     return LaunchDescription(
         [
+            # The Rust node's executable, or "python": brain_node.py.
+            DeclareLaunchArgument("node", default_value=RUST_NODE if os.path.exists(RUST_NODE) else "python"),
             DeclareLaunchArgument("brain", default_value="target/release/examples/nav_brain"),
             DeclareLaunchArgument("brain_args", default_value=BRAIN_ARGS),
             DeclareLaunchArgument("max_speed", default_value="0.5"),
@@ -221,7 +228,9 @@ def generate_launch_description():
             ),
             ExecuteProcess(
                 cmd=[
-                    "/usr/bin/python3.12", os.path.join(HERE, "brain_node.py"), "--ros-args",
+                    PythonExpression(["'/usr/bin/python3.12' if '", arg("node"), "' == 'python' else '", arg("node"), "'"]),
+                    PythonExpression([f"'{os.path.join(HERE, 'brain_node.py')}' if '", arg("node"), "' == 'python' else '--ros-args'"]),
+                    "--ros-args",
                     "-p", "use_sim_time:=true", "-p", ["brain:=", arg("brain")], "-p", ["brain_args:=", arg("brain_args")],
                     "-p", "base_frame:=base_footprint", "-p", ["max_speed:=", arg("max_speed")],
                     "-p", ["max_turn:=", arg("max_turn")], "-p", ["lookahead_s:=", arg("lookahead_s")],

@@ -1,0 +1,4 @@
+# The message packages the node uses: r2r makes bindings for every package in
+# the environment otherwise, which takes minutes and gigabytes.
+[env]
+IDL_PACKAGE_FILTER = "rcl_interfaces;builtin_interfaces;unique_identifier_msgs;action_msgs;std_msgs;geometry_msgs;nav_msgs;sensor_msgs;tf2_msgs;rosgraph_msgs;lifecycle_msgs;nav2_msgs;geographic_msgs;service_msgs;type_description_interfaces"

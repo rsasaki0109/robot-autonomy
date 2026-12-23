@@ -6,7 +6,8 @@
   (`slam:=false` when something else gives them);
 - `go2_sport_bridge.py`: `/cmd_vel` to sport API requests, `sportmodestate`
   to `/odom` and TF `odom` -> `base_link`;
-- `brain_node.py`: the space-time brain (`examples/nav_brain.rs`), which
+- `brain_node.py`, or the Rust node, `ros2/brain_node`, where it has been
+  built: the space-time brain (`examples/nav_brain.rs`), which
   answers `NavigateToPose` and `/goal_pose`.
 
     cargo build --release --example nav_brain --features navigation,perception
@@ -21,7 +22,8 @@ as a map_server yaml), then run with
 localises on the pose graph and map_server serves the empty map on `/map`
 (slam_toolbox's own map, which has the people in it, goes to `/slam_map`).
 
-Arguments: `brain` (target/release/examples/nav_brain), `brain_args`
+Arguments: `node` (the Rust node's executable, or `python`),
+`brain` (target/release/examples/nav_brain), `brain_args`
 (`--radius 0.35`), `slam` (true), `slam_mode` (mapping), `map_file` (''),
 `map` ('', a map_server yaml), `cloud_topic` (utlidar/cloud),
 `state_topic` (sportmodestate), `min_height` / `max_height` (-0.2 / 0.5),
@@ -47,12 +49,14 @@ from launch_ros.events.lifecycle import ChangeState
 from lifecycle_msgs.msg import Transition
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+RUST_NODE = os.path.join(HERE, "..", "..", "ros2", "brain_node", "target", "release", "brain_node")
 
 
 def generate_launch_description():
     arg = LaunchConfiguration
     sim_time = {"use_sim_time": arg("use_sim_time")}
     defaults = [
+        ("node", RUST_NODE if os.path.exists(RUST_NODE) else "python"),
         ("brain", "target/release/examples/nav_brain"),
         ("brain_args", "--radius 0.35"),
         ("slam", "true"),
@@ -199,8 +203,8 @@ def generate_launch_description():
             ),
             ExecuteProcess(
                 cmd=[
-                    sys.executable,
-                    os.path.join(HERE, "brain_node.py"),
+                    PythonExpression([f"'{sys.executable}' if '", arg("node"), "' == 'python' else '", arg("node"), "'"]),
+                    PythonExpression([f"'{os.path.join(HERE, 'brain_node.py')}' if '", arg("node"), "' == 'python' else '--ros-args'"]),
                     *ros_args(
                         ("brain", arg("brain")),
                         ("brain_args", arg("brain_args")),

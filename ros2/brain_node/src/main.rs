@@ -1,0 +1,234 @@
+//! The brain (`examples/nav_brain.rs`) on ROS 2 in Nav2's place:
+//! `scripts/ros2/brain_node.py` in Rust, for its memory. It takes the same
+//! parameters and topics and answers the same actions; that script's
+//! docstring describes them.
+//!
+//! ```sh
+//! source /opt/ros/jazzy/setup.bash
+//! cargo build --release --manifest-path ros2/brain_node/Cargo.toml
+//! ros2/brain_node/target/release/brain_node --ros-args -p use_sim_time:=true \
+//!     -p brain:=target/release/examples/nav_brain -p brain_args:="--limits 1,0,0,1.5"
+//! ```
+
+mod actions;
+mod brain;
+mod lifecycle;
+mod node;
+mod params;
+
+use actions::Poll;
+use futures::{FutureExt, Stream, StreamExt};
+use node::{CmdVel, Node, Publishers};
+use params::Params;
+use r2r::geometry_msgs::msg as geometry;
+use r2r::nav_msgs::msg::{OccupancyGrid, Odometry};
+use r2r::sensor_msgs::msg::{LaserScan, PointCloud2};
+use r2r::tf2_msgs::msg::TFMessage;
+use r2r::{log_error, QosProfile, WrappedTypesupport};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+const CONTROL_S: f64 = 0.05;
+
+fn latched() -> QosProfile {
+    QosProfile::default()
+        .keep_last(1)
+        .transient_local()
+        .reliable()
+}
+
+/// Hand each message of `topic` to `take`.
+fn listen<M: WrappedTypesupport + 'static>(
+    ros: &mut r2r::Node,
+    node: &Arc<Node>,
+    topic: &str,
+    qos: QosProfile,
+    take: impl Fn(&Node, M) + 'static,
+) -> r2r::Result<Poll> {
+    let node = node.clone();
+    Ok(each(ros.subscribe::<M>(topic, qos)?, move |m| {
+        take(&node, m)
+    }))
+}
+
+fn each<M: 'static>(
+    mut from: impl Stream<Item = M> + Unpin + 'static,
+    take: impl Fn(M) + 'static,
+) -> Poll {
+    Box::new(move || {
+        while let Some(Some(m)) = from.next().now_or_never() {
+            take(m);
+        }
+    })
+}
+
+fn publishers(ros: &mut r2r::Node, p: &Params) -> r2r::Result<Publishers> {
+    let qos = QosProfile::default;
+    let cmd = if p.stamped_cmd_vel {
+        CmdVel::Stamped(ros.create_publisher(&p.cmd_vel_topic, qos())?)
+    } else {
+        CmdVel::Plain(ros.create_publisher(&p.cmd_vel_topic, qos())?)
+    };
+    let initial = if p.fits_scans() {
+        Some(Mutex::new(ros.create_publisher("/initialpose", qos())?))
+    } else {
+        None
+    };
+    Ok(Publishers {
+        cmd: Mutex::new(cmd),
+        plan: Mutex::new(ros.create_publisher("/plan", qos())?),
+        people: Mutex::new(ros.create_publisher("/people", qos())?),
+        footprint: Mutex::new(ros.create_publisher("published_footprint", qos())?),
+        initial,
+    })
+}
+
+/// The costmap filters' mask topics found and not yet listened to.
+type NewMasks = Rc<RefCell<Vec<String>>>;
+
+fn subscriptions(
+    ros: &mut r2r::Node,
+    node: &Arc<Node>,
+    masks: &NewMasks,
+) -> r2r::Result<Vec<Poll>> {
+    let qos = QosProfile::default;
+    let many = || QosProfile::default().keep_last(100);
+    let mut polls = vec![
+        listen(ros, node, "/tf", many(), |n, m: TFMessage| {
+            n.on_tf(&m.transforms, false)
+        })?,
+        listen(
+            ros,
+            node,
+            "/tf_static",
+            many().transient_local(),
+            |n, m: TFMessage| n.on_tf(&m.transforms, true),
+        )?,
+        listen(ros, node, "/map", latched(), Node::on_map)?,
+        listen(ros, node, "/odom", qos(), |n, m: Odometry| n.on_odom(&m))?,
+        listen(
+            ros,
+            node,
+            "/goal_pose",
+            qos(),
+            |n, m: geometry::PoseStamped| n.on_goal_pose(&m),
+        )?,
+        listen(ros, node, "footprint", qos(), |n, m: geometry::Polygon| {
+            n.on_footprint(&m)
+        })?,
+    ];
+    if node.p.use_sim_time {
+        let qos = QosProfile::sensor_data().keep_last(1);
+        polls.push(listen(
+            ros,
+            node,
+            "/clock",
+            qos,
+            |n, m: r2r::rosgraph_msgs::msg::Clock| n.on_clock(&m.clock),
+        )?);
+    }
+    // Best effort, as laser drivers and pointcloud_to_laserscan publish.
+    let sensor = QosProfile::sensor_data();
+    polls.push(match &node.p.cloud {
+        Some(topic) => listen(ros, node, topic, sensor, |n, m: PointCloud2| n.on_cloud(m))?,
+        None => listen(ros, node, "/scan", sensor, |n, m: LaserScan| n.on_scan(m))?,
+    });
+    if node.p.localisation_padding > 0.0 {
+        polls.push(listen(
+            ros,
+            node,
+            "amcl_pose",
+            qos(),
+            |n, m: geometry::PoseWithCovarianceStamped| {
+                n.on_amcl_pose(&m);
+            },
+        )?);
+    }
+    for topic in &node.p.filter_info_topics {
+        let masks = masks.clone();
+        polls.push(listen(
+            ros,
+            node,
+            topic,
+            latched(),
+            move |n, m: r2r::nav2_msgs::msg::CostmapFilterInfo| {
+                if n.on_filter_info(&m) {
+                    masks.borrow_mut().push(m.filter_mask_topic);
+                }
+            },
+        )?);
+    }
+    Ok(polls)
+}
+
+/// Run `what` every `period` s of ROS time, on a thread of its own.
+fn every(node: &Arc<Node>, period: f64, what: fn(&Node)) {
+    let node = node.clone();
+    std::thread::spawn(move || {
+        let mut last = node.clock.now();
+        loop {
+            std::thread::sleep(Duration::from_millis(10));
+            let now = node.clock.now();
+            if now - last >= period || now < last {
+                last = now;
+                what(&node);
+            }
+        }
+    });
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let mut ros = r2r::Node::create(r2r::Context::create()?, "space_time_brain", "")?;
+    let params = Params::read(&ros)?;
+    let publish = publishers(&mut ros, &params)?;
+    let node = Arc::new(Node::new(params, ros.logger().to_owned(), publish));
+
+    let masks = NewMasks::default();
+    let mut polls = subscriptions(&mut ros, &node, &masks)?;
+    polls.extend(actions::servers(&mut ros, &node)?);
+    polls.extend(lifecycle::servers(&mut ros, &node)?);
+    let (parameters, _changes) = ros.make_parameter_handler()?;
+    let mut parameters = Box::pin(parameters);
+    if node.p.cloud.is_none() && node.p.relocalise {
+        every(&node, 0.25, Node::check_localisation);
+    }
+    if node.p.cloud.is_none() && node.p.scan_match {
+        every(&node, 0.2, Node::match_scan);
+    }
+
+    let mut next = node.clock.now();
+    loop {
+        ros.spin_once(Duration::from_millis(10));
+        for poll in &mut polls {
+            poll();
+        }
+        let _ = parameters.as_mut().now_or_never();
+        for topic in masks.take() {
+            let mask = topic.clone();
+            polls.push(listen(
+                &mut ros,
+                &node,
+                &topic,
+                latched(),
+                move |n, m: OccupancyGrid| {
+                    n.on_mask(&mask, m);
+                },
+            )?);
+        }
+        let now = node.clock.now();
+        if now >= next || next > now + 2.0 * CONTROL_S {
+            node.control();
+            next = f64::max(next + CONTROL_S, now).min(now + CONTROL_S);
+        }
+    }
+}
+
+fn main() {
+    if let Err(e) = run() {
+        log_error!("space_time_brain", "{e}");
+        eprintln!("brain_node: {e}");
+        std::process::exit(1);
+    }
+}

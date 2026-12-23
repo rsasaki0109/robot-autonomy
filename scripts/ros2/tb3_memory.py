@@ -29,7 +29,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # What a process is, by the words of its command line, the first that fits.
 NAVIGATION = ["component_container", "controller_server", "planner_server", "smoother_server", "behavior_server",
               "bt_navigator", "waypoint_follower", "velocity_smoother", "collision_monitor", "route_server",
-              "opennav_docking", "docking_server", "brain_node.py", "nav_brain", "ekf_node"]
+              "opennav_docking", "docking_server", "brain_node", "nav_brain", "ekf_node"]
 LOCALISATION = ["map_server", "amcl"]
 MANAGER = "lifecycle_manager"
 

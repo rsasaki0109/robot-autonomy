@@ -1,0 +1,913 @@
+//! What the node knows and does between messages: the state every thread
+//! shares, what each message changes in it, and the control loop.
+
+use crate::params::Params;
+use brain_node::follow::{Guard, Guarded, Point, Task, Velocity};
+use brain_node::relocalise::{scan_points, Relocaliser};
+use brain_node::tf::{yaw_of, Buffer, Transform};
+use brain_node::{carried, compose, inverse, wrap, Pose};
+use r2r::builtin_interfaces::msg::{Duration as DurationMsg, Time};
+use r2r::geometry_msgs::msg as geometry;
+use r2r::nav_msgs::msg::{MapMetaData, OccupancyGrid, Odometry, Path};
+use r2r::sensor_msgs::msg::{LaserScan, PointCloud2};
+use r2r::std_msgs::msg::Header;
+use r2r::{log_info, log_warn, Publisher};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering::SeqCst};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant, SystemTime};
+
+/// CostmapFilterInfo's types.
+const KEEPOUT: u8 = 0;
+const SPEED_PERCENT: u8 = 1;
+const SPEED_ABSOLUTE: u8 = 2;
+
+/// How long a scan waits for the transform of its time, at most.
+pub const TF_WAIT: Duration = Duration::from_millis(100);
+
+pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn nanos(t: &Time) -> i64 {
+    i64::from(t.sec) * 1_000_000_000 + i64::from(t.nanosec)
+}
+
+pub fn seconds(t: &Time) -> f64 {
+    nanos(t) as f64 * 1e-9
+}
+
+fn stamp(ns: i64) -> Time {
+    Time {
+        sec: ns.div_euclid(1_000_000_000) as i32,
+        nanosec: ns.rem_euclid(1_000_000_000) as u32,
+    }
+}
+
+pub fn duration(s: f64) -> DurationMsg {
+    let Time { sec, nanosec } = stamp(((s * 1e9) as i64).max(0));
+    DurationMsg { sec, nanosec }
+}
+
+/// ROS time: `/clock`'s with `use_sim_time`, else the system's.
+pub struct Clock {
+    sim: Option<AtomicI64>,
+}
+
+impl Clock {
+    fn nanos(&self) -> i64 {
+        match &self.sim {
+            Some(t) => t.load(SeqCst),
+            None => SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos() as i64),
+        }
+    }
+
+    pub fn now(&self) -> f64 {
+        self.nanos() as f64 * 1e-9
+    }
+
+    pub fn stamp(&self) -> Time {
+        stamp(self.nanos())
+    }
+}
+
+/// The map: its cells as runs of equal ones, wall (100), free (0) or unknown
+/// (-1), and the cells themselves where something needs them.
+pub struct Map {
+    pub info: MapMetaData,
+    pub runs: Vec<(i8, usize)>,
+    cells: Vec<i8>,
+}
+
+fn runs(cells: &[i8]) -> Vec<(i8, usize)> {
+    let mut out: Vec<(i8, usize)> = Vec::new();
+    for &v in cells {
+        let v = if v >= 50 { 100 } else { v.clamp(-1, 0) };
+        match out.last_mut() {
+            Some((last, n)) if *last == v => *n += 1,
+            _ => out.push((v, 1)),
+        }
+    }
+    out
+}
+
+/// The centre of cell `k` of a grid.
+fn centre(info: &MapMetaData, k: usize) -> [f64; 2] {
+    let (w, res) = (info.width as usize, f64::from(info.resolution));
+    [
+        info.origin.position.x + ((k % w) as f64 + 0.5) * res,
+        info.origin.position.y + ((k / w) as f64 + 0.5) * res,
+    ]
+}
+
+/// The grid's value at (x, y), None off it.
+fn value_at(grid: &OccupancyGrid, x: f64, y: f64) -> Option<i8> {
+    let res = f64::from(grid.info.resolution);
+    let i = ((x - grid.info.origin.position.x) / res).floor();
+    let j = ((y - grid.info.origin.position.y) / res).floor();
+    let on =
+        i >= 0.0 && j >= 0.0 && i < f64::from(grid.info.width) && j < f64::from(grid.info.height);
+    on.then(|| grid.data[j as usize * grid.info.width as usize + i as usize])
+}
+
+/// What the robot saw: a laser's scan or a lidar's cloud.
+#[derive(Clone)]
+pub enum Seen {
+    Scan(Arc<LaserScan>),
+    Cloud(Arc<PointCloud2>),
+}
+
+impl Seen {
+    pub fn header(&self) -> &Header {
+        match self {
+            Self::Scan(s) => &s.header,
+            Self::Cloud(c) => &c.header,
+        }
+    }
+}
+
+/// A Nav2 costmap filter: a mask and what its values mean.
+struct Filter {
+    topic: String,
+    kind: u8,
+    base: f32,
+    multiplier: f32,
+    mask: Option<Arc<OccupancyGrid>>,
+}
+
+/// A path asked of the brain, for ComputePathToPose.
+pub struct PathRequest {
+    pub to: [f64; 2],
+    pub from: Option<[f64; 2]>,
+    /// Where its answer goes.
+    pub done: Sender<serde_json::Value>,
+}
+
+#[derive(Default)]
+pub struct State {
+    pub seen: Option<Seen>,
+    pub map: Option<Arc<Map>>,
+    pub map_sent: bool,
+    /// The robot's velocity ahead and to the left, from `/odom`, and when.
+    pub twist: (f64, f64),
+    pub odom_at: Option<f64>,
+    /// `/odom` as (t, x, y), for `slip_check`.
+    odom: VecDeque<[f64; 3]>,
+    pub goal: Option<[f64; 2]>,
+    pub goal_yaw: Option<f64>,
+    pub plan: Arc<Vec<Point>>,
+    /// With a footprint: the plan's heading at each point.
+    pub facing: Arc<Vec<f64>>,
+    /// Bumped by every new goal; a running one sees it and ends.
+    pub task: u64,
+    pub goal_set_at: f64,
+    /// When the brain last planned to the goal.
+    pub plan_ok_at: f64,
+    /// Why the last plan failed, if it did.
+    pub last_plan_error: Option<String>,
+    /// Following a given path (FollowPath), not planning.
+    pub following: bool,
+    /// What a behaviour (Spin, BackUp...) commands.
+    pub behaviour: Option<Velocity>,
+    pub path_requests: VecDeque<PathRequest>,
+    pub footprint: Option<Vec<[f64; 2]>>,
+    /// AMCL's standard deviation of position (m).
+    pub loc_sigma: f64,
+    filters: Vec<Filter>,
+    slip_until: f64,
+    /// Commands the outline guard halved, turned only, escaped, of all.
+    pub outline_stops: [usize; 4],
+}
+
+pub enum CmdVel {
+    Plain(Publisher<geometry::Twist>),
+    Stamped(Publisher<geometry::TwistStamped>),
+}
+
+pub struct Publishers {
+    pub cmd: Mutex<CmdVel>,
+    pub plan: Mutex<Publisher<Path>>,
+    pub people: Mutex<Publisher<geometry::PoseArray>>,
+    pub footprint: Mutex<Publisher<geometry::PolygonStamped>>,
+    pub initial: Option<Mutex<Publisher<geometry::PoseWithCovarianceStamped>>>,
+}
+
+/// The scan's fit to the map.
+#[derive(Default)]
+struct Fitting {
+    /// Made from the map it is with.
+    relocaliser: Option<(Arc<Map>, Relocaliser)>,
+    relocalised_at: f64,
+}
+
+pub struct Node {
+    pub p: Params,
+    pub log: String,
+    pub clock: Clock,
+    pub publish: Publishers,
+    pub active: AtomicBool,
+    pub state: Mutex<State>,
+    tf: Mutex<Buffer>,
+    /// With `scan_match`: the correction on AMCL's pose, and when.
+    correction: Mutex<Option<(Pose, f64)>>,
+    /// One search at a time.
+    fitting: Mutex<Fitting>,
+    /// Going backward (with `reverse`).
+    backing: Mutex<bool>,
+    /// The map's wall cells' centres, and the map.
+    walls: Mutex<Option<Walls>>,
+    /// Scans as (t, ranges), for `slip_check`.
+    scans: Mutex<VecDeque<(f64, Arc<LaserScan>)>>,
+}
+
+pub fn quaternion(yaw: f64) -> geometry::Quaternion {
+    let (z, w) = (yaw / 2.0).sin_cos();
+    geometry::Quaternion {
+        x: 0.0,
+        y: 0.0,
+        z,
+        w,
+    }
+}
+
+pub fn pose_msg(x: f64, y: f64, yaw: f64) -> geometry::Pose {
+    geometry::Pose {
+        position: geometry::Point { x, y, z: 0.0 },
+        orientation: quaternion(yaw),
+    }
+}
+
+fn facing_of(q: &geometry::Quaternion) -> f64 {
+    yaw_of([q.x, q.y, q.z, q.w])
+}
+
+/// The centres of a map's wall cells.
+type Walls = (Arc<Map>, Vec<[f64; 2]>);
+
+/// A scan's returns in the robot's frame, the pose at its time, and the scan.
+type OnMap = (Vec<[f64; 2]>, Pose, Arc<LaserScan>);
+
+impl Node {
+    pub fn new(p: Params, log: String, publish: Publishers) -> Self {
+        let state = State {
+            footprint: p.footprint.clone(),
+            slip_until: f64::NEG_INFINITY,
+            ..State::default()
+        };
+        let clock = Clock {
+            sim: p.use_sim_time.then(AtomicI64::default),
+        };
+        Self {
+            p,
+            log,
+            clock,
+            publish,
+            active: AtomicBool::new(false),
+            state: Mutex::new(state),
+            tf: Mutex::default(),
+            correction: Mutex::default(),
+            fitting: Mutex::new(Fitting {
+                relocalised_at: f64::NEG_INFINITY,
+                ..Fitting::default()
+            }),
+            backing: Mutex::default(),
+            walls: Mutex::default(),
+            scans: Mutex::default(),
+        }
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.active.load(SeqCst)
+    }
+
+    pub fn header(&self, stamp: Time) -> Header {
+        Header {
+            stamp,
+            frame_id: self.p.map_frame.clone(),
+        }
+    }
+
+    // --- inputs -----------------------------------------------------------
+
+    pub fn on_clock(&self, t: &Time) {
+        if let Some(sim) = &self.clock.sim {
+            let was = sim.swap(nanos(t), SeqCst);
+            if nanos(t) < was - 1_000_000_000 {
+                lock(&self.tf).clear(); // the simulation started over
+            }
+        }
+    }
+
+    pub fn on_tf(&self, transforms: &[geometry::TransformStamped], fixed: bool) {
+        let mut tf = lock(&self.tf);
+        for t in transforms {
+            let (o, q) = (&t.transform.translation, &t.transform.rotation);
+            let place = Transform {
+                t: [o.x, o.y, o.z],
+                q: [q.x, q.y, q.z, q.w],
+            };
+            tf.insert(
+                &t.header.frame_id,
+                &t.child_frame_id,
+                nanos(&t.header.stamp),
+                place,
+                fixed,
+            );
+        }
+    }
+
+    pub fn on_map(&self, m: OccupancyGrid) {
+        let map = Map {
+            runs: runs(&m.data),
+            info: m.info,
+            cells: if self.p.keeps_map() {
+                m.data
+            } else {
+                Vec::new()
+            },
+        };
+        let mut st = lock(&self.state);
+        st.map = Some(Arc::new(map));
+        st.map_sent = false;
+    }
+
+    /// A costmap filter; whether its mask's topic is a new one.
+    pub fn on_filter_info(&self, info: &r2r::nav2_msgs::msg::CostmapFilterInfo) -> bool {
+        let mut st = lock(&self.state);
+        if info.type_ == KEEPOUT {
+            st.map_sent = false;
+        }
+        let topic = &info.filter_mask_topic;
+        let known = st.filters.iter_mut().find(|f| f.topic == *topic);
+        let new = known.is_none();
+        if let Some(f) = known {
+            (f.kind, f.base, f.multiplier) = (info.type_, info.base, info.multiplier);
+        } else {
+            log_info!(&self.log, "costmap filter (type {}) on {topic}", info.type_);
+            st.filters.push(Filter {
+                topic: topic.clone(),
+                kind: info.type_,
+                base: info.base,
+                multiplier: info.multiplier,
+                mask: None,
+            });
+        }
+        new
+    }
+
+    pub fn on_mask(&self, topic: &str, m: OccupancyGrid) {
+        log_info!(
+            &self.log,
+            "filter mask {topic}: {} x {}",
+            m.info.width,
+            m.info.height
+        );
+        let mut st = lock(&self.state);
+        let Some(f) = st.filters.iter_mut().find(|f| f.topic == topic) else {
+            return;
+        };
+        f.mask = Some(Arc::new(m));
+        if f.kind == KEEPOUT {
+            st.map_sent = false;
+        }
+    }
+
+    pub fn on_scan(&self, scan: LaserScan) {
+        let scan = Arc::new(scan);
+        lock(&self.state).seen = Some(Seen::Scan(scan.clone()));
+        if self.p.slip_check {
+            self.check_slip(scan);
+        }
+    }
+
+    pub fn on_cloud(&self, cloud: PointCloud2) {
+        lock(&self.state).seen = Some(Seen::Cloud(Arc::new(cloud)));
+    }
+
+    pub fn on_odom(&self, m: &Odometry) {
+        let v = &m.twist.twist.linear;
+        let now = self.clock.now();
+        let mut st = lock(&self.state);
+        st.twist = (v.x, v.y);
+        st.odom_at = Some(now);
+        if self.p.slip_check {
+            let at = &m.pose.pose.position;
+            if st.odom.len() == 200 {
+                st.odom.pop_front();
+            }
+            st.odom.push_back([seconds(&m.header.stamp), at.x, at.y]);
+        }
+    }
+
+    pub fn on_amcl_pose(&self, m: &geometry::PoseWithCovarianceStamped) {
+        let c = &m.pose.covariance;
+        let (sxx, sxy, syy) = (c[0], c[1], c[7]);
+        // The larger eigenvalue of the 2x2 position covariance.
+        let root = (0.25 * (sxx - syy).powi(2) + sxy * sxy).max(0.0).sqrt();
+        lock(&self.state).loc_sigma = (0.5 * (sxx + syy) + root).max(0.0).sqrt();
+    }
+
+    pub fn on_footprint(&self, m: &geometry::Polygon) {
+        let outline: Vec<_> = m
+            .points
+            .iter()
+            .map(|p| [f64::from(p.x), f64::from(p.y)])
+            .collect();
+        let padded = || brain_node::follow::padded(&outline, self.p.footprint_padding);
+        lock(&self.state).footprint = (outline.len() >= 3).then(padded);
+    }
+
+    pub fn on_goal_pose(&self, m: &geometry::PoseStamped) {
+        if self.is_active() {
+            if let Some([x, y, yaw]) = self.in_map(m) {
+                self.set_goal(Some([x, y]), Some(yaw));
+            }
+        }
+    }
+
+    /// With `slip_check`: wheels turning while the world stands still.
+    fn check_slip(&self, scan: Arc<LaserScan>) {
+        let t = seconds(&scan.header.stamp);
+        let mut scans = lock(&self.scans);
+        if scans.len() == 40 {
+            scans.pop_front();
+        }
+        scans.push_back((t, scan.clone()));
+        let Some((then, old)) = scans.iter().rev().find(|s| t - s.0 >= 0.5) else {
+            return;
+        };
+        let mut st = lock(&self.state);
+        if st.odom.len() < 2 || old.ranges.len() != scan.ranges.len() {
+            return;
+        }
+        let at = |when: f64| {
+            let off = |o: &&[f64; 3]| (o[0] - when).abs();
+            *st.odom
+                .iter()
+                .min_by(|a, b| off(a).total_cmp(&off(b)))
+                .expect("odometry")
+        };
+        let (a, b) = (at(*then), at(t));
+        let moved = (b[1] - a[1]).hypot(b[2] - a[2]);
+        if (a[0] - then).abs() > 0.1 || (b[0] - t).abs() > 0.1 || moved < 0.1 {
+            return;
+        }
+        let both = scan.ranges.iter().zip(&old.ranges);
+        let both: Vec<_> = both
+            .filter(|(r, o)| r.is_finite() && o.is_finite())
+            .collect();
+        if both.len() < 30 {
+            return;
+        }
+        let differ = |(r, o): &&(&f32, &f32)| (f64::from(**r) - f64::from(**o)).abs() >= 0.03;
+        let changed = both.iter().filter(differ).count() as f64 / both.len() as f64;
+        if changed < 0.15 {
+            let now = self.clock.now();
+            if now >= st.slip_until {
+                log_warn!(
+                    &self.log,
+                    "wheels slipping: odometry moved {moved:.2} m in {:.1} s, {:.0}% of the scan changed: standing a second",
+                    t - then,
+                    changed * 100.0
+                );
+            }
+            st.slip_until = now + 1.0;
+        }
+    }
+
+    // --- the map ----------------------------------------------------------
+
+    /// The map's runs, with the keep-out masks' lethal cells (100) as walls.
+    pub fn with_keepout(&self, map: &Map) -> Vec<(i8, usize)> {
+        let keepout = |f: &Filter| f.mask.clone().filter(|_| f.kind == KEEPOUT);
+        let masks: Vec<_> = lock(&self.state)
+            .filters
+            .iter()
+            .filter_map(keepout)
+            .collect();
+        if masks.is_empty() || map.cells.is_empty() {
+            return map.runs.clone();
+        }
+        let mut cells = map.cells.clone();
+        for (k, v) in cells.iter_mut().enumerate() {
+            let [x, y] = centre(&map.info, k);
+            if masks
+                .iter()
+                .any(|m| value_at(m, x, y).is_some_and(|v| v >= 100))
+            {
+                *v = 100;
+            }
+        }
+        runs(&cells)
+    }
+
+    /// The lowest speed (m/s) the speed masks allow at (x, y), if they do limit it.
+    pub fn speed_cap(&self, x: f64, y: f64) -> Option<f64> {
+        let st = lock(&self.state);
+        let limit = |f: &Filter| {
+            let v = value_at(f.mask.as_ref()?, x, y).filter(|v| *v > 0)?;
+            let limit = f64::from(f.base) + f64::from(f.multiplier) * f64::from(v);
+            match f.kind {
+                SPEED_PERCENT if limit > 0.0 && limit < 100.0 => {
+                    Some(self.p.follow.max_speed * limit / 100.0)
+                }
+                SPEED_ABSOLUTE => Some(limit),
+                _ => None,
+            }
+        };
+        st.filters.iter().filter_map(limit).reduce(f64::min)
+    }
+
+    /// The cloud in `base_frame`, in the height band, one point per
+    /// `cloud_cell` cell; None without its transform.
+    pub fn points(&self, cloud: &PointCloud2) -> Option<Vec<[f64; 3]>> {
+        let tf = lock(&self.tf)
+            .lookup(&self.p.base_frame, &cloud.header.frame_id, None)?
+            .0;
+        let field = |name: &str| {
+            let f = cloud.fields.iter().find(|f| f.name == name)?;
+            Some((f.offset as usize, f.datatype))
+        };
+        let fields = [field("x")?, field("y")?, field("z")?];
+        let read = |p: &[u8], (at, kind): (usize, u8)| -> Option<f64> {
+            let four = |k: usize| <[u8; 4]>::try_from(p.get(k..k + 4)?).ok();
+            let eight = |k: usize| <[u8; 8]>::try_from(p.get(k..k + 8)?).ok();
+            let v = match (kind, cloud.is_bigendian) {
+                (7, false) => f64::from(f32::from_le_bytes(four(at)?)),
+                (7, true) => f64::from(f32::from_be_bytes(four(at)?)),
+                (8, false) => f64::from_le_bytes(eight(at)?),
+                (8, true) => f64::from_be_bytes(eight(at)?),
+                _ => return None,
+            };
+            (!v.is_nan()).then_some(v)
+        };
+        let mut taken = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        let (row, step) = (cloud.row_step as usize, cloud.point_step as usize);
+        for j in 0..cloud.height as usize {
+            for i in 0..cloud.width as usize {
+                let Some(p) = cloud.data.get(j * row + i * step..) else {
+                    break;
+                };
+                let (Some(x), Some(y), Some(z)) =
+                    (read(p, fields[0]), read(p, fields[1]), read(p, fields[2]))
+                else {
+                    continue;
+                };
+                let p = tf.apply([x, y, z]);
+                let cell = p.map(|v| (v / self.p.cloud_cell).floor() as i64);
+                if p[2] >= self.p.cloud_z.0 && p[2] <= self.p.cloud_z.1 && taken.insert(cell) {
+                    out.push(p);
+                }
+            }
+        }
+        Some(out)
+    }
+
+    // --- where the robot is, and where it goes ----------------------------
+
+    /// A PoseStamped as (x, y, yaw) in `map_frame`; None without the transform.
+    pub fn in_map(&self, m: &geometry::PoseStamped) -> Option<Pose> {
+        let pose = [
+            m.pose.position.x,
+            m.pose.position.y,
+            facing_of(&m.pose.orientation),
+        ];
+        let frame = &m.header.frame_id;
+        if frame.is_empty() || *frame == self.p.map_frame {
+            return Some(pose);
+        }
+        let tf = lock(&self.tf).lookup(&self.p.map_frame, frame, None)?.0;
+        Some(compose(tf.flat(), pose))
+    }
+
+    /// A new goal (or None to stop): any task under way ends.
+    pub fn set_goal(&self, goal: Option<[f64; 2]>, yaw: Option<f64>) -> u64 {
+        let now = self.clock.now();
+        let mut st = lock(&self.state);
+        st.goal = goal;
+        st.goal_yaw = yaw.filter(|_| self.p.use_goal_yaw);
+        st.plan = Arc::default();
+        st.facing = Arc::default();
+        st.task += 1;
+        (st.goal_set_at, st.plan_ok_at) = (now, now);
+        st.last_plan_error = None;
+        st.following = false;
+        st.behaviour = None;
+        st.task
+    }
+
+    /// The robot in `map_frame`, as TF has it: at `at` (where the scan was
+    /// taken) if it can say, else the latest.
+    fn raw_pose(&self, at: Option<&Time>) -> Option<Pose> {
+        let tf = lock(&self.tf);
+        let find = |at| tf.lookup(&self.p.map_frame, &self.p.base_frame, at);
+        let found = at
+            .and_then(|t| find(Some(nanos(t))))
+            .or_else(|| find(None))?;
+        Some(found.0.flat())
+    }
+
+    /// Whether TF can say yet where the robot was at `at`. A scan mostly
+    /// comes some 10 ms before its transform; placed by the latest one
+    /// instead, it is out by what the robot has turned since.
+    pub fn placed(&self, at: &Time) -> bool {
+        let (map, base) = (&self.p.map_frame, &self.p.base_frame);
+        lock(&self.tf).lookup(map, base, Some(nanos(at))).is_some()
+    }
+
+    /// [`Self::raw_pose`]; with `scan_match`, corrected by the last fit of
+    /// the scan to the map.
+    pub fn pose(&self, at: Option<&Time>) -> Option<Pose> {
+        let pose = self.raw_pose(at)?;
+        let mut correction = lock(&self.correction);
+        if correction.is_some_and(|c| self.clock.now() - c.1 > 2.0) {
+            *correction = None;
+        }
+        Some(correction.map_or(pose, |c| compose(c.0, pose)))
+    }
+
+    // --- staying on the map -----------------------------------------------
+
+    /// The latest scan on the map; None with no map, scan or transform yet.
+    fn scan_on_map(&self, fitting: &mut Fitting) -> Option<OnMap> {
+        let (scan, map) = {
+            let st = lock(&self.state);
+            let Some(Seen::Scan(scan)) = &st.seen else {
+                return None;
+            };
+            (scan.clone(), st.map.clone()?)
+        };
+        if !fitting
+            .relocaliser
+            .as_ref()
+            .is_some_and(|r| Arc::ptr_eq(&r.0, &map))
+        {
+            let i = &map.info;
+            let made = Relocaliser::new(
+                |k| map.cells[k] >= 65,
+                (i.width as usize, i.height as usize),
+                f64::from(i.resolution),
+                [i.origin.position.x, i.origin.position.y],
+            );
+            fitting.relocaliser = Some((map, made));
+        }
+        let t0 = Instant::now();
+        while !self.placed(&scan.header.stamp) && t0.elapsed() < TF_WAIT {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let laser = lock(&self.tf)
+            .lookup(&self.p.base_frame, &scan.header.frame_id, None)?
+            .0;
+        let pose = self.raw_pose(Some(&scan.header.stamp))?;
+        let (a0, da) = (f64::from(scan.angle_min), f64::from(scan.angle_increment));
+        let reach = f64::from(scan.range_max).min(3.5);
+        Some((
+            scan_points(&scan.ranges, a0, da, laser.flat(), reach),
+            pose,
+            scan,
+        ))
+    }
+
+    /// With `scan_match`: fit the latest scan to the map near AMCL's pose,
+    /// and keep the correction from AMCL's pose to the fit.
+    pub fn match_scan(&self) {
+        let mut fitting = lock(&self.fitting);
+        let Some((pts, pose, _)) = self.scan_on_map(&mut fitting) else {
+            return;
+        };
+        let Some((_, fit)) = &fitting.relocaliser else {
+            return;
+        };
+        if pts.len() < 30 {
+            return;
+        }
+        let (found, share) = fit.search(&pts, pose, 0.25, 0.15);
+        if share >= 0.75 && share >= fit.fit(&pts, pose) {
+            *lock(&self.correction) = Some((compose(found, inverse(pose)), self.clock.now()));
+        }
+    }
+
+    /// With `relocalise`: when under 70 % of the scan is within 8 cm of the
+    /// map's walls (a shove the odometry did not feel, or wheels turning a
+    /// robot someone holds still), the pose within 1 m, at any heading, that
+    /// fits best, if 75 % or more of the scan fits it, goes to AMCL as
+    /// `/initialpose`, carried on by the odometry over the time the search
+    /// took. Checked 4 times a second: held by someone, the pose was seen to
+    /// turn 25-85 degrees a second, and to end up 180 degrees out.
+    pub fn check_localisation(&self) {
+        let mut fitting = lock(&self.fitting);
+        if self.clock.now() - fitting.relocalised_at < 0.5 {
+            return; // AMCL taking the last one
+        }
+        let Some((pts, pose, scan)) = self.scan_on_map(&mut fitting) else {
+            return;
+        };
+        let Some((_, fit)) = &fitting.relocaliser else {
+            return;
+        };
+        if pts.len() < 30 {
+            return;
+        }
+        let before = fit.fit(&pts, pose);
+        if before >= 0.7 {
+            return;
+        }
+        // Held while its wheels spun, the odometry's heading can have turned
+        // right round: look at every heading within a metre.
+        let (found, share) = fit.search_wide(&pts, pose);
+        if share >= 0.75 && self.send_pose(found, &scan) {
+            fitting.relocalised_at = self.clock.now();
+            log_warn!(
+                &self.log,
+                "relocalised: scan on the map {:.0}% -> {:.0}%, moved {:.2} m, {:+.1} deg",
+                before * 100.0,
+                share * 100.0,
+                (found[0] - pose[0]).hypot(found[1] - pose[1]),
+                wrap(found[2] - pose[2]).to_degrees()
+            );
+        }
+    }
+
+    /// Hand AMCL `found` (the pose at `scan`'s time) as `/initialpose`.
+    fn send_pose(&self, found: Pose, scan: &LaserScan) -> bool {
+        // The search takes a while (seconds while the brain plans): carry the
+        // pose found for the scan's time on by what the odometry has moved
+        // since, and hand AMCL that, as of the odometry's latest.
+        let moved = {
+            let tf = lock(&self.tf);
+            let find = |at| tf.lookup(&self.p.odom_frame, &self.p.base_frame, at);
+            find(Some(nanos(&scan.header.stamp))).zip(find(None))
+        };
+        let (Some((then, latest)), Some(to)) = (moved, &self.publish.initial) else {
+            return false; // the scan's time has left the buffer
+        };
+        let [x, y, yaw] = carried(found, then.0.flat(), latest.0.flat());
+        let mut covariance = vec![0.0; 36];
+        (covariance[0], covariance[7], covariance[35]) = (0.0025, 0.0025, 0.0009);
+        let msg = geometry::PoseWithCovarianceStamped {
+            header: self.header(stamp(latest.1)),
+            pose: geometry::PoseWithCovariance {
+                pose: pose_msg(x, y, yaw),
+                covariance,
+            },
+        };
+        lock(to).publish(&msg).is_ok()
+    }
+
+    /// With `verify_goal`, standing at the goal: whether AMCL was handed a
+    /// pose nearby that the scan fits, as it did not fit where it was (false:
+    /// it fits, or there is nothing to check it with); or why not, the error
+    /// to abort with.
+    pub fn moved_at_goal(&self) -> Result<bool, String> {
+        if !self.p.verify_goal || self.p.cloud.is_some() {
+            return Ok(false);
+        }
+        std::thread::sleep(Duration::from_millis(500)); // stand still before looking
+        {
+            let mut fitting = lock(&self.fitting);
+            let Some((pts, pose, scan)) = self.scan_on_map(&mut fitting) else {
+                return Ok(false);
+            };
+            let Some((_, fit)) = &fitting.relocaliser else {
+                return Ok(false);
+            };
+            if pts.len() < 30 {
+                let n = pts.len();
+                return Err(format!(
+                    "the laser sees {n} returns at the goal: knocked over or blocked"
+                ));
+            }
+            let before = fit.fit(&pts, pose);
+            if before >= 0.6 {
+                return Ok(false);
+            }
+            let (found, share) = fit.search_wide(&pts, pose);
+            let (was, is) = (before * 100.0, share * 100.0);
+            if share < 0.75 || !self.send_pose(found, &scan) {
+                return Err(format!(
+                    "the scan does not fit the map at the goal ({was:.0}%, {is:.0}% nearby): lost or knocked over"
+                ));
+            }
+            fitting.relocalised_at = self.clock.now();
+            let away = (found[0] - pose[0]).hypot(found[1] - pose[1]);
+            log_warn!(
+                &self.log,
+                "at the goal the scan fit the map {was:.0}%; relocalised to {is:.0}%, {away:.2} m away"
+            );
+        }
+        std::thread::sleep(Duration::from_secs(1)); // AMCL taking it
+        Ok(true)
+    }
+
+    // --- following the plan -----------------------------------------------
+
+    pub fn command(&self, [vx, vy, wz]: Velocity) {
+        let twist = geometry::Twist {
+            linear: geometry::Vector3 {
+                x: vx,
+                y: vy,
+                z: 0.0,
+            },
+            angular: geometry::Vector3 {
+                x: 0.0,
+                y: 0.0,
+                z: wz,
+            },
+        };
+        let sent = match &*lock(&self.publish.cmd) {
+            CmdVel::Plain(to) => to.publish(&twist),
+            CmdVel::Stamped(to) => to.publish(&geometry::TwistStamped {
+                header: Header {
+                    stamp: self.clock.stamp(),
+                    frame_id: self.p.base_frame.clone(),
+                },
+                twist,
+            }),
+        };
+        if let Err(e) = sent {
+            log_warn!(&self.log, "velocity not sent: {e}");
+        }
+    }
+
+    /// 20 times a second: the velocity that follows the plan, or what a
+    /// behaviour asks for.
+    pub fn control(&self) {
+        if !self.is_active() {
+            return;
+        }
+        let (plan, facing, goal, goal_yaw, footprint, behaviour, slip_until) = {
+            let st = lock(&self.state);
+            let what = (st.plan.clone(), st.facing.clone(), st.goal, st.goal_yaw);
+            (
+                what.0,
+                what.1,
+                what.2,
+                what.3,
+                st.footprint.clone(),
+                st.behaviour,
+                st.slip_until,
+            )
+        };
+        if let Some(v) = behaviour {
+            return self.command(v);
+        }
+        let now = self.clock.now();
+        if now < slip_until {
+            return self.command([0.0; 3]); // wheels slipping: stop pushing
+        }
+        let (Some(goal), Some(pose)) = (goal, self.pose(None)) else {
+            return self.command([0.0; 3]);
+        };
+        let task = Task {
+            plan: &plan,
+            facing: &facing,
+            goal,
+            goal_yaw,
+            footprint: footprint.is_some(),
+        };
+        let cap = self.speed_cap(pose[0], pose[1]);
+        let v = self
+            .p
+            .follow
+            .velocity(&task, pose, now, cap, &mut lock(&self.backing));
+        self.command(match footprint {
+            Some(outline) if self.p.outline_guard && v != [0.0; 3] => {
+                self.guarded(&outline, pose, v)
+            }
+            _ => v,
+        });
+    }
+
+    fn guarded(&self, outline: &[[f64; 2]], pose: Pose, v: Velocity) -> Velocity {
+        let Some(map) = lock(&self.state).map.clone() else {
+            return v;
+        };
+        let mut walls = lock(&self.walls);
+        if !walls.as_ref().is_some_and(|w| Arc::ptr_eq(&w.0, &map)) {
+            let cells = map.cells.iter().enumerate().filter(|c| *c.1 >= 50);
+            let centres = cells.map(|(k, _)| centre(&map.info, k)).collect();
+            *walls = Some((map.clone(), centres));
+        }
+        let guard = Guard {
+            outline,
+            walls: walls.as_ref().map_or(&[], |w| &w.1),
+            res: f64::from(map.info.resolution),
+            margin_m: self.p.outline_margin,
+            horizon_s: self.p.outline_horizon_s,
+        };
+        let (v, what) = guard.check(pose, v);
+        let mut st = lock(&self.state);
+        st.outline_stops[3] += 1;
+        match what {
+            Guarded::Kept => {}
+            Guarded::Halved => st.outline_stops[0] += 1,
+            Guarded::TurnOnly => st.outline_stops[1] += 1,
+            Guarded::Escaped => st.outline_stops[2] += 1,
+        }
+        v
+    }
+}
