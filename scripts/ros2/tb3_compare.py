@@ -244,6 +244,7 @@ def drive(mode, out, with_people=False, corners=False, slots=False):
     goals = SLOT_GOALS if slots else PEOPLE_GOALS if with_people or corners else GOALS
     if tb3_scene.name() == "corridor":
         goals = tb3_scene.CORRIDOR_GOALS
+    open(out + ".going", "w").close()  # from here on, not getting there is a result
     for gx, gy, gyaw in goals:
         near["m"], near["at"] = math.inf, None
         people["frames"], people["seen"] = 0, []
@@ -327,11 +328,15 @@ def run(mode, out, brain, brain_args=None, launch_args=None, people=False, corne
     # processes are stopped below rather than left running.
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     # Gazebo's bridge dies at start now and then (and then nothing moves):
-    # a run with no goal done in its first 4 minutes starts over, up to 3 times.
+    # a run that has sent no goal in its first 4 minutes starts over, up to 3
+    # times. (Until 2026-12-23 one with no goal *done* did, which hid a robot
+    # that drove and never got to its first goal.)
     for attempt in range(3):
         log = open(out + ".log", "w")
         sim = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         open(out, "w").close()
+        if os.path.exists(out + ".going"):
+            os.remove(out + ".going")
         crowd = None
         if people:
             time.sleep(15.0)  # Gazebo up first: they are spawned into it
@@ -345,11 +350,11 @@ def run(mode, out, brain, brain_args=None, launch_args=None, people=False, corne
         try:
             while child.poll() is None:
                 time.sleep(2.0)
-                if (time.time() - t0 > 240.0 and os.path.getsize(out) == 0) or time.time() - t0 > 1800.0:
+                if (time.time() - t0 > 240.0 and not os.path.exists(out + ".going")) or time.time() - t0 > 1800.0:
                     break
             if child.poll() is not None:
                 return child.returncode
-            print(f"no goal done in time (attempt {attempt + 1}): starting over", flush=True)
+            print(f"no goal sent in time (attempt {attempt + 1}): starting over", flush=True)
         finally:
             for proc in (child, crowd, sim):
                 if proc is None:

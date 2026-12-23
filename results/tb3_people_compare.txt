@@ -673,3 +673,40 @@ person (95.4 s touching), which is the whole of its lead in time and touching he
 ran slower than the earlier one of the same defaults (77.7 s, 2.2 s touching a run, above): the
 sandbox has pillars, not doorways, and the people come out from behind them faster (0.8 m/s) than
 a robot at 0.35-0.5 m/s gets out of their way. --blind-slow stays off.
+
+== The Rust node, the Python node and Nav2, interleaved ==
+tb3_brain.launch.py's defaults, ros2/brain_node (with its own odometry, no EKF) and brain_node.py
+(node:=python, with the EKF), and Nav2 with its defaults; one run of each in turn; scored by the
+real pose ("there": SUCCEEDED and within 0.5 m of the goal). Times are medians, paths means:
+  run                             said  there   time a run (runs)                 path     nearest  touching
+  people who give way (--give-way 0.8), 6 runs each:
+  brain, Rust node               30/30  30/30    70.1 s (64 145 97 71 69 66)       27.3 m   0.50 m   none
+  brain, Python node             30/30  30/30    74.8 s (70 86 62 66 80 95)        23.5 m   0.46 m   none
+  Nav2                           30/30  30/30    54.9 s (55 55 54 54 55 58)        17.3 m   0.47 m   none
+  people who do not, batch 1:
+  brain, Rust node *             30/30  27/30    96.7 s (96 97 56 106 238 76)      31.5 m   0.01 m   14 legs (36.9 s)
+  brain, Python node             30/30  27/30    94.6 s (138 76 93 65 128 96)      27.4 m   0.01 m   13 legs (19.0 s)
+  Nav2                           25/30  22/30    85.2 s (110 66 129 83 58 87)      17.2 m   0.03 m   11 legs (18.9 s)
+  people who do not, batch 2:
+  brain, Rust node               30/30  29/30    79.8 s (84 126 70 83 70 76)       25.6 m   0.02 m   14 legs (16.1 s)
+  brain, Python node             30/30  24/30   113.9 s (75 145 237 87 108 119)    36.3 m   0.04 m   15 legs (46.0 s)
+  Nav2                           30/30  29/30    57.7 s (69 57 58 56 58 61)        17.9 m   0.04 m   9 legs (9.7 s)
+  people who do not, both, 12 runs each:
+  brain, Rust node *             60/60  56/60    83.5 s                            28.6 m   0.01 m   28 legs (53.0 s)
+  brain, Python node             60/60  51/60   102.2 s                            31.9 m   0.01 m   28 legs (64.9 s)
+  Nav2                           55/60  51/60    63.8 s                            17.6 m   0.03 m   20 legs (28.6 s)
+* and one run more, not in the table: the robot drove for 4 minutes without getting to its first
+goal, nearly every plan over the risk threshold (67 of 67 in most 40 s), and tb3_compare.py threw
+the run away and started over, as it did with any run with no goal done by then. Batch 2 was run
+after mending that: only a run in which no goal has been sent starts over (three Nav2 runs here,
+hung while starting). The results further up were taken under the old rule and may hide such runs.
+
+Among people who give way Nav2 is faster: each of its runs beat every run of either node
+(permutation test on the means, p = 0.002 against each). Among people who do not, Nav2 was faster
+too (against the Rust node p = 0.12, the Python node 0.008) and touched people for less time (p =
+0.28 and 0.10); goals really reached do not differ by more than the runs vary (p = 0.39 and 1.0).
+Batch 1 alone looked like more goals for the brain; batch 2 did not bear it out. Nor did the 77.7
+s and 2.2 s of touching a run against Nav2's 83.6 s and 4.1 s come again, from six runs further up
+with the same flags but for the later --wall-margin 0.25 and --fit-radius 0.2.
+The two nodes cannot be told apart (time p = 0.44, goals 0.42, contact 0.63).
+The brain touched someone on the first leg in 23 of its 24 runs (either node), Nav2 in none of its 12.

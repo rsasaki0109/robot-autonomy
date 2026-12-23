@@ -72,7 +72,9 @@ here has run on a real robot yet.
 Where it is not ahead: nothing has run on a real robot yet. In CrowdBot's
 dense market it is not significantly better than a Nav2-style navigator
 (31.5 % against 35.9 % of crossings with a contact, at 0.5 m/s), and with
-people walking in Nav2's own Gazebo world, Nav2 did better
+people walking in Nav2's own Gazebo world, Nav2 is faster: 55 s against 70 s
+for five goals where they give way (neither touching anyone), 64 s against
+84 s where they do not, there touching people less too
 ([below](#in-ros-2-in-nav2s-place)).
 
 ## What a costmap navigator cannot do
@@ -915,6 +917,14 @@ robot: replaying six runs, their tracked walking direction was a median
 (11.9 %); live, among people who give way 80.8 s a run against 109.4 s
 (three interleaved pairs, faster in two), and among people who do not
 15/15 in 79.1 s, touching on 5 of 15 legs for 6.8 s in all.
+Run again with the node in Rust, in turn with Nav2: among people who give
+way 70 s (median of six runs) against Nav2's 55 s, no one touched by
+either; among people who do not, twelve runs each, 84 s against 64 s, 56 of
+60 goals really reached against 51 (within what the runs vary), touching on
+28 legs (53.0 s) against 20 (28.6 s). One more run of the brain drove 4
+minutes without reaching its first goal, and `tb3_compare.py` used to throw
+such runs away, so those above may hide some. So the lead over Nav2 above
+did not come again. The Python node could not be told from the Rust one.
 Learning whether people give way from watching them (`nav_brain
 --learn-give-way --give-way-memory FILE`, new: did a person with the
 robot in front stand, or walk on past it; kept from run to run) learnt
