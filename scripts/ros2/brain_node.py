@@ -494,10 +494,12 @@ class Brain(LifecycleNode):
                 self.map_sent = False
 
     def with_keepout(self, m):
-        """The map's cells as a list, with the keep-out masks' lethal cells
-        (100) as walls."""
+        """The map's cells as runs of equal ones, [value, count], with the
+        keep-out masks' lethal cells (100) as walls. Only what the brain
+        tells apart is kept: wall (100), free (0) and unknown (-1). A list
+        of a large map's cells took it hundreds of MB to read."""
         info = m.info
-        data = np.array(m.data, dtype=np.int16).reshape(info.height, info.width)
+        data = np.array(m.data, dtype=np.int8).reshape(info.height, info.width)
         with self.lock:
             masks = [f[3] for f in self.filters.values() if f[0] == KEEPOUT and f[3] is not None]
         if masks:
@@ -506,14 +508,17 @@ class Brain(LifecycleNode):
             gx, gy = np.meshgrid(xs, ys)
             for mask in masks:
                 mi = mask.info
-                mdata = np.array(mask.data, dtype=np.int16).reshape(mi.height, mi.width)
+                mdata = np.array(mask.data, dtype=np.int8).reshape(mi.height, mi.width)
                 i = np.floor((gx - mi.origin.position.x) / mi.resolution).astype(int)
                 j = np.floor((gy - mi.origin.position.y) / mi.resolution).astype(int)
                 inside = (i >= 0) & (j >= 0) & (i < mi.width) & (j < mi.height)
                 lethal = np.zeros_like(inside)
                 lethal[inside] = mdata[j[inside], i[inside]] >= 100
                 data[lethal] = 100
-        return data.flatten().tolist()
+        cells = np.where(data >= 50, 100, np.where(data < 0, -1, 0)).astype(np.int8).ravel()
+        starts = np.concatenate(([0], np.flatnonzero(np.diff(cells)) + 1))
+        counts = np.diff(np.append(starts, cells.size))
+        return [[int(v), int(n)] for v, n in zip(cells[starts], counts)]
 
     def speed_cap(self, x, y):
         """The lowest speed (m/s) the speed masks allow at (x, y), or None."""
@@ -855,7 +860,7 @@ class Brain(LifecycleNode):
                             "origin": [info.origin.position.x, info.origin.position.y],
                             "width": info.width,
                             "height": info.height,
-                            "data": self.with_keepout(m),
+                            "runs": self.with_keepout(m),
                         }
                     }
                 )

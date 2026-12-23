@@ -1,0 +1,97 @@
+Memory on the same drive (scripts/ros2/tb3_memory.py): Nav2's TurtleBot3
+sandbox in Gazebo, five goals, ROS 2 Jazzy, default parameters on both sides.
+MB of private memory (USS) of all navigation processes with map_server and
+AMCL; the simulator, the bridge and the script sending goals left out.
+"Driving" is the median over the second half of the run. All goals reached
+in every run (5/5).
+
+                                          peak   driving
+20 m map (the sandbox's own)
+  brain, run 1 (map sent as a list)        129       118
+  brain, run 2                             130       119
+  brain, run 3                             129       118
+  Nav2, one process (its default), run 1   220       217
+  Nav2, one process, run 2                 224       219
+  Nav2, separate processes                 317       315
+100 m x 100 m map, the same drive
+  brain                                    227       216
+  Nav2, one process (its default)          992       841
+  Nav2, separate processes                 517       513
+
+Each process, own / pss / rss at its peak:
+
+brain2
+  localisation/amcl                       38.1    40.8    47.3
+  localisation/lifecycle_manager          12.8    19.9    38.4
+  localisation/map_server                 18.4    26.4    45.2
+  navigation/brain_node.py                66.0    72.3    95.4
+  navigation/ekf_node                     15.7    19.4    40.1
+  navigation/nav_brain                     1.5     1.6     3.7
+
+nav2
+  navigation/component_container         220.4   227.8   248.8
+
+nav2sep
+  localisation/amcl                       20.8    22.8    51.8
+  localisation/lifecycle_manager          15.0    17.0    43.2
+  localisation/map_server                 18.6    21.6    49.7
+  navigation/behavior_server              21.8    26.5    53.9
+  navigation/bt_navigator                 46.9    51.3    77.7
+  navigation/collision_monitor            19.4    24.3    51.8
+  navigation/controller_server            38.3    41.7    73.1
+  navigation/lifecycle_manager            35.8    38.5    47.1
+  navigation/opennav_docking              20.7    25.4    52.9
+  navigation/planner_server               29.7    33.9    61.7
+  navigation/route_server                 21.5    26.6    54.3
+  navigation/smoother_server              18.2    20.5    50.3
+  navigation/velocity_smoother            15.0    16.4    39.9
+  navigation/waypoint_follower            17.9    21.8    47.1
+
+brain100
+  localisation/amcl                       73.8    78.9   102.7
+  localisation/lifecycle_manager          11.9    17.3    38.3
+  localisation/map_server                 29.7    35.4    59.7
+  navigation/brain_node.py                83.6    90.0   113.4
+  navigation/ekf_node                     15.6    19.3    40.0
+  navigation/nav_brain                    12.1    12.2    14.3
+
+nav2_100
+  navigation/component_container         992.4   999.4  1022.1
+
+nav2sep100
+  localisation/amcl                       75.8    78.1   107.3
+  localisation/lifecycle_manager          15.1    17.1    43.3
+  localisation/map_server                 32.9    36.1    64.4
+  navigation/behavior_server              21.9    24.3    54.0
+  navigation/bt_navigator                 46.7    52.6    77.8
+  navigation/collision_monitor            19.3    21.8    52.1
+  navigation/controller_server            36.5    41.4    71.4
+  navigation/lifecycle_manager            19.8    24.9    47.5
+  navigation/opennav_docking              21.6    27.6    53.0
+  navigation/planner_server              127.1   134.8   161.8
+  navigation/route_server                 39.3    42.0    72.9
+  navigation/smoother_server              33.0    35.4    65.4
+  navigation/velocity_smoother            15.0    16.5    40.0
+  navigation/waypoint_follower            18.0    20.0    47.4
+
+Not like for like:
+- Nav2's default bringup also starts a docking server, a route server and a
+  path smoother, which the brain has no counterpart of (60 MB together as
+  separate processes on the small map, 94 MB on the large one).
+- The brain's own process (Rust: tracker, forecast, planner) is 1.5 MB on
+  the small map and 12 MB on the large one; most of the rest is its ROS 2
+  node, in Python (66 and 84 MB, 38 MB of it before it does anything).
+- One run each on the large map.
+
+The brain alone (`nav_brain`, no ROS), its peak on synthetic floors of 10 m
+rooms at 0.05 m, before and after the map is sent as runs of equal cells:
+
+  map     goal   people   as a list   as runs
+   20 m   15 m     10        8 MB       4 MB
+   20 m   15 m     30       16         17     (the search, up to its 200 ms)
+   50 m   45 m     10       37         24
+  100 m   95 m     30      140         19
+  200 m   15 m     10      550         39
+
+The list's peak was reading it: 32 bytes a cell. The replies are the same
+either way (6 noisy maps, 48 plans).

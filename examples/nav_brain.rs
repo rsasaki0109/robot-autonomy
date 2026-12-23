@@ -7,7 +7,10 @@
 //!   - `{"map": {"resolution": m, "origin": [x, y], "width": n, "height":
 //!     n, "data": [0..100 or -1]}}`: an occupancy grid as ROS has it (row
 //!     by row from the origin; 50 and over is a wall, unknown (-1) free
-//!     unless `--unknown-is-wall`, as Nav2 plans through unknown space);
+//!     unless `--unknown-is-wall`, as Nav2 plans through unknown space); or,
+//!     in place of `data`, `"runs": [[value, count], ...]`, the same
+//!     cells as runs of equal ones: a large map's `data` takes 30 times
+//!     its size to read;
 //!   - `{"goal": [x, y]}` or `[x, y, heading]` (rad; with a footprint
 //!     the plan ends where the outline can turn to it), or `null` to stop;
 //!   - per scan: `{"t": s, "x": m, "y": m, "yaw": rad, "vx": m/s, "vy":
@@ -171,6 +174,17 @@ const BEAMS: usize = 360;
 /// one within this (m).
 const SNAP_M: f64 = 1.0;
 
+/// The map's cells in order, from its `runs` or else its `data`.
+fn map_cells(m: &serde_json::Value) -> Box<dyn Iterator<Item = i64> + '_> {
+    let value = |v: &serde_json::Value| v.as_i64().unwrap_or(-1);
+    if let Some(runs) = m["runs"].as_array() {
+        return Box::new(runs.iter().flat_map(move |r| {
+            std::iter::repeat_n(value(&r[0]), r[1].as_u64().expect("run length") as usize)
+        }));
+    }
+    Box::new(m["data"].as_array().expect("map data").iter().map(value))
+}
+
 /// The map: walls for the planner and for telling people from walls.
 struct Map {
     grid: Arc<VoxelGrid>,
@@ -206,8 +220,7 @@ impl Map {
         let mut fine = HashSet::new();
         let gw = w.div_ceil(k);
         let mut known_free = vec![false; gw * h.div_ceil(k)];
-        for (i, v) in m["data"].as_array().expect("map data").iter().enumerate() {
-            let v = v.as_i64().unwrap_or(-1);
+        for (i, v) in map_cells(m).enumerate() {
             if (0..50).contains(&v) {
                 known_free[i / w / k * gw + i % w / k] = true;
             }

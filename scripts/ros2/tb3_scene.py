@@ -42,7 +42,35 @@ def boxes():
 
 def map_yaml():
     """The map to give Nav2 and the brain: the sandbox's, with this scene's
-    walls drawn in (a file in the temp directory, made once)."""
+    walls drawn in (a file in the temp directory, made once); with
+    `TB3_MAP_M`, in the middle of open floor that many metres square."""
+    side = float(os.environ.get("TB3_MAP_M", 0))
+    return in_a_hall(scene_yaml(), side) if side else scene_yaml()
+
+
+def in_a_hall(path, side):
+    """`path`'s map with free floor round it, `side` m square: the same
+    drive on a large site's map, for what the map's size costs."""
+    import yaml
+    from PIL import Image
+
+    out = os.path.join(tempfile.gettempdir(), f"{os.path.basename(path)[:-5]}_{side:g}m")
+    meta = yaml.safe_load(open(path))
+    im = Image.open(os.path.join(os.path.dirname(path), meta["image"])).convert("L")
+    res = meta["resolution"]
+    n = round(side / res)
+    left, below = (n - im.size[0]) // 2, (n - im.size[1]) // 2
+    big = Image.new("L", (n, n), 254)
+    big.paste(im, (left, n - im.size[1] - below))
+    big.save(out + ".pgm")
+    meta["image"] = out + ".pgm"
+    meta["origin"] = [meta["origin"][0] - left * res, meta["origin"][1] - below * res, 0.0]
+    with open(out + ".yaml", "w") as f:
+        yaml.safe_dump(meta, f)
+    return out + ".yaml"
+
+
+def scene_yaml():
     if not boxes():
         return SANDBOX
     # Named by the walls, so that a change to them makes a new file.

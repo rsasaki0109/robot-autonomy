@@ -54,6 +54,13 @@ here has run on a real robot yet.
   it unchanged ([below](#in-ros-2-in-nav2s-place)).
 - **Quicker with nobody around too.** In Nav2's own TurtleBot3 sandbox,
   five goals in 49.6 s against Nav2's 85.9 s, keeping as far from the walls.
+- **Less memory.** On that drive, navigation and localisation together
+  peak at 130 MB against Nav2's 224 MB; with the same drive on a 100 m x
+  100 m map, 227 MB against 992 MB (517 MB with Nav2 as separate
+  processes). Nav2's default bringup also runs a docking and a route
+  server, which the brain lacks. The brain's Rust core takes 1.5 and 12 MB of it;
+  most of the rest is its Python ROS 2 node
+  ([output](results/tb3_memory.txt), `scripts/ros2/tb3_memory.py`).
 - **Beyond one flat map.** A quadruped up stairs to a loft and crouching
   under 0.5 m tables, four robots through one door reserving space-time, a
   drone over heads and furniture, goals in words, scanned 3D ground; and
