@@ -4,20 +4,26 @@ TB3 world with the robot and the people put where the dump has them
 (Gazebo's own poses), frame by frame, seen by a camera above the arena.
 
     python3.12 scripts/ros2/tb3_render3d.py RUN.jsonl FRAMES_DIR
-        [--speed 6] [--fps 30] [--clock OTHER.jsonl]
+        [--speed 6] [--fps 30] [--clock OTHER.jsonl] [--times TIMES.json]
+
+--times: a list of the run's times (s), one a frame, instead of an even speed.
 
 Writes FRAMES_DIR/%05d.png and FRAMES_DIR/frames.json (per frame: the
 run's time, the robot's pixel trail, whether it touches a person, the
-leg, goals reached so far). `tb3_duel3d.py` puts two runs side by side.
+leg, goals reached so far, where the robot believes it is and its laser's
+returns from there). `tb3_duel3d.py` puts two runs side by side,
+`tb3_pushed.py` what a push does to where they believe they are.
 The robot and the people are static models moved by `set_pose_vector`;
 nothing is simulated. Needs ROS 2 Jazzy, `nav2_minimal_tb3_sim` and
 Gazebo's Python bindings (gz.transport13, gz.msgs10).
 """
 
+import bisect
 import json
 import math
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -109,11 +115,42 @@ def pose(msg, name, x, y, z, yaw):
     p.orientation.w, p.orientation.x, p.orientation.y, p.orientation.z = w, qx, qy, qz
 
 
+def smooth(run, t):
+    """The dump at t, the poses between two scans (0.2 s apart)."""
+    k = min(max(bisect.bisect_right(run.ts, run.start + t), 1), len(run.scans) - 1)
+    a, b = run.scans[k - 1], run.scans[k]
+    u = min(max((run.start + t - run.ts[k - 1]) / max(run.ts[k] - run.ts[k - 1], 1e-3), 0.0), 1.0)
+
+    def between(p, q):
+        if p is None or q is None:
+            return p or q
+        turn = math.atan2(math.sin(q[2] - p[2]), math.cos(q[2] - p[2]))
+        return [p[0] + u * (q[0] - p[0]), p[1] + u * (q[1] - p[1]), p[2] + u * turn]
+
+    people = [[p[j] + u * (q[j] - p[j]) for j in (0, 1)] for p, q in zip(a["truth"], b["truth"])]
+    return {**a, "real": between(a["real"], b["real"]), "robot": between(a["robot"], b["robot"]), "truth": people}
+
+
+def returns(s):
+    """The laser's returns from where the robot believes it is, in pixels."""
+    x, y, yaw = s["robot"]
+    x, y = x - 0.064 * math.cos(yaw), y - 0.064 * math.sin(yaw)  # the waffle's laser
+    out = []
+    for k, r in enumerate(s["r"]):
+        if r is not None and 0.1 < r < 6.0:
+            a = yaw + s["a0"] + k * s["da"]
+            uv = project(x + r * math.cos(a), y + r * math.sin(a), 0.17)
+            if uv:
+                out.append([round(uv[0], 1), round(uv[1], 1)])
+    return out
+
+
 def main(argv):
     run_path, out_dir = argv[1], argv[2]
     speed = float(argv[argv.index("--speed") + 1]) if "--speed" in argv else 6.0
     fps = float(argv[argv.index("--fps") + 1]) if "--fps" in argv else 30.0
     other = argv[argv.index("--clock") + 1] if "--clock" in argv else None
+    times = json.load(open(argv[argv.index("--times") + 1])) if "--times" in argv else None
     os.makedirs(out_dir, exist_ok=True)
     run = Run(run_path)
     end = run.ends[-1]
@@ -131,6 +168,8 @@ def main(argv):
                                             env.get("GZ_SIM_RESOURCE_PATH", "")])
     gz = subprocess.Popen(["gz", "sim", "-r", "-s", path], env=env, start_new_session=True,
                           stdout=subprocess.DEVNULL, stderr=open(os.path.join(out_dir, "gz.log"), "w"))
+    # Stopped, take Gazebo along: one left over keeps sending its own pictures.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     node = Node()
     latest = {"n": 0, "img": None}
     cond = threading.Condition()
@@ -153,11 +192,13 @@ def main(argv):
     try:
         grab(0)
         frames, trail = [], []
-        n = int(end / speed * fps)
+        n = len(times) if times else int(end / speed * fps)
         for i in range(n):
-            t = i * speed / fps
+            t = times[i] if times else i * speed / fps
             done = t >= run.ends[-1]
             s = run.at(min(t, run.ends[-1]))
+            if times:
+                s = smooth(run, min(t, run.ends[-1]))
             x, y, yaw = s["real"]
             msg = Pose_V()
             pose(msg, "robot", x, y, 0.0, yaw)
@@ -172,18 +213,21 @@ def main(argv):
                 pose(msg, "goal", 0.0, 0.0, -5.0, 0.0)
             else:
                 pose(msg, "goal", run.goals[leg][0], run.goals[leg][1], 0.0, 0.0)
-            for _ in range(5):
-                ok, _ = node.request("/world/default/set_pose_vector", msg, Pose_V, Boolean, 5000)
-                if ok:
-                    break
-                time.sleep(0.5)
-            else:
-                raise RuntimeError("set_pose_vector failed")
-            # Two frames on, so the camera has drawn the new poses.
-            k0 = latest["n"]
-            grab(k0 + 1)
-            _, (w, h, data) = grab(k0 + 2)
-            Image.frombytes("RGB", (w, h), data).save(os.path.join(out_dir, f"{i:05d}.png"))
+            png = os.path.join(out_dir, f"{i:05d}.png")
+            if not os.path.exists(png):  # else drawn by a run that was stopped
+                for _ in range(5):
+                    ok, _ = node.request("/world/default/set_pose_vector", msg, Pose_V, Boolean, 5000)
+                    if ok:
+                        break
+                    time.sleep(0.5)
+                else:
+                    raise RuntimeError("set_pose_vector failed")
+                # Two frames on, so the camera has drawn the new poses.
+                k0 = latest["n"]
+                grab(k0 + 1)
+                _, (w, h, data) = grab(k0 + 2)
+                Image.frombytes("RGB", (w, h), data).save(png + ".part", "PNG")
+                os.replace(png + ".part", png)
             if touch and leg is not None:
                 run.touching.add(leg)
             if not done:
@@ -195,7 +239,10 @@ def main(argv):
             ring = [project(x + CONTACT_M * math.cos(a), y + CONTACT_M * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 33)]
             frames.append({"t": round(min(t, run.ends[-1]), 2), "done": done, "touch": touch,
                            "touching": len(run.touching), "reached": reached, "trail": trail[-300:],
-                           "ring": [list(p) for p in ring if p] if touch else []})
+                           "ring": [list(p) for p in ring if p] if touch else [],
+                           "real": [x, y, yaw], "believed": s["robot"], "at": project(x, y, 0.1),
+                           "believed_at": s["robot"] and project(*s["robot"][:2], 0.1),
+                           "scan": s["robot"] and returns(s)})
             if i % 50 == 0:
                 print(f"{i}/{n}", flush=True)
         with open(os.path.join(out_dir, "frames.json"), "w") as f:

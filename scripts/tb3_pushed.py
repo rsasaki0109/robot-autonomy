@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""What being pushed by a person does to where a robot believes it is: two
+runs drawn in 3D by `ros2/tb3_render3d.py`, Nav2's and the brain's, from the
+same start among the same people; over them the laser's returns from where
+each believes it is (on the walls, as long as it is right).
+
+    python3 scripts/tb3_pushed.py --times 47.1 118 TIMES.json   # Nav2's first leg, the longer run
+    python3.12 scripts/ros2/tb3_render3d.py NAV2.jsonl F_NAV2 --times TIMES.json
+    python3.12 scripts/ros2/tb3_render3d.py BRAIN.jsonl F_BRAIN --times TIMES.json
+    python3 scripts/tb3_pushed.py OUT.mp4 F_NAV2 F_BRAIN NAV2.jsonl BRAIN.jsonl
+"""
+
+import json
+import math
+import os
+import subprocess
+import sys
+
+from PIL import Image, ImageDraw, ImageFont
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from showreel import BOLD, FONT, H, W  # noqa: E402
+
+FPS = 30
+PANEL_W, TOP = 620, 122
+BG, TEXT, DIM = (16, 20, 24), (230, 235, 240), (154, 165, 177)
+NAV2, OURS = (239, 138, 154), (126, 224, 192)
+TRAIL, TOUCH, SCAN = (242, 115, 0), (230, 13, 38), (235, 20, 60)
+LOST_M = 0.35  # as in results/tb3_people_compare.txt
+END = [("Pushed about by people, 16 starts each", "Nav2", "this planner"),
+       ("runs that lost their place on the map", "8 of 16", "2 of 16"),
+       ("goals really reached", "59 of 80", "80 of 80"),
+       ("five goals, where all were reached", "58 s", "78 s")]
+
+
+def timeline(first, end):
+    """The run's time at each frame: slower where both are pushed (9-15 s),
+    faster after; stops when Nav2 says its first goal is reached."""
+    out, t = [], 0.0
+    while t < end:
+        out.append(round(t, 3))
+        t += (3.0 if t < 8.7 else 1.0 if t < 15.5 else 5.0 if t < first else 10.0) / FPS
+        if out[-1] < first <= t:
+            t = first + 0.05
+    return out
+
+
+def dashed(d, p, q, fill, width):
+    n = max(int(math.hypot(q[0] - p[0], q[1] - p[1]) / 9), 1)
+    for k in range(0, n, 2):
+        a, b = k / n, min((k + 1) / n, 1.0)
+        d.line([p[0] + a * (q[0] - p[0]), p[1] + a * (q[1] - p[1]), p[0] + b * (q[0] - p[0]), p[1] + b * (q[1] - p[1])],
+               fill=fill, width=width)
+
+
+def panel(dir_, i, info, small):
+    img = Image.open(os.path.join(dir_, f"{i:05d}.png")).convert("RGB")
+    k = PANEL_W / img.width * 2  # drawn at twice the size, for smooth lines
+    img = img.resize((PANEL_W * 2, round(img.height * k)), Image.LANCZOS)
+    d = ImageDraw.Draw(img)
+    trail = [(u * k, v * k) for u, v in info["trail"][-90:]]
+    if len(trail) > 1:
+        d.line(trail, fill=TRAIL, width=5, joint="curve")
+    for u, v in info["scan"] or []:
+        d.ellipse([u * k - 5, v * k - 5, u * k + 5, v * k + 5], fill=SCAN)
+    if info["ring"]:
+        d.line([(u * k, v * k) for u, v in info["ring"]], fill=TOUCH, width=8)
+    off = None
+    if info["believed"]:
+        off = math.dist(info["believed"][:2], info["real"][:2])
+        if off > LOST_M:
+            (a, b), (u, v) = ([c * k for c in info[q]] for q in ("at", "believed_at"))
+            dashed(d, (a, b), (u, v), (255, 255, 255), 6)
+            d.ellipse([u - 26, v - 26, u + 26, v + 26], outline=(255, 255, 255), width=7)
+            d.text((u, v - 34), "believes it is here", font=small, fill=(255, 255, 255), anchor="mb",
+                   stroke_width=5, stroke_fill=(20, 20, 20))
+    return img.resize((PANEL_W, img.height // 2), Image.LANCZOS), off
+
+
+def main(argv):
+    if argv[1] == "--times":
+        json.dump(timeline(float(argv[2]), float(argv[3])), open(argv[4], "w"))
+        return
+    out, dirs, runs = argv[1], argv[2:4], [[json.loads(x) for x in open(p)] for p in argv[4:6]]
+    frames = [json.load(open(os.path.join(d, "frames.json"))) for d in dirs]
+    first = runs[0][0]
+    n = min(len(f) for f in frames)
+    f = lambda size, face=BOLD: ImageFont.truetype(face, size)  # noqa: E731
+    title, mid, big, small, tag = f(29), f(24), f(30), f(18, FONT), f(30)
+    ff = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
+                           "-r", str(FPS), "-i", "-", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-crf", "24",
+                           "-preset", "slow", "-movflags", "+faststart", out], stdin=subprocess.PIPE)
+    gap = (W - 2 * PANEL_W) // 3
+    img = None
+    for i in range(n):
+        t = frames[0][i]["t"]
+        say = first["time_s"] <= max(fr[i]["t"] for fr in frames)
+        img = Image.new("RGB", (W, H), BG)
+        d = ImageDraw.Draw(img)
+        d.text((W / 2, 12), "People push the robot. Does it still know where it is?", font=title, fill=TEXT, anchor="mt")
+        d.text((W / 2, 50), "Nav2's own Gazebo world, the same start and people for both; red: what the laser sees, "
+               "from where the robot believes it is", font=small, fill=DIM, anchor="mt")
+        for k, (dir_, fr, label, colour) in enumerate(zip(dirs, frames, ("Nav2 (AMCL)", "This planner"), (NAV2, OURS))):
+            info = fr[i]
+            x0 = gap + k * (PANEL_W + gap)
+            p, off = panel(dir_, i, info, tag)
+            img.paste(p, (x0, TOP))
+            d.text((x0 + PANEL_W / 2, 84), label, font=mid, fill=colour, anchor="mt")
+            y = TOP + p.height + 8
+            lost = off is not None and off > LOST_M
+            d.text((x0 + 4, y), "off by" if off is not None else "", font=mid, fill=DIM)
+            d.text((x0 + 92, y - 5), f"{off:.2f} m" if off is not None else "", font=big, fill=TOUCH if lost else OURS)
+            d.text((x0 + PANEL_W - 4, y), f"goals {info['reached']} of 5   {info['t']:.0f} s", font=mid, fill=TEXT, anchor="ra")
+            if info["touch"]:
+                d.rounded_rectangle([x0 + PANEL_W - 142, TOP + 10, x0 + PANEL_W - 10, TOP + 46], 8, fill=TOUCH)
+                d.text((x0 + PANEL_W - 76, TOP + 28), "PUSHED", font=mid, fill=(255, 255, 255), anchor="mm")
+        x = 1 if 8.7 <= t < 15.5 else 3 if t < 8.7 else 5 if t < first["time_s"] else 10
+        d.text((W / 2, H - 46), "real speed" if x == 1 else f"x{x}", font=big, fill=TEXT if x == 1 else DIM, anchor="mb")
+        d.text((W / 2, H - 14), "orange: the way it went   blue: people   green: the goal   "
+               "one of 16 starts, picked because both are pushed early on", font=small, fill=DIM, anchor="mb")
+        hold = 1
+        if say and i and frames[0][i - 1]["t"] < first["time_s"]:
+            hold = int(3.2 * FPS)
+            x0, y = gap, TOP + 150
+            d.rounded_rectangle([x0 + 40, y, x0 + PANEL_W - 40, y + 96], 12, fill=(20, 24, 30), outline=NAV2, width=3)
+            d.text((x0 + PANEL_W / 2, y + 28), "Nav2: “goal reached”", font=big, fill=NAV2, anchor="mm")
+            d.text((x0 + PANEL_W / 2, y + 68), f"it is {first['off_m']:.1f} m away from it", font=mid, fill=TEXT, anchor="mm")
+        for _ in range(hold):
+            ff.stdin.write(img.tobytes())
+        t_last = t
+    d = ImageDraw.Draw(img)
+    for i in range(int(5.0 * FPS)):
+        if i == 0:
+            card = Image.new("RGB", (W, H), BG)
+            c = ImageDraw.Draw(card)
+            for k, (what, a, b) in enumerate(END):
+                y = 190 + k * 92
+                c.text((70, y), what, font=mid if k else big, fill=TEXT if k else (255, 255, 255), anchor="lm")
+                c.text((850, y), a, font=big, fill=NAV2, anchor="mm")
+                c.text((1110, y), b, font=big, fill=OURS, anchor="mm")
+            c.text((W / 2, 610), "Simulation, ROS 2 Jazzy, TurtleBot3. Lost: more than 0.35 m off at any time. "
+                   "Both still touch people.", font=small, fill=DIM, anchor="mm")
+        ff.stdin.write(Image.blend(img, card, min(i / 12, 1.0)).tobytes())
+    ff.stdin.close()
+    ff.wait()
+    print(out, n, "frames, runs to", t_last, "s")
+
+
+if __name__ == "__main__":
+    main(sys.argv)

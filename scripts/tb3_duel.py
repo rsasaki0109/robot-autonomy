@@ -100,6 +100,9 @@ class Run:
             tau = TAUS[int(err.argmin())]
             since = d["scan_t"] - self.start
             self.ts.append(self.start + tau + PERIOD_S * round((since - tau) / PERIOD_S))
+        if np.linalg.norm(PEOPLE[0] - np.array(self.scans[0]["truth"]), axis=1).max() > 0.05:
+            # People started elsewhere (TB3_PEOPLE_START): the scans' own times.
+            self.ts = [d["scan_t"] for d in self.scans]
         self.ends = np.cumsum(self.legs).tolist()
         self.trail = []
         self.touching = set()
