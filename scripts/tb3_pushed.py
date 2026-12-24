@@ -4,7 +4,7 @@ runs drawn in 3D by `ros2/tb3_render3d.py`, Nav2's and the brain's, from the
 same start among the same people; over them the laser's returns from where
 each believes it is (on the walls, as long as it is right).
 
-    python3 scripts/tb3_pushed.py --times 47.1 118 TIMES.json   # Nav2's first leg, the longer run
+    python3 scripts/tb3_pushed.py --times NAV2.jsonl BRAIN.jsonl TIMES.json
     python3.12 scripts/ros2/tb3_render3d.py NAV2.jsonl F_NAV2 --times TIMES.json
     python3.12 scripts/ros2/tb3_render3d.py BRAIN.jsonl F_BRAIN --times TIMES.json
     python3 scripts/tb3_pushed.py OUT.mp4 F_NAV2 F_BRAIN NAV2.jsonl BRAIN.jsonl
@@ -29,20 +29,42 @@ NAV2, OURS = (239, 138, 154), (126, 224, 192)
 TRAIL, TOUCH, SCAN = (242, 115, 0), (230, 13, 38), (235, 20, 60)
 LOST_M = 0.35  # as in results/tb3_people_compare.txt
 END = [("Pushed about by people, 16 starts each", "Nav2", "this planner"),
-       ("runs that lost their place on the map", "8 of 16", "2 of 16"),
+       ("runs that lost their place on the map", "8 of 16", "0 of 16"),
        ("goals really reached", "59 of 80", "80 of 80"),
-       ("five goals, where all were reached", "58 s", "78 s")]
+       ("five goals, where all were reached", "58 s", "57 s")]
+# Both are pushed in here (s, start 14): shown at real speed.
+SLOW = (36.0, 43.0)
 
 
-def timeline(first, end):
-    """The run's time at each frame: slower where both are pushed (9-15 s),
-    faster after; stops when Nav2 says its first goal is reached."""
+def rows(path):
+    return [json.loads(line) for line in open(path)]
+
+
+def claim(nav2):
+    """When Nav2 first says a goal is reached that is not (s), and how far
+    from it the robot is (m)."""
+    t = 0.0
+    for r in nav2:
+        t += r["time_s"]
+        if r["result"] == "SUCCEEDED" and r["off_m"] > 0.5:
+            return t, r["off_m"]
+    raise SystemExit("Nav2 claims no goal it did not reach in this run")
+
+
+def speed(t, said):
+    """How fast the film goes: slower from where both are pushed until Nav2
+    says it is at a goal it is not at."""
+    return 1 if SLOW[0] <= t < SLOW[1] else 2 if SLOW[1] <= t < said else 5
+
+
+def timeline(said, end):
+    """The run's time at each frame; it stops where Nav2 says so."""
     out, t = [], 0.0
     while t < end:
         out.append(round(t, 3))
-        t += (3.0 if t < 8.7 else 1.0 if t < 15.5 else 5.0 if t < first else 10.0) / FPS
-        if out[-1] < first <= t:
-            t = first + 0.05
+        t += speed(t, said) / FPS
+        if out[-1] < said <= t:
+            t = said + 0.05
     return out
 
 
@@ -78,13 +100,12 @@ def panel(dir_, i, info, small, width=PANEL_W):
     return img.resize((width, img.height // 2), Image.LANCZOS), off
 
 
-def pace(t, first):
-    """How fast the film goes, as `timeline` has it."""
-    x = 1 if 8.7 <= t < 15.5 else 3 if t < 8.7 else 5 if t < first["time_s"] else 10
+def pace(t, said):
+    x = speed(t, said)
     return ("real speed", TEXT) if x == 1 else (f"x{x}", DIM)
 
 
-def upright(i, dirs, frames, first, said):
+def upright(i, dirs, frames, first, now):
     """A frame of 720 x 1280: Nav2 above, the brain below."""
     f = lambda size, face=BOLD: ImageFont.truetype(face, size)  # noqa: E731
     img = Image.new("RGB", (720, 1280), BG)
@@ -103,11 +124,11 @@ def upright(i, dirs, frames, first, said):
         if info["touch"]:
             d.rounded_rectangle([540, y + 58, 710, y + 106], 10, fill=TOUCH)
             d.text((625, y + 82), "PUSHED", font=f(32), fill=(255, 255, 255), anchor="mm")
-        if k == 0 and said:
+        if k == 0 and now:
             d.rounded_rectangle([60, y + 150, 660, y + 280], 14, fill=(20, 24, 30), outline=NAV2, width=4)
             d.text((360, y + 190), "Nav2: “goal reached”", font=f(42), fill=NAV2, anchor="mm")
-            d.text((360, y + 244), f"it is {first['off_m']:.1f} m away from it", font=f(33), fill=TEXT, anchor="mm")
-    say, colour = pace(frames[0][i]["t"], first)
+            d.text((360, y + 244), f"it is {first[1]:.1f} m away from it", font=f(33), fill=TEXT, anchor="mm")
+    say, colour = pace(frames[0][i]["t"], first[0])
     d.text((14, 1210), "red: the laser's view, from", font=f(22, FONT), fill=DIM, anchor="lm")
     d.text((14, 1240), "where it believes it is.  blue: people", font=f(22, FONT), fill=DIM, anchor="lm")
     d.text((706, 1210), f"{max(fr[i]['t'] for fr in frames):.0f} s   {say}", font=f(28), fill=colour, anchor="rm")
@@ -129,18 +150,20 @@ def upright_end():
         c.text((200, y + 72), a, font=f(54), fill=NAV2, anchor="mm")
         c.text((520, y + 72), b, font=f(54), fill=OURS, anchor="mm")
     for k, line in enumerate(("Simulation, ROS 2 Jazzy, TurtleBot3.", "Lost: more than 0.35 m off at any time.",
-                              "Shown: a start where both are pushed early.", "Both still touch people.")):
+                              "Shown: the start where both are pushed at once.", "Both still touch people.")):
         c.text((360, 1070 + k * 36), line, font=f(25, FONT), fill=DIM, anchor="mm")
     return card
 
 
 def main(argv):
     if argv[1] == "--times":
-        json.dump(timeline(float(argv[2]), float(argv[3])), open(argv[4], "w"))
+        nav2, brain = rows(argv[2]), rows(argv[3])
+        end = max(sum(r["time_s"] for r in one) for one in (nav2, brain)) + 0.5
+        json.dump(timeline(claim(nav2)[0], end), open(argv[4], "w"))
         return
-    out, dirs, runs = argv[1], argv[2:4], [[json.loads(x) for x in open(p)] for p in argv[4:6]]
+    out, dirs = argv[1], argv[2:4]
     frames = [json.load(open(os.path.join(d, "frames.json"))) for d in dirs]
-    first = runs[0][0]
+    first = claim(rows(argv[4]))
     n = min(len(f) for f in frames)
     f = lambda size, face=BOLD: ImageFont.truetype(face, size)  # noqa: E731
     tall = "--upright" in argv
@@ -153,7 +176,7 @@ def main(argv):
     img = None
     for i in range(n):
         t = frames[0][i]["t"]
-        says = i and frames[0][i - 1]["t"] < first["time_s"] <= t
+        says = i and frames[0][i - 1]["t"] < first[0] <= t
         if tall:
             img = upright(i, dirs, frames, first, says)
             for _ in range(int(3.2 * FPS) if says else 1):
@@ -178,17 +201,17 @@ def main(argv):
             if info["touch"]:
                 d.rounded_rectangle([x0 + PANEL_W - 142, TOP + 10, x0 + PANEL_W - 10, TOP + 46], 8, fill=TOUCH)
                 d.text((x0 + PANEL_W - 76, TOP + 28), "PUSHED", font=mid, fill=(255, 255, 255), anchor="mm")
-        say, colour = pace(t, first)
+        say, colour = pace(t, first[0])
         d.text((W / 2, H - 46), say, font=big, fill=colour, anchor="mb")
         d.text((W / 2, H - 14), "orange: the way it went   blue: people   green: the goal   "
-               "one of 16 starts, picked because both are pushed early on", font=small, fill=DIM, anchor="mb")
+               "one of 16 starts, picked because both are pushed at the same moment", font=small, fill=DIM, anchor="mb")
         hold = 1
         if says:
             hold = int(3.2 * FPS)
             x0, y = gap, TOP + 150
             d.rounded_rectangle([x0 + 40, y, x0 + PANEL_W - 40, y + 96], 12, fill=(20, 24, 30), outline=NAV2, width=3)
             d.text((x0 + PANEL_W / 2, y + 28), "Nav2: “goal reached”", font=big, fill=NAV2, anchor="mm")
-            d.text((x0 + PANEL_W / 2, y + 68), f"it is {first['off_m']:.1f} m away from it", font=mid, fill=TEXT, anchor="mm")
+            d.text((x0 + PANEL_W / 2, y + 68), f"it is {first[1]:.1f} m away from it", font=mid, fill=TEXT, anchor="mm")
         for _ in range(hold):
             ff.stdin.write(img.tobytes())
     for i in range(int(5.0 * FPS)):
