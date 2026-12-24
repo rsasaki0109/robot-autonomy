@@ -226,7 +226,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     polls.extend(actions::servers(&mut ros, &node)?);
     polls.extend(lifecycle::servers(&mut ros, &node)?);
     let (parameters, _changes) = ros.make_parameter_handler()?;
-    let mut parameters = Box::pin(parameters);
+    let mut parameters = std::pin::pin!(parameters);
     if node.p.cloud.is_none() && node.p.relocalise {
         every(&node, 0.25, Node::check_localisation);
     }
