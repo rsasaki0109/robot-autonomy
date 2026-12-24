@@ -13,9 +13,15 @@ The node is the Rust one, `ros2/brain_node`, where it has been built, else
 `brain_node.py` (the same parameters, topics and actions); `node:=python`
 runs the latter anyway.
 
-The defaults (`BRAIN_ARGS`, `reverse:=true`, `imu:=true`) are the set that
-did best in `results/tb3_people_compare.txt`, among people who do not give
-way, people who do, and none. Until then they were `--radius 0.25 --speed
+The defaults (`BRAIN_ARGS`, `foresee:=true`, `max_speed:=0.46`,
+`reverse:=true`, `imu:=true`) are the set that touched people least in
+`results/tb3_people_compare.txt` (its last section), with the walking
+people started at 16 different places. `foresee` follows the plan by
+playing commands forward as the robot speeds up and turns, and 0.46 m/s is
+as fast as this robot goes. Before, they were `foresee:=false
+max_speed:=0.5` and, in `BRAIN_ARGS`, `--accel 0.3 --blind-speed 0.8
+--blind-run 1.0 --blind-lanes --blind-range 1.5` for `--accel 1
+--turn-at-walls`; and before that, `--radius 0.25 --speed
 0.5 --cell 0.1 --gate 0.5 --accel 0.3 --confirm 3 --wall-margin 0.15`,
 `reverse:=false` and `imu:=false`; `--wall-margin` was 0.15 until it
 was found keeping wall returns as people beside the robot's way.
@@ -65,15 +71,15 @@ import tb3_robot  # noqa: E402 (next to this file)
 import tb3_scene  # noqa: E402
 
 # The brain's defaults: a 0.22 m robot (Nav2's robot_radius for the
-# waffle) that backs up as fast as it drives (reverse:=true), and people
-# who may be hidden from the laser only along the lanes seen walked, and
-# within 1.5 m, and no person tracked within 0.25 m of a wall (the
+# waffle) that backs up as fast as it drives (reverse:=true), people who
+# turn round 0.55 m before a wall they walk towards (as this world's do,
+# within 5 cm), and no person tracked within 0.25 m of a wall (the
 # walking people's centres come no nearer than 0.30 m; tracks 0.16-0.25 m
 # from the walls are the walls), and people on the scan as 0.2 m circles
 # fitted to their points (results/tb3_people_compare.txt).
-BRAIN_ARGS = ("--radius 0.22 --speed 0.5 --cell 0.1 --gate 0.5 --accel 0.3 --confirm 3 --wall-margin 0.25"
+BRAIN_ARGS = ("--radius 0.22 --speed 0.5 --cell 0.1 --gate 0.5 --accel 1 --confirm 3 --wall-margin 0.25"
               " --plan-budget-ms 200 --expansions 400000 --sigma-growth 0.05 --response 0.3"
-              " --limits 0.5,0,0.5,1.9 --blind-speed 0.8 --blind-run 1.0 --blind-lanes --blind-range 1.5"
+              " --limits 0.5,0,0.5,1.9 --turn-at-walls"
               " --fit-radius 0.2")
 
 # Nav2's collision monitor as `nav2_params.yaml` has it for the TB3 (an
@@ -184,11 +190,11 @@ def generate_launch_description():
             DeclareLaunchArgument("node", default_value=RUST_NODE if os.path.exists(RUST_NODE) else "python"),
             DeclareLaunchArgument("brain", default_value="target/release/examples/nav_brain"),
             DeclareLaunchArgument("brain_args", default_value=BRAIN_ARGS),
-            DeclareLaunchArgument("max_speed", default_value="0.5"),
+            DeclareLaunchArgument("max_speed", default_value="0.46"),
             DeclareLaunchArgument("max_turn", default_value="1.9"),
             DeclareLaunchArgument("lookahead_s", default_value="0.8"),
             DeclareLaunchArgument("reverse", default_value="true"),
-            DeclareLaunchArgument("foresee", default_value="false"),
+            DeclareLaunchArgument("foresee", default_value="true"),
             DeclareLaunchArgument("relocalise", default_value="false"),
             DeclareLaunchArgument("slip_check", default_value="false"),
             DeclareLaunchArgument("verify_goal", default_value="false"),

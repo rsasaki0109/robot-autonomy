@@ -4,7 +4,7 @@ same map, goals, lanes and brain (`nav_brain`), `brain_node.py`'s own
 follower, and a point of a robot that speeds up and turns as Gazebo's
 waffle may. A run of five goals takes some seconds, so flags can be held
 against each other over many starts of the people, where Gazebo
-(`tb3_compare.py --people`) always starts them the same way.
+(`tb3_compare.py --people`) starts them one way, or `TB3_PEOPLE_START`'s.
 
     source /opt/ros/jazzy/setup.bash
     python3.12 scripts/ros2/tb3_light.py [--runs 24] [--first 0] [--jobs 3] [--legs 5] \\
@@ -17,7 +17,8 @@ the robot does not push it (they pass through each other), so a contact
 does not cost the localisation; the pose is out by a few centimetres,
 wandering, as AMCL's. To see what costs what, among the flags: TRUTH tells
 the brain where the people are and how they walk, QUICK has the robot speed
-up and SPIN turn as told at once; @NAME=VALUE sets the follower's NAME.
+up and SPIN turn as told at once; @NAME=VALUE sets the follower's NAME
+(`foresee` and `max_speed` are the launch file's: @foresee=0 for without).
 """
 
 import json
@@ -121,12 +122,12 @@ def drive(world, flags, seed, legs, give_way):
     told = "TRUTH" in flags
     qv, qw = (20.0 if flag in flags else 1.0 for flag in ("QUICK", "SPIN"))
     s = SimpleNamespace(
-        kp=1.0, holonomic=False, max_speed=0.5, max_turn=1.9, goal_tol=0.25, yaw_tol=0.25, pre_turn=True, lookahead_s=0.2,
+        kp=1.0, holonomic=False, max_speed=0.46, max_turn=1.9, goal_tol=0.25, yaw_tol=0.25, pre_turn=True, lookahead_s=0.2,
         tight_follow=False, reverse=True, backing=False, plan=[], facing=[], goal=None, goal_yaw=None,
         active=True, lock=threading.Lock(), behaviour=None, slip_until=-math.inf, footprint=None, outline_guard=False,
         get_clock=lambda: SimpleNamespace(now=lambda: now), speed_cap=lambda x, y: None,
         at=Brain.at, on_path=Brain.on_path, heading_ahead=Brain.heading_ahead, publish_cmd=lambda *v: out.append(v),
-        guarded=lambda pose, *v: v, foresee=False, accel=A, turn_accel=B, radius=0.22, map_msg=world, wall_cells=(world, world.cells),
+        guarded=lambda pose, *v: v, foresee=True, accel=A, turn_accel=B, radius=0.22, map_msg=world, wall_cells=(world, world.cells),
     )  # fmt: skip
     s.foreseen, tracks = lambda pose, plan: Brain.foreseen(s, pose, plan), []
     for f in flags:

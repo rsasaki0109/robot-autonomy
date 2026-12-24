@@ -121,3 +121,10 @@ rooms at 0.05 m, before and after the map is sent as runs of equal cells:
 
 The list's peak was reading it: 32 bytes a cell. The replies are the same
 either way (6 noisy maps, 48 plans).
+
+With the launch defaults of later (foresee:=true: each command chosen from 405 played forward),
+brain, Rust node, all goals reached:
+                                          peak, MB        cpu, %
+  20 m map (3 runs)                        54 54 55       23 22 23
+  100 m x 100 m map (1 run)                145             22
+The node and nav_brain together: 22 MB and 8 % (before 22 MB and 7 %).

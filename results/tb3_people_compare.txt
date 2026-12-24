@@ -710,3 +710,76 @@ s and 2.2 s of touching a run against Nav2's 83.6 s and 4.1 s come again, from s
 with the same flags but for the later --wall-margin 0.25 and --fit-radius 0.2.
 The two nodes cannot be told apart (time p = 0.44, goals 0.42, contact 0.63).
 The brain touched someone on the first leg in 23 of its 24 runs (either node), Nav2 in none of its 12.
+
+== Why it touched people on the first leg, and following by playing commands forward ==
+Every run above starts the people at the same places, so the first leg is the same encounter each
+time: "23 of 24 against none of 12" just above is one situation seen 36 times. Here they start at
+16 different places on their lanes (TB3_PEOPLE_START=1..16), the same 16 for each navigator.
+
+Why (from recorded runs and a light simulator, scripts/ros2/tb3_light.py): the plan and its
+following took the robot to turn and speed up nearly at once, and Gazebo's waffle does neither
+(1 m/s2, 2 rad/s2, 0.46 m/s at most), so it was late out of the way of people it had planned
+round; and a person turning at their lane's end was forecast to walk on until the tracker saw the
+turn. New:
+- foresee:=true (ros2/brain_node/src/foresee.rs, scripts/ros2/foresee.py): of 405 commands played
+  forward 1.6 s with the robot's real accelerations, the one nearest the plan and off people and
+  walls;
+- --turn-at-walls looks for a wall ahead of a walking person, not beside them, and has them turn
+  0.55 m before it; --accel 1; --blind-speed 0 (no one assumed hidden behind pillars).
+
+People who do not give way, 16 starts each, scored by the real pose ("there": SUCCEEDED and within
+0.5 m; goals and legs are of 80, a leg not begun when the 660 s ran out counts as not there):
+  run          said   there  first leg touched  legs touched  touching   median a run  runs with all 5 there
+  new          80/80  77/80       5/16             18/80        24.4 s      78 s        13, median 72 s
+  before       80/80  78/80      12/16             32/80        48.7 s      75 s        14, median 75 s
+  Nav2         62/80  59/80       9/16             29/76       133.4 s      86 s         9, median 58 s
+  s a run, sorted:
+  new          48 56 62 67 68 71 72 75 81 88 94 114 117 120 150 183
+  before       63 65 67 67 69 70 70 74 75 78 81 84 88 97 111 194
+  Nav2         54 55 57 58 58 59 61 71 101 113 117 154 255 323 482* 574*   (* stopped at 660 s in all)
+  paired permutation tests, p:  first leg   legs   touching   time   goals there
+  new, before                      0.038    0.036    0.036    0.57      1.0
+  new, Nav2                        0.28     0.18     0.031    0.15      0.061
+  before, Nav2                     0.51     0.81     0.41     0.093     0.046
+- Fewer contacts than before: about half the legs and half the time, in the same time.
+- It still touches people, on 18 of 80 legs, and at times waits long (99 s on one leg).
+- Against Nav2 it touched people for less time; the legs touched do not differ by more than the
+  runs vary. Where Nav2 reaches everything it is faster, 58 s; 80 s of its touching is one run.
+- So "Nav2 touches no one on the first leg" held for the one start only: over these it did in 9
+  of 16.
+- One Nav2 run hung while starting, without a goal sent, and was run again. A first batch of 8
+  Nav2 runs was thrown away: other work on the machine slowed it. The new and old brains' starts
+  1-8 were run in turn with each other, Nav2's later; 9-16 were all three in turn.
+- Without --turn-at-walls (starts 1-8 only): first leg 6/8 touched, 11/40 legs, 21.8 s, median
+  58 s; the new set on the same 8: 2/8, 8/40, 12.1 s, 72 s.
+
+The 0.55 m suits this world: its people do turn 0.50-0.55 m from a wall. In the light simulator (24
+other starts, 120 legs) the first leg touched:
+  before 20/24    new 4/24    turning at 0.35 m 11/24    at 0.75 m 12/24    no turn forecast 15/24
+so with a distance not known beforehand, expect about half the gain on that leg. On all legs it
+mattered less: 45 before; 28, 28, 33 and 41 of 120.
+
+Elsewhere:
+  world                                  there    first   legs touched   touching    s a run
+  people who give way (starts 1-3)  new  15/15     0/3       0/15          none      59 63 71
+                                 before  15/15     0/3       0/15          none      67 69 80
+  no people                         new  15/15                                       49 49 52
+                                 before  15/15                                       47 47 47
+  the start used further up         new  14/15     2/3       5/15         22.9 s     75 137 165
+  --corridor (one person)           new  24/30     0/6      22/29         39.7 s     72 93 169 170 207 535
+                                 before  26/30     6/6      28/30         53.6 s     66 70 116 138 142 447
+- Among people who give way Nav2 was not run again; its 55 s (54-58, six runs) is from the one
+  start of the section above.
+- With no people the new set comes nearer the walls: the robot's centre to 0.17 m at the nearest,
+  0.23 m before (Nav2 0.29 m, results/tb3_gazebo_compare.txt).
+- In the corridor it touched on fewer legs (p = 0.031) and was slower (p = 0.091). The long runs
+  are after a person has walked into the robot and pushed it: AMCL's pose goes 1-4 m wrong, and
+  every plan is over the risk threshold. In the last run of the new set the robot then stood for
+  6 minutes, believing itself in a wall; the last of the old drove about, as lost, for as long.
+  That failing is as before and is not mended.
+
+The new set is now tb3_brain.launch.py's default. For the one before:
+  foresee:=false max_speed:=0.5 brain_args:="--radius 0.22 --speed 0.5 --cell 0.1 --gate 0.5
+  --accel 0.3 --confirm 3 --wall-margin 0.25 --plan-budget-ms 200 --expansions 400000
+  --sigma-growth 0.05 --response 0.3 --limits 0.5,0,0.5,1.9 --blind-speed 0.8 --blind-run 1.0
+  --blind-lanes --blind-range 1.5 --fit-radius 0.2"

@@ -53,14 +53,15 @@ here has run on a real robot yet.
   `BackUp`: `BasicNavigator`, RViz's Nav2 panel and behaviour trees drive
   it unchanged ([below](#in-ros-2-in-nav2s-place)).
 - **Quicker with nobody around too.** In Nav2's own TurtleBot3 sandbox,
-  five goals in 49.6 s against Nav2's 85.9 s, keeping as far from the walls.
+  five goals in 50 s against Nav2's 85.9 s, though nearer the walls (its
+  centre to 0.17 m, Nav2's to 0.29 m).
 - **Less memory and processor time.** On that drive, navigation and
   localisation together peak at 51-61 MB against Nav2's 220-226 MB, and take
   22 % of one core against 97-104 %; with the same drive on a 100 m x 100 m
   map, 143 MB against 992-1164 MB (517 MB with Nav2 as separate processes)
   and 24 % against 100 %. Nav2's default bringup also runs a docking and a
   route server, which the brain lacks. The brain and its ROS 2 node, both
-  in Rust, are 22 MB and 7 % of it; the rest is Nav2's own map server and
+  in Rust, are 22 MB and 8 % of it; the rest is Nav2's own map server and
   AMCL. With the node in Python it is 111 MB and 111 %
   ([output](results/tb3_memory.txt), `scripts/ros2/tb3_memory.py`).
 - **Beyond one flat map.** A quadruped up stairs to a loft and crouching
@@ -72,9 +73,11 @@ here has run on a real robot yet.
 Where it is not ahead: nothing has run on a real robot yet. In CrowdBot's
 dense market it is not significantly better than a Nav2-style navigator
 (31.5 % against 35.9 % of crossings with a contact, at 0.5 m/s), and with
-people walking in Nav2's own Gazebo world, Nav2 is faster: 55 s against 70 s
-for five goals where they give way (neither touching anyone), 64 s against
-84 s where they do not, there touching people less too
+people walking in Nav2's own Gazebo world, Nav2 is faster: 55 s against 63 s
+for five goals where they give way (neither touching anyone), and 58 s
+against 72 s where they do not, in the runs that reach every goal. There
+both still touch people, this on 18 of 80 legs and Nav2 on 29 of 76 (not a
+sure difference); this reaches 77 of 80 goals, Nav2 59
 ([below](#in-ros-2-in-nav2s-place)).
 
 ## What a costmap navigator cannot do
@@ -803,8 +806,9 @@ simulation and localization, the brain in Nav2's navigation's place).
 | Nav2 (MPPI, defaults, 0.5 m/s) | 15/15 | 85.9 s (72.7-111.4) | 18.1 m | 0.29 m | 0.32 m |
 | this brain (0.5 m/s, `tb3_brain.launch.py`) | 15/15 | **49.6 s** (46.8-54.2) | 17.0 m | 0.29 m | 0.19 m |
 
-(The brain row is the launch file's earlier defaults; its current ones
-took 40.8 s (39.8-42.1) on 17.3 m, 15/15: `results/tb3_people_compare.txt`.)
+(The brain row is the launch file's earlier defaults. Its current ones took
+50 s (48.5-52.3) on 17.1 m, 15/15, and came nearer the walls, the centre to
+0.17 m: `results/tb3_people_compare.txt`.)
 
 There are no people in this world: here Nav2 is on home ground. The brain
 gets there sooner on shorter paths, its centre keeps as far from the
@@ -843,7 +847,7 @@ Getting there took three things ([output](results/tb3_gazebo_compare.txt)):
   not change the nearest approach (0.25 m with lookahead 0.5 s), so the
   launch file leaves it off.
 
-**With people walking in it, Nav2 does better**
+**With people walking in it, Nav2 is faster, and both touch people**
 ([output](results/tb3_people_compare.txt)). `tb3_compare.py --people`
 (`scripts/ros2/tb3_people.py`) puts three people (cylinders) in the
 same world, walking to and fro at 0.8 m/s along the corridors between
@@ -901,7 +905,7 @@ who give way the same set touched no one, 15 of 15 in 77.0 s a run
 (Nav2 55.8 s), and told how they give way (`--give-way 0.8`) 57.9 s,
 also with no contact; with no people 40.8 s (Nav2 85.9 s, the old
 defaults 49.6 s). It did no worse than the old defaults anywhere, so it
-is now `tb3_brain.launch.py`'s default (`reverse:=true imu:=true` and
+became `tb3_brain.launch.py`'s default (`reverse:=true imu:=true` and
 its `BRAIN_ARGS`; the runs below used the old ones unless they say).
 Its `--wall-margin` is now 0.25 (was 0.15): tracks 0.16-0.25 m from the
 walls, returns from the walls, stood 0.5 m beside the robot's way in
@@ -925,6 +929,30 @@ either; among people who do not, twelve runs each, 84 s against 64 s, 56 of
 minutes without reaching its first goal, and `tb3_compare.py` used to throw
 such runs away, so those above may hide some. So the lead over Nav2 above
 did not come again. The Python node could not be told from the Rust one.
+
+All of those runs start the people at the same places. Started at 16
+different ones (`TB3_PEOPLE_START`), people who do not give way, and with
+what made the brain touch them mended (it took the robot to turn and speed
+up at once: `foresee:=true`, new, plays 405 commands forward as the robot
+really moves and takes the one nearest the plan and off people;
+`--turn-at-walls` has a person turn before the wall they walk towards):
+
+| 16 starts each, 5 goals | goals really reached | first leg touched | legs touching (time) | median time, all runs | runs reaching every goal |
+|---|---:|---:|---:|---:|---:|
+| Nav2 (as it ships) | 59/80 | 9/16 | 29 of 76 (133.4 s) | 86 s | 9, median **58 s** |
+| this brain before | 78/80 | 12/16 | 32 of 80 (48.7 s) | 75 s | 14, median 75 s |
+| this brain now (the default) | 77/80 | **5/16** | **18 of 80** (24.4 s) | 78 s | 13, median 72 s |
+
+Half the contacts of before in the same time (p = 0.04), not none.
+Against Nav2 it touched people for less time (p = 0.03); the number of
+legs does not differ surely (p = 0.18). The person is taken to turn 0.55 m
+before a wall, which is what this world's people do: in a light simulator
+(`scripts/ros2/tb3_light.py`) a wrong distance gave about half the gain on
+the first leg. Among people who give way it took 63 s (before 69 s), no one
+touched; with no one about 50 s (before 47 s). In a corridor one person
+wide it touched on fewer legs but was slower: pushed by the person, the
+robot loses its place on the map, as before.
+
 Learning whether people give way from watching them (`nav_brain
 --learn-give-way --give-way-memory FILE`, new: did a person with the
 robot in front stand, or walk on past it; kept from run to run) learnt
