@@ -14,10 +14,12 @@ PERSON, WALL, NEAR_WALL = 40.0, 20.0, 0.2
 # it stops counting, which grows with how far ahead one looks (m/s).
 TOUCH_M, KEEP_M, SPREAD_MPS = 0.08, 0.33, 0.1
 WALL_M = 0.05
-# Standing with nothing better to do than stand: turn on the spot to where the
-# plan is this much later (s), when more than this off it (rad).
+# Standing with nothing better to do than stand: turn on the spot to the first
+# place of the plan's next second (s) this far off (m), when more than this off
+# it (rad). Not to where it is a second later: a plan round a pillar starts to
+# the side, and facing past the corner it would stand for good.
 # Not with a person nearer than ALONE_M (m): someone it stands still for.
-FACE_S, FACE_RAD, ALONE_M = 1.0, 0.15, 1.5
+FACE_S, FACE_M, FACE_RAD, ALONE_M = 1.0, 0.15, 0.15, 1.5
 
 
 class Walls:
@@ -104,10 +106,13 @@ def foresee(pose, moving, plan, t, people, walls, robot):
     v, w = float(c[k]), float(w1[k])
     alone = all(np.hypot(p[0] - x, p[1] - y) >= ALONE_M for p in people)
     if v == 0.0 and w == 0.0 and abs(moving[0]) < 0.05 and alone:
-        px, py = plan_at(plan, t + FACE_S)
-        off = wrap(np.arctan2(py - y, px - x) - yaw)
-        if lo < 0.0 and abs(off) > np.pi / 2:
-            off = wrap(off + np.pi)  # backwards, then
-        if abs(off) > FACE_RAD and np.hypot(px - x, py - y) > 0.1:
-            w = float(np.clip(2.0 * off, -most, most))
+        for k in range(1, round(FACE_S / STEP_S) + 1):
+            px, py = plan_at(plan, t + k * STEP_S)
+            if np.hypot(px - x, py - y) > FACE_M:
+                off = wrap(np.arctan2(py - y, px - x) - yaw)
+                if lo < 0.0 and abs(off) > np.pi / 2:
+                    off = wrap(off + np.pi)  # backwards, then
+                if abs(off) > FACE_RAD:
+                    w = float(np.clip(2.0 * off, -most, most))
+                break
     return v, w

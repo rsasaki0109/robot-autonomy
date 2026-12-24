@@ -21,9 +21,12 @@ const TOUCH_M: f64 = 0.08;
 const KEEP_M: f64 = 0.33;
 const SPREAD_MPS: f64 = 0.1;
 const WALL_M: f64 = 0.05;
-/// Standing with nothing better to do than stand: turn on the spot to where
-/// the plan is this much later (s), when more than this off it (rad).
+/// Standing with nothing better to do than stand: turn on the spot to the
+/// first place of the plan's next second (s) this far off (m), when more than
+/// this off it (rad). Not to where it is a second later: a plan round a pillar
+/// starts to the side, and facing past the corner it would stand for good.
 const FACE_S: f64 = 1.0;
+const FACE_M: f64 = 0.15;
 const FACE_RAD: f64 = 0.15;
 /// Nobody is near: no person within this (m).
 const ALONE_M: f64 = 1.5;
@@ -181,13 +184,17 @@ pub fn foresee(
         }
     }
     if command == [0.0; 2] && moving[0].abs() < 0.05 && !people.near(x, y) {
-        let [px, py] = at(plan, t + FACE_S);
-        let mut off = wrap((py - y).atan2(px - x) - yaw);
-        if lo < 0.0 && off.abs() > FRAC_PI_2 {
-            off = wrap(off + PI); // backwards, then
-        }
-        if off.abs() > FACE_RAD && (px - x).hypot(py - y) > 0.1 {
-            command[1] = (2.0 * off).clamp(-most, most);
+        let next = (1..=(FACE_S / STEP_S).round() as usize)
+            .map(|k| at(plan, t + k as f64 * STEP_S))
+            .find(|[px, py]| (px - x).hypot(py - y) > FACE_M);
+        if let Some([px, py]) = next {
+            let mut off = wrap((py - y).atan2(px - x) - yaw);
+            if lo < 0.0 && off.abs() > FRAC_PI_2 {
+                off = wrap(off + PI); // backwards, then
+            }
+            if off.abs() > FACE_RAD {
+                command[1] = (2.0 * off).clamp(-most, most);
+            }
         }
     }
     command
@@ -265,6 +272,40 @@ mod tests {
         let nobody = People::default();
         let [v, w] = foresee([0.0; 3], [0.0; 2], &plan, 0.0, &nobody, &ahead, &ROBOT);
         assert!(w.abs() > 0.4, "{v} {w}");
+    }
+
+    #[test]
+    fn it_turns_to_where_a_plan_round_a_pillar_starts() {
+        // As it stood for ten minutes in the corridor world: a wall to its
+        // left, a pillar behind that sticks out of it, the plan down and then
+        // back past them.
+        let wall = (49..51).flat_map(|j| (24..77).map(move |i| j * 100 + i));
+        let pillar = [4826, 4827, 4829, 4830, 4831, 4726, 4727, 4728, 4729, 4730];
+        let mut cells: Vec<u32> = pillar.into_iter().chain(wall).collect();
+        cells.sort_unstable();
+        let around = walls(cells);
+        let mut places = vec![[-0.85, -0.45], [-0.85, -0.5]];
+        places.extend((0..9).map(|k| [-0.85 - 0.05 * f64::from(k), -0.55]));
+        places.extend([[-1.29, -0.51], [-1.32, -0.48], [-1.36, -0.45]]);
+        places.extend((0..7).map(|k| [-1.36 - 0.05 * f64::from(k), -0.45]));
+        let timed = places
+            .iter()
+            .zip(0..)
+            .map(|(p, k)| [f64::from(k) * 0.1, p[0], p[1]]);
+        let plan: Vec<Point> = timed.collect();
+        let nobody = People::default();
+        let (mut pose, mut moving) = ([-0.834, -0.333, 0.26], [0.0; 2]);
+        for k in 0..100 {
+            // The plan is made anew every 0.4 s.
+            let t = f64::from(k % 8) * 0.05;
+            let [v, w] = foresee(pose, moving, &plan, t, &nobody, &around, &ROBOT);
+            moving[0] += (v - moving[0]).clamp(-0.05, 0.05);
+            moving[1] += (w - moving[1]).clamp(-0.1, 0.1);
+            pose[2] += moving[1] * 0.05;
+            pose[0] += moving[0] * pose[2].cos() * 0.05;
+            pose[1] += moving[0] * pose[2].sin() * 0.05;
+        }
+        assert!(pose[1] < -0.4, "still at {pose:?}");
     }
 
     #[test]
