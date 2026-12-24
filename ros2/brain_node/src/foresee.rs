@@ -3,7 +3,8 @@
 //! `scripts/ros2/foresee.py`.
 
 use crate::follow::{at, Point};
-use crate::Pose;
+use crate::{wrap, Pose};
+use std::f64::consts::{FRAC_PI_2, PI};
 
 const STEP_S: f64 = 0.1;
 /// Steps played forward (1.6 s), and those with the first turn (0.4 s).
@@ -20,6 +21,10 @@ const TOUCH_M: f64 = 0.08;
 const KEEP_M: f64 = 0.33;
 const SPREAD_MPS: f64 = 0.1;
 const WALL_M: f64 = 0.05;
+/// Standing with nothing better to do than stand: turn on the spot to where
+/// the plan is this much later (s), when more than this off it (rad).
+const FACE_S: f64 = 1.0;
+const FACE_RAD: f64 = 0.15;
 
 /// A map's wall cells: their indices (row by row) in order.
 #[derive(Clone, Debug)]
@@ -109,7 +114,8 @@ pub struct People {
 /// (speed, turn) for now: of 9 speeds, 9 turns and 5 turns to go on with
 /// after 0.4 s, the one whose motion over 1.6 s stays nearest where the plan
 /// is, off people (walking on as they were) and off walls. `moving`: the
-/// speed and turn rate now.
+/// speed and turn rate now. Where none of them does better than standing (the
+/// way on starts to the side, and a wall is ahead), it turns to the plan first.
 pub fn foresee(
     [x, y, yaw]: Pose,
     moving: [f64; 2],
@@ -163,6 +169,16 @@ pub fn foresee(
             if cost < best - 1e-9 {
                 (best, command) = (cost, [c, w1]);
             }
+        }
+    }
+    if command == [0.0; 2] && moving[0].abs() < 0.05 {
+        let [px, py] = at(plan, t + FACE_S);
+        let mut off = wrap((py - y).atan2(px - x) - yaw);
+        if lo < 0.0 && off.abs() > FRAC_PI_2 {
+            off = wrap(off + PI); // backwards, then
+        }
+        if off.abs() > FACE_RAD && (px - x).hypot(py - y) > 0.1 {
+            command[1] = (2.0 * off).clamp(-most, most);
         }
     }
     command
@@ -227,6 +243,19 @@ mod tests {
             &ROBOT,
         );
         assert!(on[0] < 0.4 || on[1].abs() > 0.4, "{on:?}");
+    }
+
+    #[test]
+    fn it_turns_to_a_plan_that_starts_to_the_side_of_a_wall_ahead() {
+        // The wall's cells 0.35 m ahead, across; the plan goes along it.
+        let ahead = walls((40..60).map(|j| j * 100 + 57).collect());
+        let plan: Vec<Point> = (0..40)
+            .map(|k| f64::from(k) * 0.1)
+            .map(|t| [t, 0.0, -0.46 * t])
+            .collect();
+        let nobody = People::default();
+        let [v, w] = foresee([0.0; 3], [0.0; 2], &plan, 0.0, &nobody, &ahead, &ROBOT);
+        assert!(w.abs() > 0.4, "{v} {w}");
     }
 
     #[test]

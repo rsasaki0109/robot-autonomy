@@ -14,6 +14,9 @@ PERSON, WALL, NEAR_WALL = 40.0, 20.0, 0.2
 # it stops counting, which grows with how far ahead one looks (m/s).
 TOUCH_M, KEEP_M, SPREAD_MPS = 0.08, 0.33, 0.1
 WALL_M = 0.05
+# Standing with nothing better to do than stand: turn on the spot to where the
+# plan is this much later (s), when more than this off it (rad).
+FACE_S, FACE_RAD = 1.0, 0.15
 
 
 class Walls:
@@ -45,6 +48,10 @@ class Walls:
         return at
 
 
+def wrap(a):
+    return np.arctan2(np.sin(a), np.cos(a))
+
+
 def plan_at(plan, t):
     if t <= plan[0][0]:
         return plan[0][1], plan[0][2]
@@ -60,7 +67,9 @@ def foresee(pose, moving, plan, t, people, walls, robot):
     after 0.4 s, the one whose motion over 1.6 s stays nearest where the plan
     is, off people (`people`: [x, y, vx, vy] as seen at `robot["seen"]`,
     walking on as they were) and off walls. `moving`: the speed and turn rate
-    now; `robot`: slowest, fastest, turn, accel, turn_accel, radius."""
+    now; `robot`: slowest, fastest, turn, accel, turn_accel, radius.
+    Where none of them does better than standing (the way on starts to the
+    side, and a wall is ahead), it turns to the plan first."""
     x, y, yaw = pose
     lo, hi, most = robot["slowest"], robot["fastest"], robot["turn"]
     speeds = [lo + (hi - lo) * k / 8 for k in range(9)]
@@ -91,4 +100,12 @@ def foresee(pose, moving, plan, t, people, walls, robot):
     cost += 0.002 * np.abs(w1) + 0.002 * np.abs(c - moving[0])
     # The first of those within rounding of the best, so as not to hang on it.
     k = int(np.flatnonzero(cost <= cost.min() + 1e-9)[0])
-    return float(c[k]), float(w1[k])
+    v, w = float(c[k]), float(w1[k])
+    if v == 0.0 and w == 0.0 and abs(moving[0]) < 0.05:
+        px, py = plan_at(plan, t + FACE_S)
+        off = wrap(np.arctan2(py - y, px - x) - yaw)
+        if lo < 0.0 and abs(off) > np.pi / 2:
+            off = wrap(off + np.pi)  # backwards, then
+        if abs(off) > FACE_RAD and np.hypot(px - x, py - y) > 0.1:
+            w = float(np.clip(2.0 * off, -most, most))
+    return v, w

@@ -37,6 +37,10 @@ const FAR_RAD: f64 = 0.35;
 /// The same once it has been tipped over, which the gyro's turn rate about
 /// the robot's own upright misses some of; short of half round.
 const TIPPED_RAD: f64 = 1.05;
+/// The scans' word on the speed is smoothed over this long (s), and counts
+/// against the wheels' when this far off it (m/s).
+const SLIP_S: f64 = 0.4;
+const SLIP_MPS: f64 = 0.15;
 /// Fewer returns than this say nothing.
 const FEWEST: usize = 20;
 
@@ -49,6 +53,8 @@ pub struct Tracker {
     scans: u32,
     /// Tipped over since the scan last fitted.
     tipped: bool,
+    /// How much faster forward the robot goes than its wheels (m/s).
+    faster: f64,
 }
 
 impl Tracker {
@@ -62,12 +68,23 @@ impl Tracker {
             last_t: None,
             scans: 0,
             tipped: false,
+            faster: 0.0,
         }
     }
 
     /// Where the odometry's frame is on the map.
     pub fn odom_at(&self) -> Pose {
         self.odom_at
+    }
+
+    /// How much faster forward the robot goes than its wheels say (m/s; pushed,
+    /// or held by a wall they spin against), 0 for what is only noise.
+    pub fn faster(&self) -> f64 {
+        if self.faster.abs() > SLIP_MPS {
+            self.faster
+        } else {
+            0.0
+        }
     }
 
     /// How long the scan has not fitted the map (s).
@@ -94,11 +111,20 @@ impl Tracker {
         self.tipped |= !upright;
         let usable = upright && points.len() >= FEWEST;
         let (near, share) = if usable {
-            let found = fitted(map, points, told, (REACH_M, REACH_RAD), (PULL_M, PULL_RAD));
+            // Still pushed, or held, as over the last scans.
+            let on = self.faster() * dt;
+            let (s, c) = told[2].sin_cos();
+            let guess = [told[0] + on * c, told[1] + on * s, told[2]];
+            let found = fitted(map, points, guess, (REACH_M, REACH_RAD), (PULL_M, PULL_RAD));
             (found, map.fit(points, found))
         } else {
             (told, 0.0)
         };
+        if dt > 0.0 && share >= HALF_FITS {
+            let (dx, dy) = (near[0] - told[0], near[1] - told[1]);
+            let more = (dx * told[2].cos() + dy * told[2].sin()) / dt;
+            self.faster += (1.0 - (-dt / SLIP_S).exp()) * (more - self.faster);
+        }
         let here = if share >= FITS {
             (self.lost_s, self.tipped) = (0.0, false);
             near
@@ -250,6 +276,19 @@ mod tests {
             let (m, rad) = off(here, real);
             assert!(m < 0.06 && rad < 0.05, "{k}: {here:?} at {real:?}");
         }
+    }
+
+    #[test]
+    fn wheels_that_spin_against_a_wall_are_not_believed() {
+        let map = room();
+        let real = [2.0, 2.0, 0.0];
+        let mut t = Tracker::new(real, [0.0; 3]);
+        for k in 0..15 {
+            let odom = [0.092 * f64::from(k), 0.0, 0.0]; // 0.46 m/s
+            let here = t.scan(&map, &seen(&map, real), odom, f64::from(k) * 0.2, true);
+            assert!(off(here, real).0 < 0.06, "{k}: {here:?}");
+        }
+        assert!((t.faster() + 0.46).abs() < 0.08, "{}", t.faster());
     }
 
     #[test]

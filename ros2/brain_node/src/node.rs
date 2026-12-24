@@ -196,6 +196,8 @@ pub struct State {
     pub odom_at: Option<f64>,
     /// With `localise`: the odometry's frame on the map.
     odom_on_map: Option<Pose>,
+    /// With `localise`: how much faster forward than the wheels (m/s).
+    faster: f64,
     /// `/odom` as (t, x, y), for `slip_check`.
     odom: VecDeque<[f64; 3]>,
     pub goal: Option<[f64; 2]>,
@@ -540,6 +542,7 @@ impl Node {
         l.fitted_at = at;
         let here = tracker.scan(walls, &points, odom, at as f64 * 1e-9, !self.tipped());
         let (odom_at, lost_s) = (tracker.odom_at(), tracker.lost_s());
+        lock(&self.state).faster = tracker.faster();
         if (lost_s > 2.0) != l.lost {
             l.lost = lost_s > 2.0;
             if l.lost {
@@ -1190,7 +1193,7 @@ impl Node {
     fn foreseen(&self, pose: Pose, plan: &[Point], now: f64, cap: Option<f64>) -> Velocity {
         let (moving, people, map) = {
             let st = lock(&self.state);
-            let moving = [st.twist.0, st.turning];
+            let moving = [st.twist.0 + st.faster, st.turning];
             (moving, st.people.clone(), st.map.clone())
         };
         let Some(map) = map else {
