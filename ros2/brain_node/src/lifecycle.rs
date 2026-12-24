@@ -172,7 +172,18 @@ pub fn servers(ros: &mut r2r::Node, node: &Arc<Node>) -> r2r::Result<Vec<Poll>> 
     let mut graph =
         ros.create_service::<GetAvailableTransitions::Service>(&of("get_transition_graph"), qos())?;
     let log = node.log.clone();
+    // With `localise`, whoever waits for AMCL (Nav2's `waitUntilNav2Active`)
+    // finds it up.
+    let mut amcl = if node.p.localise {
+        Some(ros.create_service::<GetState::Service>("/amcl/get_state", qos())?)
+    } else {
+        None
+    };
     Ok(vec![Box::new(move || {
+        while let Some(Some(r)) = amcl.as_mut().and_then(|a| a.next().now_or_never()) {
+            let current_state = state_msg(ACTIVE);
+            answered(&log, r.respond(GetState::Response { current_state }));
+        }
         while let Some(Some(r)) = change.next().now_or_never() {
             let asked = &r.message.transition;
             let success = life.borrow_mut().change(asked.id, &asked.label);

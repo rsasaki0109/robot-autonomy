@@ -61,7 +61,8 @@ from launch.conditions import IfCondition, UnlessCondition
 from launch.event_handlers import OnProcessExit, OnShutdown
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import Command, LaunchConfiguration, PythonExpression
-from launch_ros.actions import Node
+from launch_ros.actions import LoadComposableNodes, Node
+from launch_ros.descriptions import ComposableNode
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUST_NODE = os.path.join(HERE, "..", "..", "ros2", "brain_node", "target", "release", "brain_node")
@@ -124,6 +125,8 @@ MONITOR = """collision_monitor:
 # turn rate (`imu_topic`); for brain_node.py, or with ekf:=true, an EKF does.
 IMU_ON = ["'", LaunchConfiguration("imu"), "'.lower() == 'true'"]
 EKF_RUNS = [*IMU_ON, " and ('", LaunchConfiguration("node"), "' == 'python' or '", LaunchConfiguration("ekf"), "'.lower() == 'true')"]
+# localise:=true: the Rust node keeps the robot on the map, and AMCL is left out.
+OWN_PLACE = ["'", LaunchConfiguration("localise"), "'.lower() == 'true' and '", LaunchConfiguration("node"), "' != 'python'"]
 # robot_localization: odom -> base_footprint from the wheels' forward
 # speed and the IMU's turn rate (2D).
 EKF = """ekf_filter_node:
@@ -195,6 +198,7 @@ def generate_launch_description():
             DeclareLaunchArgument("lookahead_s", default_value="0.8"),
             DeclareLaunchArgument("reverse", default_value="true"),
             DeclareLaunchArgument("foresee", default_value="true"),
+            DeclareLaunchArgument("localise", default_value="false"),
             DeclareLaunchArgument("relocalise", default_value="false"),
             DeclareLaunchArgument("slip_check", default_value="false"),
             DeclareLaunchArgument("verify_goal", default_value="false"),
@@ -241,7 +245,7 @@ def generate_launch_description():
             Node(
                 package="rclcpp_components", executable="component_container_isolated", name="nav2_container", output="screen",
                 parameters=[os.path.join(bringup, "params", "nav2_params.yaml"), {"use_sim_time": True, "autostart": True}],
-                condition=IfCondition(arg("use_composition")),
+                condition=IfCondition(PythonExpression(["'", arg("use_composition"), "'.lower() == 'true' or (", *OWN_PLACE, ")"])),
             ),
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(os.path.join(bringup, "launch", "localization_launch.py")),
@@ -249,6 +253,18 @@ def generate_launch_description():
                 launch_arguments={"map": tb3_scene.map_yaml(), "use_sim_time": "True",
                                   "use_composition": arg("use_composition"),
                                   "params_file": os.path.join(bringup, "params", "nav2_params.yaml")}.items(),
+                condition=UnlessCondition(PythonExpression(OWN_PLACE)),
+            ),
+            # With localise:=true, of those the map_server alone.
+            LoadComposableNodes(
+                target_container="nav2_container", condition=IfCondition(PythonExpression(OWN_PLACE)),
+                composable_node_descriptions=[
+                    ComposableNode(package="nav2_map_server", plugin="nav2_map_server::MapServer", name="map_server",
+                                   parameters=[{"use_sim_time": True, "yaml_filename": tb3_scene.map_yaml()}]),
+                    ComposableNode(package="nav2_lifecycle_manager", plugin="nav2_lifecycle_manager::LifecycleManager",
+                                   name="lifecycle_manager_localization",
+                                   parameters=[{"use_sim_time": True, "autostart": True, "node_names": ["map_server"]}]),
+                ],
             ),
             ExecuteProcess(
                 cmd=[
@@ -266,6 +282,7 @@ def generate_launch_description():
                     "-p", ["localisation_padding:=", arg("localisation_padding")],
                     "-p", ["scan_match:=", arg("scan_match")],
                     "-p", ["tight_follow:=", arg("tight_follow")],
+                    "-p", ["localise:=", PythonExpression(["str(", *OWN_PLACE, ").lower()"])],
                     "-p", ["relocalise:=", arg("relocalise")], "-p", ["slip_check:=", arg("slip_check")], "-p", ["verify_goal:=", arg("verify_goal")],
                     "-p", ["cmd_vel_topic:=", PythonExpression(["'cmd_vel_smoothed' if '", arg("collision_monitor"), "'.lower() == 'true' else '/cmd_vel'"])],
                 ],

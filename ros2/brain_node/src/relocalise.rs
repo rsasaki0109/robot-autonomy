@@ -9,39 +9,41 @@
 
 use crate::Pose;
 
-const TOL_M: f64 = 0.08;
-const CAP_M: f64 = 0.5;
+pub(crate) const TOL_M: f64 = 0.08;
+/// Distances are kept in millimetres, in a byte.
+const FAR_MM: u8 = u8::MAX;
 
 pub struct Relocaliser {
     res: f64,
     origin: [f64; 2],
     width: usize,
     height: usize,
-    /// How far (m) each cell is from the nearest wall, up to `CAP_M`.
-    dist: Vec<f32>,
+    /// How far (mm) each cell is from the nearest wall, up to `FAR_MM`.
+    dist: Vec<u8>,
 }
 
 impl Relocaliser {
-    /// `wall(k)`: whether cell `k` (row by row from `origin`) is a wall.
+    /// `walls`: the wall cells (row by row from `origin`).
     pub fn new(
-        wall: impl Fn(usize) -> bool,
+        walls: impl IntoIterator<Item = usize>,
         (width, height): (usize, usize),
         res: f64,
         origin: [f64; 2],
     ) -> Self {
-        let cap = CAP_M as f32;
-        let (step, diag) = (res as f32, (res * std::f64::consts::SQRT_2) as f32);
-        let mut dist: Vec<f32> = (0..width * height)
-            .map(|k| if wall(k) { 0.0 } else { cap })
-            .collect();
+        let mm = |m: f64| (m * 1000.0).round().min(f64::from(FAR_MM)) as u8;
+        let (step, diag) = (mm(res), mm(res * std::f64::consts::SQRT_2));
+        let mut dist = vec![FAR_MM; width * height];
+        for k in walls {
+            dist[k] = 0;
+        }
         // Chamfer: down the map with the neighbours above and before, then
         // up it with those below and after.
         let mut relax = |j: usize, i: usize, before: bool| {
             let k = j * width + i;
             let mut d = dist[k];
-            let mut near = |on: bool, at: usize, far: f32| {
+            let mut near = |on: bool, at: usize, far: u8| {
                 if on {
-                    d = d.min(dist[at] + far);
+                    d = d.min(dist[at].saturating_add(far));
                 }
             };
             if before {
@@ -80,9 +82,9 @@ impl Relocaliser {
         let i = ((x - self.origin[0]) / self.res).floor();
         let j = ((y - self.origin[1]) / self.res).floor();
         if i < 0.0 || j < 0.0 || i >= self.width as f64 || j >= self.height as f64 {
-            return CAP_M;
+            return f64::from(FAR_MM) / 1000.0;
         }
-        f64::from(self.dist[j as usize * self.width + i as usize])
+        f64::from(self.dist[j as usize * self.width + i as usize]) / 1000.0
     }
 
     /// The share of the points (in the robot's frame) on a wall, at `pose`.
@@ -92,7 +94,7 @@ impl Relocaliser {
     }
 
     /// The mean distance to a wall, each at most twice `TOL_M`.
-    fn cost(&self, points: &[[f64; 2]], by: [f64; 2]) -> f64 {
+    pub(crate) fn cost(&self, points: &[[f64; 2]], by: [f64; 2]) -> f64 {
         let far = |p: &[f64; 2]| self.distance(p[0] + by[0], p[1] + by[1]).min(2.0 * TOL_M);
         points.iter().map(far).sum::<f64>() / points.len() as f64
     }
@@ -167,7 +169,7 @@ impl Relocaliser {
     }
 }
 
-fn placed(points: &[[f64; 2]], pose: Pose) -> impl Iterator<Item = [f64; 2]> + '_ {
+pub(crate) fn placed(points: &[[f64; 2]], pose: Pose) -> impl Iterator<Item = [f64; 2]> + '_ {
     let (s, c) = pose[2].sin_cos();
     points
         .iter()
@@ -175,7 +177,7 @@ fn placed(points: &[[f64; 2]], pose: Pose) -> impl Iterator<Item = [f64; 2]> + '
 }
 
 /// From `lo` to `hi` (with it, if a step falls there).
-fn steps(lo: f64, hi: f64, step: f64) -> Vec<f64> {
+pub(crate) fn steps(lo: f64, hi: f64, step: f64) -> Vec<f64> {
     let n = ((hi + 1e-9 - lo) / step).ceil() as usize;
     (0..n).map(|k| lo + k as f64 * step).collect()
 }

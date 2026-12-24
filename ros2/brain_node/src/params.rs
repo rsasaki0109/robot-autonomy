@@ -33,6 +33,10 @@ pub struct Params {
     pub stamped_cmd_vel: bool,
     pub autostart: bool,
     pub filter_info_topics: Vec<String>,
+    /// Keep the robot on the map from every scan, in AMCL's place.
+    pub localise: bool,
+    /// How far off returns are fitted (m).
+    pub localise_range: f64,
     pub relocalise: bool,
     pub scan_match: bool,
     pub slip_check: bool,
@@ -169,6 +173,8 @@ impl Params {
                 .map(|t| t.trim().to_owned())
                 .filter(|t| !t.is_empty())
                 .collect(),
+            localise: flag("localise", false)?,
+            localise_range: number("localise_range", 3.5)?,
             relocalise: flag("relocalise", false)?,
             scan_match: flag("scan_match", false)?,
             slip_check: flag("slip_check", false)?,

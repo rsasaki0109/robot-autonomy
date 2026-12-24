@@ -88,12 +88,7 @@ fn ahead(v: &Value) -> Value {
 fn fit(v: &Value) -> Value {
     let walls: Vec<usize> = get(v, "walls");
     let size: (usize, usize) = get(v, "size");
-    let map = Relocaliser::new(
-        |k| walls.binary_search(&k).is_ok(),
-        size,
-        0.05,
-        get(v, "origin"),
-    );
+    let map = Relocaliser::new(walls, size, 0.05, get(v, "origin"));
     let ranges: Vec<Option<f32>> = get(v, "ranges");
     let ranges: Vec<f32> = ranges
         .into_iter()

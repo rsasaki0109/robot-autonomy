@@ -77,11 +77,16 @@ fn publishers(ros: &mut r2r::Node, p: &Params) -> r2r::Result<Publishers> {
     } else {
         CmdVel::Plain(ros.create_publisher(&p.cmd_vel_topic, qos())?)
     };
-    let tf = match &p.imu_topic {
-        Some(_) => Some(Mutex::new(
+    let tf = match (&p.imu_topic, p.localise) {
+        (Some(_), _) | (_, true) => Some(Mutex::new(
             ros.create_publisher("/tf", qos().keep_last(100))?,
         )),
-        None => None,
+        _ => None,
+    };
+    let place = if p.localise {
+        Some(Mutex::new(ros.create_publisher("amcl_pose", latched())?))
+    } else {
+        None
     };
     let initial = if p.fits_scans() {
         Some(Mutex::new(ros.create_publisher("/initialpose", qos())?))
@@ -95,6 +100,7 @@ fn publishers(ros: &mut r2r::Node, p: &Params) -> r2r::Result<Publishers> {
         footprint: Mutex::new(ros.create_publisher("published_footprint", qos())?),
         tf,
         initial,
+        place,
     })
 }
 
@@ -167,6 +173,15 @@ fn subscriptions(
             },
         )?);
     }
+    if node.p.localise {
+        polls.push(listen(
+            ros,
+            node,
+            "/initialpose",
+            qos(),
+            |n, m: geometry::PoseWithCovarianceStamped| n.on_initial_pose(&m),
+        )?);
+    }
     for topic in &node.p.filter_info_topics {
         let masks = masks.clone();
         polls.push(listen(
@@ -233,6 +248,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             if !more {
                 break;
             }
+        }
+        if node.p.localise {
+            node.localise();
         }
         let _ = parameters.as_mut().now_or_never();
         for topic in masks.take() {

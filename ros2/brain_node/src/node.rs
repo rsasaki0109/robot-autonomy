@@ -4,6 +4,7 @@
 use crate::params::Params;
 use brain_node::follow::{Guard, Guarded, Point, Task, Velocity};
 use brain_node::foresee::{foresee, People, Robot, Walls as WallCells};
+use brain_node::localise::{sigma, Tracker};
 use brain_node::odometry::Odometry;
 use brain_node::relocalise::{scan_points, Relocaliser};
 use brain_node::tf::{yaw_of, Buffer, Transform};
@@ -107,6 +108,16 @@ impl Map {
     }
 }
 
+impl Map {
+    /// To fit scans to it.
+    fn fitting(&self) -> Relocaliser {
+        let w = self.wall_cells();
+        let size = (w.width, self.info.height as usize);
+        let cells = w.cells.iter().map(|k| *k as usize);
+        Relocaliser::new(cells, size, w.resolution, w.origin)
+    }
+}
+
 fn runs(cells: &[i8]) -> Vec<(i8, usize)> {
     let mut out: Vec<(i8, usize)> = Vec::new();
     for &v in cells {
@@ -183,6 +194,8 @@ pub struct State {
     /// The people the brain last saw, for `foresee`.
     pub people: Arc<People>,
     pub odom_at: Option<f64>,
+    /// With `localise`: the odometry's frame on the map.
+    odom_on_map: Option<Pose>,
     /// `/odom` as (t, x, y), for `slip_check`.
     odom: VecDeque<[f64; 3]>,
     pub goal: Option<[f64; 2]>,
@@ -223,6 +236,21 @@ pub struct Publishers {
     pub footprint: Mutex<Publisher<geometry::PolygonStamped>>,
     pub tf: Option<Mutex<Publisher<TFMessage>>>,
     pub initial: Option<Mutex<Publisher<geometry::PoseWithCovarianceStamped>>>,
+    /// Where the robot is, as AMCL tells it, with `localise`.
+    pub place: Option<Mutex<Publisher<geometry::PoseWithCovarianceStamped>>>,
+}
+
+/// With `localise`: the map to fit scans to, and where the robot is on it.
+#[derive(Default)]
+struct Localising {
+    /// Made from the map it is with.
+    walls: Option<(Arc<Map>, Relocaliser)>,
+    tracker: Option<Tracker>,
+    lost: bool,
+    /// The scan to fit next, once TF can say where the wheels had the robot.
+    next: Option<Arc<LaserScan>>,
+    /// The last scan fitted (ns).
+    fitted_at: i64,
 }
 
 /// The scan's fit to the map.
@@ -245,6 +273,10 @@ pub struct Node {
     odometry: Mutex<Odometry>,
     /// With `scan_match`: the correction on AMCL's pose, and when.
     correction: Mutex<Option<(Pose, f64)>>,
+    /// With `localise`.
+    localising: Mutex<Localising>,
+    /// Which way is up, from the IMU's accelerometer: smoothed, and when.
+    up: Mutex<([f64; 3], f64)>,
     /// One search at a time.
     fitting: Mutex<Fitting>,
     /// Going backward (with `reverse`).
@@ -271,6 +303,24 @@ pub fn pose_msg(x: f64, y: f64, yaw: f64) -> geometry::Pose {
     geometry::Pose {
         position: geometry::Point { x, y, z: 0.0 },
         orientation: quaternion(yaw),
+    }
+}
+
+fn transform_msg(
+    (parent, child): (&String, &String),
+    at: &Time,
+    [x, y, yaw]: Pose,
+) -> geometry::TransformStamped {
+    geometry::TransformStamped {
+        header: Header {
+            stamp: at.clone(),
+            frame_id: parent.clone(),
+        },
+        child_frame_id: child.clone(),
+        transform: geometry::Transform {
+            translation: geometry::Vector3 { x, y, z: 0.0 },
+            rotation: quaternion(yaw),
+        },
     }
 }
 
@@ -304,6 +354,8 @@ impl Node {
             tf: Mutex::default(),
             odometry: Mutex::default(),
             correction: Mutex::default(),
+            localising: Mutex::default(),
+            up: Mutex::new(([0.0, 0.0, 1.0], f64::NEG_INFINITY)),
             fitting: Mutex::new(Fitting {
                 relocalised_at: f64::NEG_INFINITY,
                 ..Fitting::default()
@@ -333,6 +385,7 @@ impl Node {
             let was = sim.swap(nanos(t), SeqCst);
             if nanos(t) < was - 1_000_000_000 {
                 lock(&self.tf).clear(); // the simulation started over
+                lock(&self.localising).tracker = None;
             }
         }
     }
@@ -342,6 +395,9 @@ impl Node {
         for t in transforms {
             if self.p.imu_topic.is_some() && t.child_frame_id == self.p.base_frame {
                 continue; // the node's own, back again
+            }
+            if self.p.localise && t.child_frame_id == self.p.odom_frame {
+                continue; // likewise
             }
             let (o, q) = (&t.transform.translation, &t.transform.rotation);
             let place = Transform {
@@ -417,9 +473,159 @@ impl Node {
     pub fn on_scan(&self, scan: LaserScan) {
         let scan = Arc::new(scan);
         lock(&self.state).seen = Some(Seen::Scan(scan.clone()));
+        if self.p.localise {
+            lock(&self.localising).next = Some(scan.clone());
+        }
         if self.p.slip_check {
             self.check_slip(scan);
         }
+    }
+
+    // --- where the robot is on the map (`localise`) -------------------------
+
+    /// `/initialpose`: the robot is put there.
+    pub fn on_initial_pose(&self, m: &geometry::PoseWithCovarianceStamped) {
+        let p = &m.pose.pose;
+        let pose = [p.position.x, p.position.y, facing_of(&p.orientation)];
+        let odom = lock(&self.tf).lookup(&self.p.odom_frame, &self.p.base_frame, None);
+        let Some((odom, at)) = odom else {
+            return log_warn!(&self.log, "initial pose: no odometry yet, not taken");
+        };
+        let tracker = Tracker::new(pose, odom.flat());
+        self.put_on_map(tracker.odom_at(), at);
+        let mut l = lock(&self.localising);
+        (l.tracker, l.lost) = (Some(tracker), false);
+        drop(l);
+        self.tell_place(pose, 0.0, &stamp(at));
+    }
+
+    /// Fits the latest scan to the map, if there is a new one.
+    pub fn localise(&self) {
+        let mut l = lock(&self.localising);
+        if let Some(scan) = l.next.take() {
+            if !self.fit_scan(&mut l, &scan) {
+                l.next = Some(scan);
+            }
+        }
+    }
+
+    /// False when the scan cannot be placed yet.
+    fn fit_scan(&self, l: &mut Localising, scan: &LaserScan) -> bool {
+        let Some(map) = lock(&self.state).map.clone() else {
+            return false;
+        };
+        let at = nanos(&scan.header.stamp);
+        let (odom, laser) = {
+            let tf = lock(&self.tf);
+            let odom = tf.lookup(&self.p.odom_frame, &self.p.base_frame, Some(at));
+            let laser = tf.lookup(&self.p.base_frame, &scan.header.frame_id, None);
+            let (Some(odom), Some(laser)) = (odom, laser) else {
+                return false;
+            };
+            (odom.0.flat(), laser.0.flat())
+        };
+        let Some(tracker) = &mut l.tracker else {
+            return true;
+        };
+        if !l.walls.as_ref().is_some_and(|w| Arc::ptr_eq(&w.0, &map)) {
+            let made = map.fitting();
+            l.walls = Some((map.clone(), made));
+        }
+        let Some((_, walls)) = &l.walls else {
+            return false;
+        };
+        let (a0, da) = (f64::from(scan.angle_min), f64::from(scan.angle_increment));
+        let reach = f64::from(scan.range_max).min(self.p.localise_range);
+        let points = scan_points(&scan.ranges, a0, da, laser, reach);
+        l.fitted_at = at;
+        let here = tracker.scan(walls, &points, odom, at as f64 * 1e-9, !self.tipped());
+        let (odom_at, lost_s) = (tracker.odom_at(), tracker.lost_s());
+        if (lost_s > 2.0) != l.lost {
+            l.lost = lost_s > 2.0;
+            if l.lost {
+                let why = if self.tipped() { ": tipped over" } else { "" };
+                log_warn!(
+                    &self.log,
+                    "the scan does not fit the map{why}: looking around"
+                );
+            } else {
+                log_info!(
+                    &self.log,
+                    "back on the map at {:.2}, {:.2}",
+                    here[0],
+                    here[1]
+                );
+            }
+        }
+        self.put_on_map(odom_at, at);
+        if self.p.imu_topic.is_none() {
+            self.tell_odom_at(odom_at, at);
+        }
+        self.tell_place(here, lost_s, &scan.header.stamp);
+        true
+    }
+
+    /// The odometry's frame on the map, from now on; looked up for whatever
+    /// time, it is the latest there is.
+    fn put_on_map(&self, [x, y, yaw]: Pose, at: i64) {
+        let (z, w) = (0.5 * yaw).sin_cos();
+        let place = Transform {
+            t: [x, y, 0.0],
+            q: [0.0, 0.0, z, w],
+        };
+        lock(&self.tf).insert(&self.p.map_frame, &self.p.odom_frame, at, place, true);
+        lock(&self.state).odom_on_map = Some([x, y, yaw]);
+    }
+
+    /// The same, to others.
+    fn tell_odom_at(&self, odom_at: Pose, at: i64) {
+        if let Some(to) = &self.publish.tf {
+            let frames = (&self.p.map_frame, &self.p.odom_frame);
+            let transforms = vec![transform_msg(frames, &stamp(at), odom_at)];
+            let _ = lock(to).publish(&TFMessage { transforms });
+        }
+    }
+
+    fn tell_place(&self, [x, y, yaw]: Pose, lost_s: f64, at: &Time) {
+        let Some(to) = &self.publish.place else {
+            return;
+        };
+        let mut covariance = vec![0.0; 36];
+        let off = sigma(lost_s).powi(2);
+        (covariance[0], covariance[7], covariance[35]) = (off, off, 0.0004);
+        let msg = geometry::PoseWithCovarianceStamped {
+            header: self.header(at.clone()),
+            pose: geometry::PoseWithCovariance {
+                pose: pose_msg(x, y, yaw),
+                covariance,
+            },
+        };
+        let _ = lock(to).publish(&msg);
+    }
+
+    /// Whether the robot lies over, by more than 25 degrees.
+    fn tipped(&self) -> bool {
+        let [x, y, z] = lock(&self.up).0;
+        z < 0.9 * (x * x + y * y + z * z).sqrt()
+    }
+
+    /// The accelerometer's reading in the robot's frame: standing, it points
+    /// up. Smoothed over a quarter second, for the knocks.
+    fn feel_up(&self, a: [f64; 3], t: f64) {
+        if a.iter().any(|v| !v.is_finite()) || a.iter().all(|v| v.abs() < 1.0) {
+            return; // none, or falling
+        }
+        let mut up = lock(&self.up);
+        let dt = t - up.1;
+        let u = if (0.0..1.0).contains(&dt) {
+            1.0 - (-dt / 0.25).exp()
+        } else {
+            1.0
+        };
+        for (was, now) in up.0.iter_mut().zip(a) {
+            *was += u * (now - *was);
+        }
+        up.1 = t;
     }
 
     pub fn on_cloud(&self, cloud: PointCloud2) {
@@ -451,10 +657,16 @@ impl Node {
         };
         let turned = |p| mounted.apply(p)[2];
         let rate = turned([rate.x, rate.y, rate.z]) - turned([0.0; 3]);
+        if self.p.localise {
+            let (a, o) = (&m.linear_acceleration, mounted.t);
+            let a = mounted.apply([a.x, a.y, a.z]);
+            let a = std::array::from_fn(|k| a[k] - o[k]);
+            self.feel_up(a, seconds(&m.header.stamp));
+        }
         let speed = {
             let st = lock(&self.state);
             let fresh = st.odom_at.is_some_and(|at| self.clock.now() - at <= 0.5);
-            if fresh {
+            if fresh && !(self.p.localise && self.tipped()) {
                 st.twist
             } else {
                 (0.0, 0.0)
@@ -473,20 +685,13 @@ impl Node {
         let at = nanos(&m.header.stamp);
         lock(&self.tf).insert(&self.p.odom_frame, &self.p.base_frame, at, place, false);
         if let Some(to) = self.publish.tf.as_ref().filter(|_| tell) {
-            let transform = geometry::TransformStamped {
-                header: Header {
-                    stamp: m.header.stamp.clone(),
-                    frame_id: self.p.odom_frame.clone(),
-                },
-                child_frame_id: self.p.base_frame.clone(),
-                transform: geometry::Transform {
-                    translation: geometry::Vector3 { x, y, z: 0.0 },
-                    rotation: quaternion(yaw),
-                },
-            };
-            let _ = lock(to).publish(&TFMessage {
-                transforms: vec![transform],
-            });
+            let frames = (&self.p.odom_frame, &self.p.base_frame);
+            let mut transforms = vec![transform_msg(frames, &m.header.stamp, [x, y, yaw])];
+            if let Some(odom_at) = lock(&self.state).odom_on_map {
+                let frames = (&self.p.map_frame, &self.p.odom_frame);
+                transforms.push(transform_msg(frames, &m.header.stamp, odom_at));
+            }
+            let _ = lock(to).publish(&TFMessage { transforms });
         }
     }
 
@@ -704,6 +909,12 @@ impl Node {
     /// instead, it is out by what the robot has turned since.
     pub fn placed(&self, at: &Time) -> bool {
         let (map, base) = (&self.p.map_frame, &self.p.base_frame);
+        if self.p.localise {
+            let l = lock(&self.localising);
+            if l.tracker.is_some() && l.fitted_at < nanos(at) {
+                return false; // it is being fitted
+            }
+        }
         lock(&self.tf).lookup(map, base, Some(nanos(at))).is_some()
     }
 
@@ -736,7 +947,7 @@ impl Node {
         {
             let i = &map.info;
             let made = Relocaliser::new(
-                |k| map.cells[k] >= 65,
+                (0..map.cells.len()).filter(|k| map.cells[*k] >= 65),
                 (i.width as usize, i.height as usize),
                 f64::from(i.resolution),
                 [i.origin.position.x, i.origin.position.y],
