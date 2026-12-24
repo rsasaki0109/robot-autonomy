@@ -299,7 +299,7 @@ dependencies = [
 [[package]]
 name = "robot_foresight"
 version = "0.1.0"
-source = "git+https://github.com/rsasaki0109/robot-foresight?rev=2bb12b873f1e7bb4ef7e521c6027d599c3100704#2bb12b873f1e7bb4ef7e521c6027d599c3100704"
+source = "git+https://github.com/rsasaki0109/robot-foresight?rev=0be79eba2f4775317faafa2a314928fe74e23812#0be79eba2f4775317faafa2a314928fe74e23812"
 dependencies = [
  "glam 0.29.3",
  "serde",
@@ -320,18 +320,17 @@ dependencies = [
 [[package]]
 name = "robot_manipulation"
 version = "0.1.0"
-source = "git+https://github.com/rsasaki0109/robot-manipulation?rev=d166d355b7db3432b8adeb58633da7ae3cdf227f#d166d355b7db3432b8adeb58633da7ae3cdf227f"
+source = "git+https://github.com/rsasaki0109/robot-manipulation?rev=266d5b5b833b6ecb982f8a54b3ba3b182f944d44#266d5b5b833b6ecb982f8a54b3ba3b182f944d44"
 dependencies = [
  "glam 0.29.3",
  "robot_foresight",
- "roxmltree",
  "serde",
 ]
 
 [[package]]
 name = "robot_mission"
 version = "0.1.0"
-source = "git+https://github.com/rsasaki0109/robot-mission?rev=e09e6fbe1c7c50b80a8c048d96292dc9b1c8ddcb#e09e6fbe1c7c50b80a8c048d96292dc9b1c8ddcb"
+source = "git+https://github.com/rsasaki0109/robot-mission?rev=61ba398c00e4230d9484f3133b263552fd781112#61ba398c00e4230d9484f3133b263552fd781112"
 dependencies = [
  "glam 0.29.3",
  "robot_foresight",
@@ -344,7 +343,7 @@ dependencies = [
 [[package]]
 name = "robot_navigation"
 version = "0.1.0"
-source = "git+https://github.com/rsasaki0109/robot-navigation?rev=26f2f000abf14174200f8d1d3e3e73716c0af767#26f2f000abf14174200f8d1d3e3e73716c0af767"
+source = "git+https://github.com/rsasaki0109/robot-navigation?rev=272c32285aa4df82ad3eea1a79a0d5d7f121f66b#272c32285aa4df82ad3eea1a79a0d5d7f121f66b"
 dependencies = [
  "glam 0.29.3",
  "robot_foresight",
@@ -373,12 +372,6 @@ dependencies = [
  "robot_navigation",
  "serde_json",
 ]
-
-[[package]]
-name = "roxmltree"
-version = "0.20.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6c20b6793b5c2fa6553b250154b78d6d0db37e72700ae35fad9387a46f487c97"
 
 [[package]]
 name = "safe_arch"

@@ -157,6 +157,7 @@ mod turn;
 #[path = "support/yielding.rs"]
 mod yielding;
 
+use std::collections::HashSet;
 use std::io::{BufRead, Write};
 use std::sync::Arc;
 
@@ -191,35 +192,14 @@ fn map_cells(m: &serde_json::Value) -> Box<dyn Iterator<Item = i64> + '_> {
     Box::new(m["data"].as_array().expect("map data").iter().map(value))
 }
 
-/// The map's own cells: where they start, their size, how many in a row, and
-/// which are walls.
-struct Fine {
-    origin: DVec3,
-    res: f64,
-    width: usize,
-    wall: Vec<bool>,
-}
-
-impl Fine {
-    fn is_wall(&self, i: i64, j: i64) -> bool {
-        i >= 0
-            && j >= 0
-            && (i as usize) < self.width
-            && self
-                .wall
-                .get(j as usize * self.width + i as usize)
-                .is_some_and(|w| *w)
-    }
-}
-
 /// The map: walls for the planner and for telling people from walls.
 struct Map {
     grid: Arc<VoxelGrid>,
     /// The height (m) the planner plans at: the middle of its one layer.
     z: f64,
     /// The walls at the map's own resolution, for telling points on them
-    /// from points on people.
-    fine: Fine,
+    /// from points on people: (origin, resolution, occupied cells).
+    fine: (DVec3, f64, HashSet<(i64, i64)>),
     /// How near a map wall (m) a return is the wall, not a person
     /// (`--wall-margin`; 0: within a cell of the map's own).
     margin: f64,
@@ -244,7 +224,7 @@ impl Map {
         );
         let mut grid = VoxelGrid::new(origin, res * k as f64, [w.div_ceil(k), h.div_ceil(k), 1])
             .expect("map geometry");
-        let mut wall = vec![false; w * h];
+        let mut fine = HashSet::new();
         let gw = w.div_ceil(k);
         let mut known_free = vec![false; gw * h.div_ceil(k)];
         for (i, v) in map_cells(m).enumerate() {
@@ -255,18 +235,13 @@ impl Map {
                 grid.set_occupied_cell([i % w / k, i / w / k, 0], true);
             }
             if v >= 50 {
-                wall[i] = true;
+                fine.insert(((i % w) as i64, (i / w) as i64));
             }
         }
         Self {
             grid: Arc::new(grid),
             z: res * k as f64 * 0.5,
-            fine: Fine {
-                origin,
-                res,
-                width: w,
-                wall,
-            },
+            fine: (origin, res, fine),
             margin: 0.0,
             known_free,
         }
@@ -283,7 +258,7 @@ impl Map {
     /// Whether `p` is within a cell of a wall at the map's own resolution,
     /// or within `margin` of one's centre.
     fn near_wall(&self, p: DVec3, margin: f64) -> bool {
-        let (origin, res) = (self.fine.origin, self.fine.res);
+        let (origin, res, cells) = &self.fine;
         let (i, j) = (
             ((p.x - origin.x) / res).floor() as i64,
             ((p.y - origin.y) / res).floor() as i64,
@@ -293,15 +268,15 @@ impl Map {
             (-n..=n).any(|dj| {
                 let near =
                     di.abs() <= 1 && dj.abs() <= 1 || (di as f64).hypot(dj as f64) * res <= margin;
-                near && self.fine.is_wall(i + di, j + dj)
+                near && cells.contains(&(i + di, j + dj))
             })
         })
     }
 
     /// Whether a wall is within `reach` (m) of `p` the way `v` goes.
     fn wall_ahead(&self, p: DVec3, v: DVec3, reach: f64) -> bool {
-        let step = v.normalize_or_zero() * self.fine.res;
-        let n = (reach / self.fine.res).ceil() as usize;
+        let step = v.normalize_or_zero() * self.fine.1;
+        let n = (reach / self.fine.1).ceil() as usize;
         (1..=n).any(|k| self.near_wall(p + step * k as f64, 0.0))
     }
 
