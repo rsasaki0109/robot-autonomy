@@ -29,20 +29,41 @@ struct Way {
     velocity: DVec3,
 }
 
-/// Turns `forecast`'s walking people where they would walk into a wall.
+/// Turns `forecast`'s walking people where they would walk into a wall: at
+/// each of `reaches_m` before it (`blocked`'s third), all as likely, since
+/// nobody knows just where someone turns.
 pub(crate) fn turn_at_walls(
     forecast: &mut ForecastSet,
-    blocked: &impl Fn(DVec3, DVec3) -> bool,
+    reaches_m: &[f64],
+    blocked: &impl Fn(DVec3, DVec3, f64) -> bool,
     walked: &impl Fn(DVec3) -> bool,
 ) {
     for agent in &mut forecast.agents {
-        let modes = agent
-            .modes
-            .iter()
-            .flat_map(|m| turned(m, blocked, walked))
-            .collect();
+        let mut modes: Vec<TrajectoryMode> = Vec::new();
+        for reach_m in reaches_m {
+            for m in &agent.modes {
+                for mut way in turned(m, &|p, v| blocked(p, v, *reach_m), walked) {
+                    way.probability /= reaches_m.len() as f64;
+                    // Nothing to turn at: the same way whatever the reach.
+                    match modes.iter_mut().find(|w| w.states == way.states) {
+                        Some(same) => same.probability += way.probability,
+                        None => modes.push(way),
+                    }
+                }
+            }
+        }
         agent.modes = modes;
     }
+}
+
+/// How far before a wall people turn: `turn_m`, or as likely `spread_m`
+/// sooner or later.
+pub(crate) fn reaches(turn_m: f64, spread_m: f64) -> Vec<f64> {
+    if spread_m <= 0.0 {
+        return vec![turn_m];
+    }
+    let near = (turn_m - spread_m).max(0.05);
+    vec![turn_m, near, turn_m + spread_m]
 }
 
 fn turned(
@@ -169,7 +190,9 @@ mod tests {
     fn a_person_walking_to_a_wall_turns_back() {
         // A wall at x = 2.35: within 0.35 m of it from x = 2.0.
         let mut f = walker();
-        turn_at_walls(&mut f, &|p, v| v.x > 0.0 && p.x > 1.95, &|_| false);
+        turn_at_walls(&mut f, &[0.35], &|p, v, _| v.x > 0.0 && p.x > 1.95, &|_| {
+            false
+        });
         let modes = &f.agents[0].modes;
         assert_eq!(modes.len(), 1);
         let end = modes[0].position_at(6.0).expect("position");
@@ -181,9 +204,12 @@ mod tests {
     fn at_a_corner_people_walk_it_goes_both_ways_they_do() {
         let mut f = walker();
         // People walk the cross corridor along x = 2 (|x - 2| < 0.3).
-        turn_at_walls(&mut f, &|p, v| v.x > 0.0 && p.x > 2.0, &|p: DVec3| {
-            (p.x - 2.0).abs() < 0.3
-        });
+        turn_at_walls(
+            &mut f,
+            &[0.35],
+            &|p, v, _| v.x > 0.0 && p.x > 2.0,
+            &|p: DVec3| (p.x - 2.0).abs() < 0.3,
+        );
         let modes = &f.agents[0].modes;
         assert_eq!(modes.len(), 2, "{modes:?}");
         for m in modes {
@@ -197,7 +223,24 @@ mod tests {
     fn a_person_walking_away_from_walls_is_left_alone() {
         let mut f = walker();
         let before = f.clone();
-        turn_at_walls(&mut f, &|p, _| p.x > 10.0, &|_| true);
+        turn_at_walls(&mut f, &[0.35, 0.55], &|p, _, _| p.x > 10.0, &|_| true);
         assert_eq!(f, before);
+    }
+
+    #[test]
+    fn where_someone_turns_is_not_certain() {
+        // A wall at x = 2.35.
+        let mut f = walker();
+        let wall = |p: DVec3, v: DVec3, reach: f64| v.x > 0.0 && p.x > 2.35 - reach;
+        turn_at_walls(&mut f, &[0.15, 0.35, 0.55], &wall, &|_| false);
+        let a = &f.agents[0];
+        assert_eq!(a.modes.len(), 3);
+        // Someone who goes on to x = 2.2 is still there at 2.8 s.
+        let risk = |x: f64| a.collision_probability(0.0, DVec3::new(x, 0.0, 0.0), 0.0, 2.8);
+        assert!(risk(2.2) > 0.3, "{}", risk(2.2));
+        let mut one = walker();
+        turn_at_walls(&mut one, &[0.55], &wall, &|_| false);
+        let p = one.agents[0].collision_probability(0.0, DVec3::new(2.2, 0.0, 0.0), 0.0, 2.8);
+        assert!(p < 0.01, "{p}");
     }
 }

@@ -57,6 +57,8 @@ pub(crate) struct Laser {
     /// radius (m) that best fits their cluster's points, instead of the
     /// points' mean pushed a fixed way from the robot.
     pub(crate) fit_m: f64,
+    /// How far off a detection is taken to be (m, standard deviation).
+    pub(crate) sigma_m: f64,
 }
 
 impl Laser {
@@ -67,6 +69,7 @@ impl Laser {
             noise_m: env_f("SENSE_NOISE_M", 0.02),
             legs: env_f("SENSE_LEGS", 0.0) > 0.0,
             fit_m: env_f("SENSE_FIT_M", 0.0),
+            sigma_m: env_f("SENSE_SIGMA_M", 0.1),
         }
     }
 
@@ -376,6 +379,7 @@ impl Senses {
     /// People found some other way at `t`, into the tracker.
     pub(crate) fn track(&mut self, detections: Vec<DVec3>, t: f64) {
         self.detections = detections;
+        let var = self.laser.sigma_m * self.laser.sigma_m;
         let batch = ObservationBatch3D {
             sensor_id: SensorId::new(0),
             sequence: self.sequence,
@@ -386,7 +390,7 @@ impl Senses {
                 .iter()
                 .map(|d| Position3DObservation {
                     position: Vector3::new(d.x, d.y, 0.0),
-                    covariance: Matrix3::from_diagonal(&Vector3::new(0.01, 0.01, 1e-4)),
+                    covariance: Matrix3::from_diagonal(&Vector3::new(var, var, 1e-4)),
                     class_label: None,
                     appearance: None,
                     score: Some(0.9),

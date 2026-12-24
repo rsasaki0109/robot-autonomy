@@ -116,14 +116,17 @@
 //!   values `8,0.3,0.35,2,1,2`, as CrowdBot's market crowds were fitted;
 //!   robot_navigation's `SpaceTimeAstar::step_aside`); `--turn-at-walls` (people's forecasts
 //!   turn where a wall is within `--turn-m`, 0.55 m, ahead of them: to a side
-//!   people have been seen walking, else back: `support/turn.rs`);
+//!   people have been seen walking, else back: `support/turn.rs`;
+//!   `--turn-spread M`, 0: as likely M sooner or M later, since nobody knows
+//!   just where someone turns);
 //!   `--horizon S` (6: how far ahead people are forecast; the planner looks
 //!   further, and after S they walk straight on, through walls too, so with
 //!   `--turn-at-walls` waiting for them to be gone looks good, again and
 //!   again); `--fit-radius
 //!   M` (0: off; a person on a scan is the centre of the circle of radius
 //!   M best through their points, not their mean pushed 0.2 m from the
-//!   robot: `support/sense.rs`); `--footprint '[[x, y], ...]'` (Nav2's
+//!   robot: `support/sense.rs`); `--det-sigma M` (0.1: how far off the tracker
+//!   takes a detection to be; less has a new track's velocity right sooner); `--footprint '[[x, y], ...]'` (Nav2's
 //!   `footprint`: the robot's outline in its own frame, checked at each
 //!   move's heading; a `{"footprint": [[x, y], ...]}` line changes it while
 //!   running, `[]` goes back to round `--radius`). On real lidar in a crowd `--gate 0.5
@@ -374,8 +377,9 @@ struct Options {
     give_way_search: bool,
     step_aside: Option<StepAside>,
     /// How near a wall ahead of them (m, from their centre) people turn.
-    turn_at_walls: Option<f64>,
+    turn_at_walls: Option<Vec<f64>>,
     fit_radius: f64,
+    det_sigma: f64,
     footprint: Option<Footprint>,
     give_way_memory: Option<std::path::PathBuf>,
     blind: Blind,
@@ -487,8 +491,9 @@ impl Options {
             turn_at_walls: args
                 .iter()
                 .any(|a| a == "--turn-at-walls")
-                .then(|| flag("--turn-m", 0.55)),
+                .then(|| turn::reaches(flag("--turn-m", 0.55), flag("--turn-spread", 0.0))),
             fit_radius: flag("--fit-radius", 0.0),
+            det_sigma: flag("--det-sigma", 0.1),
             footprint: value("--footprint")
                 .map(|s| Footprint::parse(s).expect("--footprint '[[x, y], ...]'")),
             give_way_memory: args
@@ -1040,6 +1045,7 @@ const LASER: Laser = Laser {
     noise_m: 0.0,
     legs: false,
     fit_m: 0.0,
+    sigma_m: 0.1,
 };
 
 fn main() {
@@ -1071,6 +1077,7 @@ fn main() {
         give_way_search,
         turn_at_walls,
         fit_radius,
+        det_sigma,
         mut footprint,
         give_way_memory,
         blind,
@@ -1079,6 +1086,7 @@ fn main() {
     } = options;
     let laser = Laser {
         fit_m: fit_radius,
+        sigma_m: det_sigma,
         ..LASER
     };
     let mut senses = Senses::with_tracker(laser, tracker_config(gate, accel, confirm, lost_s));
@@ -1132,7 +1140,7 @@ fn main() {
                         &config,
                         (give_way_m - search_m, lead_s),
                         &last_plan,
-                        (o, turn_at_walls.map(|m| (map, &flow, m))),
+                        (o, turn_at_walls.as_deref().map(|m| (map, &flow, m))),
                     ),
                     map,
                     o,
@@ -1266,6 +1274,9 @@ fn forecast_config(radius: f64, growth: f64, velocity_sigma: f64) -> TrackForeca
     }
 }
 
+/// The map, where people walk on it, and how far before its walls they turn (m).
+type Turn<'a> = (&'a Map, &'a flow::Flow, &'a [f64]);
+
 /// The forecast of the tracked people over `horizon_s`; with `turn`, as people
 /// who turn before the map's walls (`support/turn.rs`); with
 /// `give_way_m`, as people who stand for the robot on its last plan
@@ -1276,13 +1287,12 @@ fn tracked_forecast(
     config: &TrackForecastConfig,
     (give_way_m, lead_s): (f64, f64),
     last_plan: &[[f64; 3]],
-    (here, turn): (DVec3, Option<(&Map, &flow::Flow, f64)>),
+    (here, turn): (DVec3, Option<Turn>),
 ) -> ForecastSet {
     let mut forecast = forecast_from_tracks(people, t, horizon_s, config);
-    if let Some((map, flow, turn_m)) = turn {
-        turn::turn_at_walls(&mut forecast, &|p, v| map.wall_ahead(p, v, turn_m), &|p| {
-            flow.walked(p)
-        });
+    if let Some((map, flow, reaches_m)) = turn {
+        let ahead = |p, v, reach| map.wall_ahead(p, v, reach);
+        turn::turn_at_walls(&mut forecast, reaches_m, &ahead, &|p| flow.walked(p));
     }
     if give_way_m > 0.0 {
         give_way(&mut forecast, give_way_m, |tt| on_plan(last_plan, tt, here));
