@@ -58,8 +58,8 @@ here has run on a real robot yet.
 - **Less memory and processor time.** On that drive, navigation and
   localisation together peak at 45-46 MB against Nav2's 220-226 MB, and take
   19 % of one core against 97-104 %; with the same drive on a 100 m x 100 m
-  map, 67 MB against 992-1164 MB (517 MB with Nav2 as separate processes)
-  and 19 % against 100 %. Nav2's default bringup also runs a docking and a
+  map, 71 MB against 992-1164 MB (517 MB with Nav2 as separate processes)
+  and 20 % against 100 %. Nav2's default bringup also runs a docking and a
   route server, which the brain lacks. The brain and its ROS 2 node, both
   in Rust, are 23 MB and 11 % of it, finding the robot on the map included;
   the rest is Nav2's own map server. With the node in Python, and AMCL, it
@@ -68,8 +68,8 @@ here has run on a real robot yet.
 - **Pushed, it still knows where it is.** AMCL looks at the laser only once
   the wheels have turned, and a robot shoved by a person has moved without.
   The ROS 2 node fits every scan to the map itself: with people walking into
-  the robot in Nav2's Gazebo world it lost its place in 2 of 16 runs, both
-  times tipped right over, and found it again; with AMCL in 6, Nav2 in 8
+  the robot in Nav2's Gazebo world it lost its place in none of 16 runs;
+  Nav2 lost it in 8
   ([below](#pushed-by-a-person)).
 - **Beyond one flat map.** A quadruped up stairs to a loft and crouching
   under 0.5 m tables, four robots through one door reserving space-time, a
@@ -79,13 +79,14 @@ here has run on a real robot yet.
 
 Where it is not ahead: nothing has run on a real robot yet. In CrowdBot's
 dense market it is not significantly better than a Nav2-style navigator
-(31.5 % against 35.9 % of crossings with a contact, at 0.5 m/s), and with
-people walking in Nav2's own Gazebo world, Nav2 is faster: 55 s against 63 s
-for five goals where they give way (neither touching anyone), and 58 s
-against 72 s where they do not, in the runs that reach every goal. There
-both still touch people, this on 18 of 80 legs and Nav2 on 29 of 76 (not a
-sure difference); this reaches 77 of 80 goals, Nav2 59
-([below](#in-ros-2-in-nav2s-place)).
+(31.5 % against 35.9 % of crossings with a contact, at 0.5 m/s), and it
+still touches people who walk on regardless: in Nav2's own Gazebo world on
+15 of 80 legs (Nav2 29 of 76), and in a corridor one person fills, on 49 of
+60. It is level with Nav2 on time there, not ahead: 57 s for five goals
+against 58 s in the runs where Nav2 reaches all five (this reaches all 80
+goals of 16 runs, Nav2 59), and where people give way about 54 s against
+55 s
+([below](#looking-as-far-ahead-as-the-plan)).
 
 ## What a costmap navigator cannot do
 
@@ -856,7 +857,7 @@ Getting there took three things ([output](results/tb3_gazebo_compare.txt)):
   not change the nearest approach (0.25 m with lookahead 0.5 s), so the
   launch file leaves it off.
 
-**With people walking in it, Nav2 is faster, and both touch people**
+**With people walking in it, Nav2 was faster at first, and both touch people**
 ([output](results/tb3_people_compare.txt)). `tb3_compare.py --people`
 (`scripts/ros2/tb3_people.py`) puts three people (cylinders) in the
 same world, walking to and fro at 0.8 m/s along the corridors between
@@ -973,16 +974,47 @@ started. The same 16 starts, people who do not give way:
 |---|---:|---:|---:|---:|
 | Nav2 (as it ships) | 59/80 | 8/16 runs | 29 of 76 (133.4 s) | 86 s |
 | this brain with AMCL | 77/80 | 6/16 | 18 of 80 (24.4 s) | 78 s |
-| this brain, `localise` (the default) | **80/80** | **2/16** | 19 of 80 (29.5 s) | 78 s |
+| this brain, `localise` | **80/80** | **2/16** | 19 of 80 (29.5 s) | 78 s |
 
 In the corridor it reached 50 of 50 goals in 92 s (median of ten runs),
 with AMCL 24 of 30 in 169 s. Both times it was lost it had been tipped right
 over, and it found itself again after 12 and 33 s. It touches people no
-less, and Nav2 is still the quicker where it reaches everything (58 s
+less, and Nav2 was still the quicker where it reaches everything (58 s
 against 78 s). Among people who give way it took 70 s, no one touched
 (58-89 s, three runs); with no one about 48 s. It is the fourth version,
 chosen on these starts; two of the others tipped over more often
 ([all of them](results/tb3_people_compare.txt)).
+
+#### Looking as far ahead as the plan
+
+Where Nav2 reached all five goals it had been the quicker, 58 s against 78 s.
+At the same speed the brain went further, to and fro. People were forecast
+6 s ahead, but the planner looks further, and after the 6 s they walked
+straight on, out through the walls: waiting for them to be gone looked good,
+again and again. `nav_brain --horizon 20` (now the default of
+`tb3_brain.launch.py`) forecasts 20 s, with people turning at walls all the
+way. The same 16 starts:
+
+| 16 starts each, 5 goals | goals really reached | pose ever > 0.35 m off | tipped over | legs touching (time) | median time, all runs | on the 9 starts Nav2 finishes |
+|---|---:|---:|---:|---:|---:|---:|
+| Nav2 (as it ships) | 59/80 | 8/16 | 0 | 29 of 76 (133.4 s) | 86 s | 58 s |
+| this brain before | 80/80 | 2/16 | 2 | 19 of 80 (29.5 s) | 78 s | 73 s |
+| `--horizon 20` | 80/80 | **0/16** | 0 | 11 of 80 (11.3 s) | 56 s | |
+| and not standing by pillars (now) | **80/80** | **0/16** | 0 | 15 of 80 (19.8 s) | **57 s** | 55 s |
+
+Quicker than before (paired, p = 0.01); level with Nav2 where that finishes
+(p = 0.86), and touching on fewer legs than Nav2 (p = 0.01), not surely
+fewer than before (p = 0.6). Where people give way: 48-88 s, median 54 s in six
+runs, one leg of 30 touched (1.1 s); Nav2 took 55 s. With no one 47-53 s, as
+before; memory the same, but 71 MB on the 100 m map (67).
+
+In the corridor the robot stood still beside a pillar for up to 618 s: with
+no command better than standing it turned to where the plan is a second
+later, past the corner, and stayed so. It now turns to where the plan
+starts. Twelve runs each since: 60 of 60 goals and one tipped over with
+either forecast, 92 s with 20 s and 116 s with 6 s; the person, who fills
+the corridor, still touches it on 49 (48) of 60 legs, and it was lost in 2
+(1) of the 12, and found itself.
 
 Learning whether people give way from watching them (`nav_brain
 --learn-give-way --give-way-memory FILE`, new: did a person with the

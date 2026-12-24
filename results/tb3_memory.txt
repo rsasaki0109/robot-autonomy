@@ -140,3 +140,6 @@ What is still Nav2's own here is the map server and its manager.
 
 brain_node.py since it takes what has come every 10 ms (one run, 20 m map, with AMCL and the EKF):
 112 MB and 54 % together (before 111 MB and 111 %); brain_node.py itself 63 MB and 28 % (before 88 %).
+
+With nav_brain --horizon 20, the launch default since: 45 45 46 MB and 19 18 19 % (3 runs); on the
+100 m x 100 m map 71 MB and 20 % (container 37, 8; brain_node 29, 10; nav_brain 5, 2).

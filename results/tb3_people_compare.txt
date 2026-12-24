@@ -863,3 +863,37 @@ waits up to 0.1 s for its transform (that alone did not do: 9 legs of 10 not rea
   people seen where none is        4.6-7.1 a frame          0.0-0.1
   scan to answer, median / 95 %    0.07-0.12 / 0.44-0.61 s  0.012-0.015 / 0.021 s
 People who do not give way, starts 1-4, AMCL: 20/20 there, touching on 3 legs (5.9 s), 74 50 119 70 s.
+
+Looking as far ahead as the plan (nav_brain --horizon 20)
+---------------------------------------------------------
+People were forecast for 6 s and after that walked straight on, through walls too (position_at goes on
+at the last velocity), while the planner looks further: waiting for them to be gone looked good again
+and again. In tb3_light.py (32 starts from 700, s a run / legs touched of 160 / back and forth):
+  --horizon 6    69.5 / 27 / 29.8       --horizon 12   59.4 / 33 / 22.3
+  --horizon 9    69.5 / 23 / 26.6       --horizon 20   55.5 / 23 / 16.2
+What did not help there: forgetting lost tracks sooner (--lost-s 1: 57.6 and 62.6 s against 69.5 and 67.0,
+but --lost-s 1.5 77.1), and dropping lost tracks the laser sees through (not kept).
+Gazebo, 16 starts each, one run each; "lost": pose ever > 0.35 m off; "tipped": over 60 degrees:
+                                     there   lost   tipped   legs touching        median
+  Nav2                               59/80   8/16   0/16     29 of 76 (133.4 s)   86 s (9 full runs: 58 s)
+  brain before (--horizon 6)         80/80   2/16   2/16     19 of 80 (29.5 s)    78 s
+  --horizon 20                       80/80   0/16   0/16     11 of 80 (11.3 s)    56 s
+  the same, pillar fix (now)         80/80   0/16   0/16     15 of 80 (19.8 s)    57 s
+  s a run, now: 49 49 53 53 54 55 57 57 57 57 64 66 71 72 75 125
+  paired permutation tests, now against:   time    touching (s)   share of legs   goals there
+    Nav2                                   0.012   0.050          0.013           0.015
+    before                                 0.014   0.50           0.63            1.0
+  on the 9 starts where Nav2 reached all five: Nav2 58 s, before 73 s, now 55 s (against Nav2 p = 0.86)
+People who give way, 3 runs each: --horizon 20 48 51 57 s, none touched; now 49 72 88 s, 1 leg (1.1 s).
+No people, 3 runs each: 47 48 48 s; now 48 51 53 s.
+Memory: 45-46 MB, 18-19 % as before; 100 m map 71 MB, 20 % (before 67 MB, 19 %).
+
+One person in a corridor, first (--horizon 20, 10 runs): 45/50 there, 2 tipped, and in 2 runs it stood
+still for 122 and 618 s beside a pillar, the plan starting to its side: where no command did better than
+standing it turned to where the plan is a second later (foresee, FACE_S), past the corner, and was then
+within 0.15 rad of it. Now it turns to the first place of the plan 0.15 m off; both standstills,
+replayed, are left within 6 s. Then, 12 runs each, side by side:
+                   there   lost   tipped   legs touching       median
+  --horizon 6      60/60   1/12   1/12     48 of 60 (52.1 s)   116 s
+  --horizon 20     60/60   2/12   1/12     49 of 60 (55.5 s)   92 s
+(A first try of these ran two simulations whose clean-up stopped each other's; thrown away.)
