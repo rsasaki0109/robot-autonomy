@@ -58,8 +58,9 @@ here has run on a real robot yet.
 - **Less memory and processor time.** On that drive, navigation and
   localisation together peak at 45-46 MB against Nav2's 220-226 MB, and take
   19 % of one core against 97-104 %; with the same drive on a 100 m x 100 m
-  map, 71 MB against 992-1164 MB (517 MB with Nav2 as separate processes)
-  and 20 % against 100 %. Nav2's default bringup also runs a docking and a
+  map, 71-86 MB against 992-1164 MB (517 MB with Nav2 as separate processes)
+  and 20-22 % against 100 %. With people about it is 68-72 MB and 28-32 %
+  (Nav2 227 MB, 94 %). Nav2's default bringup also runs a docking and a
   route server, which the brain lacks. The brain and its ROS 2 node, both
   in Rust, are 23 MB and 11 % of it, finding the robot on the map included;
   the rest is Nav2's own map server. With the node in Python, and AMCL, it
@@ -68,8 +69,8 @@ here has run on a real robot yet.
 - **Pushed, it still knows where it is.** AMCL looks at the laser only once
   the wheels have turned, and a robot shoved by a person has moved without.
   The ROS 2 node fits every scan to the map itself: with people walking into
-  the robot in Nav2's Gazebo world it lost its place in none of 16 runs;
-  Nav2 lost it in 8
+  the robot in Nav2's Gazebo world it lost its place in none of 32 runs;
+  Nav2 lost it in 16
   ([below](#pushed-by-a-person)).
 - **Beyond one flat map.** A quadruped up stairs to a loft and crouching
   under 0.5 m tables, four robots through one door reserving space-time, a
@@ -81,12 +82,11 @@ Where it is not ahead: nothing has run on a real robot yet. In CrowdBot's
 dense market it is not significantly better than a Nav2-style navigator
 (31.5 % against 35.9 % of crossings with a contact, at 0.5 m/s), and it
 still touches people who walk on regardless: in Nav2's own Gazebo world on
-15 of 80 legs (Nav2 29 of 76), and in a corridor one person fills, on 49 of
-60. It is level with Nav2 on time there, not ahead: 57 s for five goals
-against 58 s in the runs where Nav2 reaches all five (this reaches all 80
-goals of 16 runs, Nav2 59), and where people give way about 54 s against
-55 s
-([below](#looking-as-far-ahead-as-the-plan)).
+28 of 160 legs (Nav2 55 of 156), and in a corridor one person fills, on 48
+of 60. It is level with Nav2 on time there, not ahead: 58 s for five goals
+against 59 s in the runs where Nav2 reaches all five (this reaches all 160
+goals of 32 runs, Nav2 120), and where people give way 57 s against 55 s
+([below](#touching-people-less)).
 
 ## What a costmap navigator cannot do
 
@@ -1000,7 +1000,7 @@ way. The same 16 starts:
 | Nav2 (as it ships) | 59/80 | 8/16 | 0 | 29 of 76 (133.4 s) | 86 s | 58 s |
 | this brain before | 80/80 | 2/16 | 2 | 19 of 80 (29.5 s) | 78 s | 73 s |
 | `--horizon 20` | 80/80 | **0/16** | 0 | 11 of 80 (11.3 s) | 56 s | |
-| and not standing by pillars (now) | **80/80** | **0/16** | 0 | 15 of 80 (19.8 s) | **57 s** | 55 s |
+| and not standing by pillars | **80/80** | **0/16** | 0 | 15 of 80 (19.8 s) | **57 s** | 55 s |
 
 Quicker than before (paired, p = 0.01); level with Nav2 where that finishes
 (p = 0.86), and touching on fewer legs than Nav2 (p = 0.01), not surely
@@ -1015,6 +1015,41 @@ starts. Twelve runs each since: 60 of 60 goals and one tipped over with
 either forecast, 92 s with 20 s and 116 s with 6 s; the person, who fills
 the corridor, still touches it on 49 (48) of 60 legs, and it was lost in 2
 (1) of the 12, and found itself.
+
+#### Touching people less
+
+Most of the people it still touched had come out from behind a pillar a
+second or so before, and their track was new: it was used from its third
+sighting (0.4 s), and its speed was then still half guessed. Others turned
+back a little before or after where the forecast had them turn. Three
+settings of `nav_brain`, now the defaults of `tb3_brain.launch.py`:
+`--confirm 1` uses a track from its first sighting; `--det-sigma 0.03`
+trusts a circle fitted to the laser to 3 cm, not 10, so that a new track
+has its speed sooner; `--turn-spread 0.3` lets people turn 0.3 m sooner or
+later than they usually do, each as likely.
+
+Chosen in a light simulator without ROS, on 192 starts: 109 of 960 legs
+touched against 164 (paired, p = 0.0008), 54 s a run against 57 s
+(p = 0.002). In Gazebo, on the 16 starts above and 16 new ones:
+
+| 32 starts, 5 goals each | goals really reached | pose ever > 0.35 m off | tipped over | legs touching (time) | median time, all runs | on the 19 starts Nav2 finishes |
+|---|---:|---:|---:|---:|---:|---:|
+| Nav2 (as it ships) | 120/160 | 16/32 | 0 | 55 of 156 (194.3 s) | 67 s | 59 s |
+| this brain before | 160/160 | 2/32 | 2 | 36 of 160 (41.4 s) | 57 s | |
+| this brain now | **160/160** | **0/32** | 1 | **28 of 160 (21.8 s)** | 58 s | 58 s |
+
+Against Nav2 it touches on fewer legs (p = 0.004). Against before the gain
+is not certain in Gazebo (p = 0.37 for legs, 0.11 for seconds): 15 to 8
+legs on the first 16 starts, 21 to 20 on the new ones. Where people give
+way: 50, 57 and 69 s, no one touched; with no one 47-48 s; in the corridor
+48 of 60 legs, as before, 60 of 60 goals, 91 s, 2 of 12 tipped over, 1
+lost. With people about it costs processor time, 28-32 % of a core against
+23 %; memory is the same.
+
+What is left is mostly people the laser has only just seen, five times a
+second. Slowing by blind corners, keeping further off, replanning more
+often and guessing where hidden people walk on to did not help
+([all of it](results/tb3_people_compare.txt)).
 
 Learning whether people give way from watching them (`nav_brain
 --learn-give-way --give-way-memory FILE`, new: did a person with the

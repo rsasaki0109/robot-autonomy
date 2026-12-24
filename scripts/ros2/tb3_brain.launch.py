@@ -82,11 +82,14 @@ import tb3_scene  # noqa: E402
 # forecast uses), and no person tracked within 0.25 m of a wall (the
 # walking people's centres come no nearer than 0.30 m; tracks 0.16-0.25 m
 # from the walls are the walls), and people on the scan as 0.2 m circles
-# fitted to their points (results/tb3_people_compare.txt).
-BRAIN_ARGS = ("--radius 0.22 --speed 0.5 --cell 0.1 --gate 0.5 --accel 1 --confirm 3 --wall-margin 0.25"
+# fitted to their points. People come out from behind pillars a second
+# before they are met: a track counts from its first sighting (--confirm 1)
+# and trusts the fit to 3 cm (--det-sigma), and people may turn 0.3 m sooner
+# or later than usual (--turn-spread; results/tb3_people_compare.txt).
+BRAIN_ARGS = ("--radius 0.22 --speed 0.5 --cell 0.1 --gate 0.5 --accel 1 --confirm 1 --wall-margin 0.25"
               " --plan-budget-ms 200 --expansions 400000 --sigma-growth 0.05 --response 0.3"
               " --limits 0.5,0,0.5,1.9 --turn-at-walls --horizon 20 --blind-lanes"
-              " --fit-radius 0.2")
+              " --fit-radius 0.2 --det-sigma 0.03 --turn-spread 0.3")
 
 # Nav2's collision monitor as `nav2_params.yaml` has it for the TB3 (an
 # "approach" zone: slow or stop 1.2 s before the footprint would meet a

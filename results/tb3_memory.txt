@@ -143,3 +143,12 @@ brain_node.py since it takes what has come every 10 ms (one run, 20 m map, with 
 
 With nav_brain --horizon 20, the launch default since: 45 45 46 MB and 19 18 19 % (3 runs); on the
 100 m x 100 m map 71 MB and 20 % (container 37, 8; brain_node 29, 10; nav_brain 5, 2).
+
+With --confirm 1 --det-sigma 0.03 --turn-spread 0.3, the launch default since. No people: 46 MB and 18 %; on
+the 100 m x 100 m map (3 runs) 86 71 71 MB, 20 21 22 % (the 86 MB is Nav2's map server as it reads the map,
+68 MB for a moment, seen in one run). With people walking (--people; nav_brain then plans round them):
+                                          peak, MB        cpu, %
+  now (2 runs)                             72 68           28 32
+  before (1 run)                           73              23
+  Nav2 (1 run, 3 of 5 goals)               227             94
+  now, 100 m x 100 m map (1 run)           90              27

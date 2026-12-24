@@ -897,3 +897,36 @@ replayed, are left within 6 s. Then, 12 runs each, side by side:
   --horizon 6      60/60   1/12   1/12     48 of 60 (52.1 s)   116 s
   --horizon 20     60/60   2/12   1/12     49 of 60 (55.5 s)   92 s
 (A first try of these ran two simulations whose clean-up stopped each other's; thrown away.)
+
+Touching people less (--confirm 1 --det-sigma 0.03 --turn-spread 0.3; before --confirm 3, 0.1, 0)
+-------------------------------------------------------------------------------------------------
+About two thirds of the 18 contacts of the 16 runs above were with people not tracked until 1 s before or
+less (out from behind a pillar); others were where people turn, a little before or after the forecast.
+Light simulator without ROS (not in this repository), 192 starts, paired permutation tests:
+                                        legs touched   touching, s/run   mean time   goals
+  before                                164 of 960     0.60              57.4 s      959/960
+  now                                   109 of 960     0.41              54.3 s      959/960   p 0.0008 0.004 0.002
+  now, hidden people walk on            99 of 960      0.42              57.8 s      955/960   (legs against now: p 0.46)
+Runs differ much between themselves (the time a plan takes feeds back): the same settings and starts gave
+34 and then 50 of 320 legs. The bound there, told everyone's place and turns: 9 of 240.
+Did not help there: slower near blind corners, a larger person radius (0.3, 0.35), accel 3 or 10, a walking
+direction learnt for new people, planning every 0.2 s, hidden tracks kept 5 s, a fit that knows which side
+of a person is hidden (62 of 480 on the first 96 starts).
+Gazebo, one run a start. Starts 1-16 as above (Nav2 and before are those runs); 17-32 new, now and before
+in turn, two simulations at once; Nav2 alone on the machine:
+                          there     lost    tipped   legs touching         median    mean
+  1-16   Nav2             59/80     8/16    0        29 of 76 (133.4 s)    86.1 s    162.0 s
+         before           80/80     0/16    0        15 of 80 (19.8 s)     57.0 s    63.4 s
+         now              80/80     0/16    0        8 of 80 (6.1 s)       55.9 s    57.3 s
+  17-32  Nav2             61/80     8/16    0        26 of 80 (60.8 s)     63.0 s    126.4 s
+         before           80/80     2/16    2        21 of 80 (21.6 s)     58.5 s    71.4 s
+         now              80/80     0/16    1        20 of 80 (15.7 s)     59.1 s    62.0 s
+  all    Nav2             120/160   16/32   0        55 of 156 (194.3 s)   67.2 s
+         before           160/160   2/32    2        36 of 160 (41.4 s)    57.4 s
+         now              160/160   0/32    1        28 of 160 (21.8 s)    58.0 s
+  paired permutation tests, all 32, now against:   time      touching (s)   legs (Nav2: share)   goals there
+    Nav2                                           <0.001    <0.001         0.004                <0.001
+    before                                         0.13      0.11           0.37                 1.0
+  on the 19 starts where Nav2 reached all five: Nav2 59.4 s, now 58.1 s (p = 0.15)
+People who give way, 3 runs: 50 57 69 s, none touched. No people, 3 runs: 47 47 48 s.
+Corridor, 12 runs: 60/60 there, 1/12 lost, 2/12 tipped, touching on 48 of 60 legs (54.6 s), median 91 s.
