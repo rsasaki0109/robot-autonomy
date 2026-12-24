@@ -87,7 +87,7 @@ import tb3_scene  # noqa: E402
 # and trusts the fit to 3 cm (--det-sigma), and people may turn 0.3 m sooner
 # or later than usual (--turn-spread; results/tb3_people_compare.txt).
 BRAIN_ARGS = ("--radius 0.22 --speed 0.5 --cell 0.1 --gate 0.5 --accel 1 --confirm 1 --wall-margin 0.25"
-              " --plan-budget-ms 200 --expansions 400000 --sigma-growth 0.05 --response 0.3"
+              " --plan-budget-ms 100 --expansions 400000 --sigma-growth 0.05 --response 0.3"
               " --limits 0.5,0,0.5,1.9 --turn-at-walls --horizon 20 --blind-lanes"
               " --fit-radius 0.2 --det-sigma 0.03 --turn-spread 0.3")
 
