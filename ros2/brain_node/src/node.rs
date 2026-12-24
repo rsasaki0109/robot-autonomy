@@ -1177,9 +1177,14 @@ impl Node {
     fn foreseen(&self, pose: Pose, plan: &[Point], now: f64, cap: Option<f64>) -> Velocity {
         let (moving, people, map) = {
             let st = lock(&self.state);
-            // Held by something while the wheels spin: as fast as it goes.
+            // Held by a wall while the wheels spin: as fast as it goes. Not by
+            // a person: it is to get away from them at once.
             let wheels = st.twist.0;
-            let goes = (wheels + st.faster).clamp(wheels.min(0.0), wheels.max(0.0));
+            let goes = if st.people.near(pose[0], pose[1]) {
+                wheels
+            } else {
+                (wheels + st.faster).clamp(wheels.min(0.0), wheels.max(0.0))
+            };
             let moving = [goes, st.turning];
             (moving, st.people.clone(), st.map.clone())
         };

@@ -25,7 +25,7 @@ const WALL_M: f64 = 0.05;
 /// the plan is this much later (s), when more than this off it (rad).
 const FACE_S: f64 = 1.0;
 const FACE_RAD: f64 = 0.15;
-/// Not with a person this near (m): someone it stands still for.
+/// Nobody is near: no person within this (m).
 const ALONE_M: f64 = 1.5;
 
 /// A map's wall cells: their indices (row by row) in order.
@@ -113,6 +113,13 @@ pub struct People {
     pub at: Vec<[f64; 4]>,
 }
 
+impl People {
+    /// Whether somebody is near: whom it stands still for, or is held by.
+    pub fn near(&self, x: f64, y: f64) -> bool {
+        self.at.iter().any(|p| (p[0] - x).hypot(p[1] - y) < ALONE_M)
+    }
+}
+
 /// (speed, turn) for now: of 9 speeds, 9 turns and 5 turns to go on with
 /// after 0.4 s, the one whose motion over 1.6 s stays nearest where the plan
 /// is, off people (walking on as they were) and off walls. `moving`: the
@@ -173,8 +180,7 @@ pub fn foresee(
             }
         }
     }
-    let near = |p: &[f64; 4]| (p[0] - x).hypot(p[1] - y) < ALONE_M;
-    if command == [0.0; 2] && moving[0].abs() < 0.05 && !people.at.iter().any(near) {
+    if command == [0.0; 2] && moving[0].abs() < 0.05 && !people.near(x, y) {
         let [px, py] = at(plan, t + FACE_S);
         let mut off = wrap((py - y).atan2(px - x) - yaw);
         if lo < 0.0 && off.abs() > FRAC_PI_2 {
