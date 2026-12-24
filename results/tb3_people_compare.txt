@@ -753,11 +753,22 @@ People who do not give way, 16 starts each, scored by the real pose ("there": SU
 - Without --turn-at-walls (starts 1-8 only): first leg 6/8 touched, 11/40 legs, 21.8 s, median
   58 s; the new set on the same 8: 2/8, 8/40, 12.1 s, 72 s.
 
-The 0.55 m suits this world: its people do turn 0.50-0.55 m from a wall. In the light simulator (24
-other starts, 120 legs) the first leg touched:
-  before 20/24    new 4/24    turning at 0.35 m 11/24    at 0.75 m 12/24    no turn forecast 15/24
-so with a distance not known beforehand, expect about half the gain on that leg. On all legs it
-mattered less: 45 before; 28, 28, 33 and 41 of 120.
+Does the 0.55 m matter, being this world's own (its people turn 0.50-0.55 m from a wall)? In the
+light simulator, not that could be seen. 48 starts not used before, 240 legs each (--blind-lanes has
+the forecast turn people into lanes seen walked too, not only back; the runs above had it):
+                       first leg touched   legs touched   touching a run   s a run
+  turning at 0.35 m         19/48             59/240          0.99 s          68
+             0.55 m         20/48             51/240          0.93 s          72
+             0.75 m         20/48             59/240          0.89 s          72
+  without --blind-lanes:
+             0.35 m         18/48             41/240          0.75 s          73
+             0.55 m         20/48             46/240          0.59 s          76
+             0.75 m         23/48             61/240          0.86 s          68
+Runs of the very same flags differ by about as much: the new set on starts 200-223 touched on 4 and
+then 7 of 24 first legs, 28 and 27 of 120 legs, and the same without --blind-lanes on 6-9 and 15-22
+over four times, which looked like a gain and was not one on the 48. On 200-223 the set before
+touched on 20 and 13 first legs and 45 and 46 legs, so what is new is better than before, and which
+turning distance is not settled by 24 starts, or 48.
 
 Elsewhere:
   world                                  there    first   legs touched   touching    s a run

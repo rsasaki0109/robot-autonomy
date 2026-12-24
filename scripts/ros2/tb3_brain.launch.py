@@ -20,8 +20,8 @@ people started at 16 different places. `foresee` follows the plan by
 playing commands forward as the robot speeds up and turns, and 0.46 m/s is
 as fast as this robot goes. Before, they were `foresee:=false
 max_speed:=0.5` and, in `BRAIN_ARGS`, `--accel 0.3 --blind-speed 0.8
---blind-run 1.0 --blind-range 1.5` for `--accel 1 --turn-at-walls`; and before that, `--radius 0.25 --speed
-0.5 --cell 0.1 --gate 0.5 --accel 0.3 --confirm 3 --wall-margin 0.15`,
+--blind-run 1.0 --blind-range 1.5` for `--accel 1 --turn-at-walls`; and
+before that, `--radius 0.25 --speed 0.5 --cell 0.1 --gate 0.5 --accel 0.3 --confirm 3 --wall-margin 0.15`,
 `reverse:=false` and `imu:=false`; `--wall-margin` was 0.15 until it
 was found keeping wall returns as people beside the robot's way.
 

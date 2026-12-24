@@ -946,9 +946,9 @@ really moves and takes the one nearest the plan and off people;
 Half the contacts of before in the same time (p = 0.04), not none.
 Against Nav2 it touched people for less time (p = 0.03); the number of
 legs does not differ surely (p = 0.18). The person is taken to turn 0.55 m
-before a wall, which is what this world's people do: in a light simulator
-(`scripts/ros2/tb3_light.py`) a wrong distance gave about half the gain on
-the first leg. Among people who give way it took 63 s (before 69 s), no one
+before a wall, which is what this world's people do; in a light simulator
+(`scripts/ros2/tb3_light.py`, 48 more starts) 0.35 or 0.75 m did no worse
+than the runs vary. Among people who give way it took 63 s (before 69 s), no one
 touched; with no one about 50 s (before 47 s). In a corridor one person
 wide it touched on fewer legs but was slower: pushed by the person, the
 robot loses its place on the map, as before.
