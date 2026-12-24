@@ -25,6 +25,8 @@ const WALL_M: f64 = 0.05;
 /// the plan is this much later (s), when more than this off it (rad).
 const FACE_S: f64 = 1.0;
 const FACE_RAD: f64 = 0.15;
+/// Not with a person this near (m): someone it stands still for.
+const ALONE_M: f64 = 1.5;
 
 /// A map's wall cells: their indices (row by row) in order.
 #[derive(Clone, Debug)]
@@ -171,7 +173,8 @@ pub fn foresee(
             }
         }
     }
-    if command == [0.0; 2] && moving[0].abs() < 0.05 {
+    let near = |p: &[f64; 4]| (p[0] - x).hypot(p[1] - y) < ALONE_M;
+    if command == [0.0; 2] && moving[0].abs() < 0.05 && !people.at.iter().any(near) {
         let [px, py] = at(plan, t + FACE_S);
         let mut off = wrap((py - y).atan2(px - x) - yaw);
         if lo < 0.0 && off.abs() > FRAC_PI_2 {

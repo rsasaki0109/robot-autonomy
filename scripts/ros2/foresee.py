@@ -16,7 +16,8 @@ TOUCH_M, KEEP_M, SPREAD_MPS = 0.08, 0.33, 0.1
 WALL_M = 0.05
 # Standing with nothing better to do than stand: turn on the spot to where the
 # plan is this much later (s), when more than this off it (rad).
-FACE_S, FACE_RAD = 1.0, 0.15
+# Not with a person nearer than ALONE_M (m): someone it stands still for.
+FACE_S, FACE_RAD, ALONE_M = 1.0, 0.15, 1.5
 
 
 class Walls:
@@ -101,7 +102,8 @@ def foresee(pose, moving, plan, t, people, walls, robot):
     # The first of those within rounding of the best, so as not to hang on it.
     k = int(np.flatnonzero(cost <= cost.min() + 1e-9)[0])
     v, w = float(c[k]), float(w1[k])
-    if v == 0.0 and w == 0.0 and abs(moving[0]) < 0.05:
+    alone = all(np.hypot(p[0] - x, p[1] - y) >= ALONE_M for p in people)
+    if v == 0.0 and w == 0.0 and abs(moving[0]) < 0.05 and alone:
         px, py = plan_at(plan, t + FACE_S)
         off = wrap(np.arctan2(py - y, px - x) - yaw)
         if lo < 0.0 and abs(off) > np.pi / 2:

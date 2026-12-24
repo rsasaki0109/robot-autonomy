@@ -5,7 +5,7 @@ use crate::params::Params;
 use brain_node::follow::{Guard, Guarded, Point, Task, Velocity};
 use brain_node::foresee::{foresee, People, Robot, Walls as WallCells};
 use brain_node::localise::{sigma, Tracker};
-use brain_node::odometry::Odometry;
+use brain_node::odometry::{Attitude, Odometry};
 use brain_node::relocalise::{scan_points, Relocaliser};
 use brain_node::tf::{yaw_of, Buffer, Transform};
 use brain_node::{carried, compose, inverse, wrap, Pose};
@@ -277,8 +277,8 @@ pub struct Node {
     correction: Mutex<Option<(Pose, f64)>>,
     /// With `localise`.
     localising: Mutex<Localising>,
-    /// Which way is up, from the IMU's accelerometer: smoothed, and when.
-    up: Mutex<([f64; 3], f64)>,
+    /// How the robot lies, with `localise` and `imu_topic`.
+    attitude: Mutex<Attitude>,
     /// One search at a time.
     fitting: Mutex<Fitting>,
     /// Going backward (with `reverse`).
@@ -357,7 +357,7 @@ impl Node {
             odometry: Mutex::default(),
             correction: Mutex::default(),
             localising: Mutex::default(),
-            up: Mutex::new(([0.0, 0.0, 1.0], f64::NEG_INFINITY)),
+            attitude: Mutex::default(),
             fitting: Mutex::new(Fitting {
                 relocalised_at: f64::NEG_INFINITY,
                 ..Fitting::default()
@@ -606,29 +606,9 @@ impl Node {
         let _ = lock(to).publish(&msg);
     }
 
-    /// Whether the robot lies over, by more than 25 degrees.
+    /// Whether the robot lies over.
     fn tipped(&self) -> bool {
-        let [x, y, z] = lock(&self.up).0;
-        z < 0.9 * (x * x + y * y + z * z).sqrt()
-    }
-
-    /// The accelerometer's reading in the robot's frame: standing, it points
-    /// up. Smoothed over a quarter second, for the knocks.
-    fn feel_up(&self, a: [f64; 3], t: f64) {
-        if a.iter().any(|v| !v.is_finite()) || a.iter().all(|v| v.abs() < 1.0) {
-            return; // none, or falling
-        }
-        let mut up = lock(&self.up);
-        let dt = t - up.1;
-        let u = if (0.0..1.0).contains(&dt) {
-            1.0 - (-dt / 0.25).exp()
-        } else {
-            1.0
-        };
-        for (was, now) in up.0.iter_mut().zip(a) {
-            *was += u * (now - *was);
-        }
-        up.1 = t;
+        lock(&self.attitude).tipped()
     }
 
     pub fn on_cloud(&self, cloud: PointCloud2) {
@@ -658,13 +638,13 @@ impl Node {
         let Some((mounted, _)) = mounted else {
             return;
         };
-        let turned = |p| mounted.apply(p)[2];
-        let rate = turned([rate.x, rate.y, rate.z]) - turned([0.0; 3]);
+        let along = |v: &geometry::Vector3| -> [f64; 3] {
+            let (v, o) = (mounted.apply([v.x, v.y, v.z]), mounted.t);
+            std::array::from_fn(|k| v[k] - o[k])
+        };
+        let (t, rate) = (seconds(&m.header.stamp), along(rate));
         if self.p.localise {
-            let (a, o) = (&m.linear_acceleration, mounted.t);
-            let a = mounted.apply([a.x, a.y, a.z]);
-            let a = std::array::from_fn(|k| a[k] - o[k]);
-            self.feel_up(a, seconds(&m.header.stamp));
+            lock(&self.attitude).turned(t, rate, along(&m.linear_acceleration));
         }
         let speed = {
             let st = lock(&self.state);
@@ -675,8 +655,12 @@ impl Node {
                 (0.0, 0.0)
             }
         };
-        let t = seconds(&m.header.stamp);
-        let went = lock(&self.odometry).turned(t, rate, speed, ODOMETRY_S);
+        let went = if self.p.localise {
+            let yaw = lock(&self.attitude).yaw();
+            lock(&self.odometry).faced(t, yaw, speed, ODOMETRY_S)
+        } else {
+            lock(&self.odometry).turned(t, rate[2], speed, ODOMETRY_S)
+        };
         let Some(([x, y, yaw], tell)) = went else {
             return;
         };
@@ -1193,7 +1177,10 @@ impl Node {
     fn foreseen(&self, pose: Pose, plan: &[Point], now: f64, cap: Option<f64>) -> Velocity {
         let (moving, people, map) = {
             let st = lock(&self.state);
-            let moving = [st.twist.0 + st.faster, st.turning];
+            // Held by something while the wheels spin: as fast as it goes.
+            let wheels = st.twist.0;
+            let goes = (wheels + st.faster).clamp(wheels.min(0.0), wheels.max(0.0));
+            let moving = [goes, st.turning];
             (moving, st.people.clone(), st.map.clone())
         };
         let Some(map) = map else {

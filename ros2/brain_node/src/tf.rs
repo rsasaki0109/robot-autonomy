@@ -65,7 +65,7 @@ pub fn yaw_of([x, y, z, w]: [f64; 4]) -> f64 {
     (2.0 * (w * z + x * y)).atan2(1.0 - 2.0 * (y * y + z * z))
 }
 
-fn unit(q: [f64; 4]) -> [f64; 4] {
+pub(crate) fn unit(q: [f64; 4]) -> [f64; 4] {
     let n = q.iter().map(|v| v * v).sum::<f64>().sqrt();
     if n < 1e-12 {
         return Transform::IDENTITY.q;
@@ -73,7 +73,7 @@ fn unit(q: [f64; 4]) -> [f64; 4] {
     q.map(|v| v / n)
 }
 
-fn times(a: [f64; 4], b: [f64; 4]) -> [f64; 4] {
+pub(crate) fn times(a: [f64; 4], b: [f64; 4]) -> [f64; 4] {
     let ([ax, ay, az, aw], [bx, by, bz, bw]) = (a, b);
     [
         aw * bx + ax * bw + ay * bz - az * by,
@@ -83,7 +83,7 @@ fn times(a: [f64; 4], b: [f64; 4]) -> [f64; 4] {
     ]
 }
 
-fn rotate(q: [f64; 4], p: [f64; 3]) -> [f64; 3] {
+pub(crate) fn rotate(q: [f64; 4], p: [f64; 3]) -> [f64; 3] {
     let r = times(
         times(q, [p[0], p[1], p[2], 0.0]),
         [-q[0], -q[1], -q[2], q[3]],
