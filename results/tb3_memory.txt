@@ -137,3 +137,6 @@ is not started. All goals reached:
   of it, 20 m map:   container (map_server, manager) 23-24, 8;  brain_node 21, 10;  nav_brain 1.5, 1
          100 m map:  container 38, 8;  brain_node 25, 9;  nav_brain 5, 2
 What is still Nav2's own here is the map server and its manager.
+
+brain_node.py since it takes what has come every 10 ms (one run, 20 m map, with AMCL and the EKF):
+112 MB and 54 % together (before 111 MB and 111 %); brain_node.py itself 63 MB and 28 % (before 88 %).

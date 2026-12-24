@@ -165,6 +165,10 @@ from foresee import Walls, foresee
 from relocalise import Relocaliser, scan_points
 
 
+# How long a scan waits for the transform of its time, at most (s).
+TF_WAIT_S = 0.1
+
+
 def wrap(a):
     return (a + math.pi) % (2 * math.pi) - math.pi
 
@@ -363,6 +367,7 @@ class Brain(LifecycleNode):
         self.map_msg = None
         self.map_sent = False
         self.lags = []
+        self.unplaced = 0  # scans the latest transform had to place
         self.seen = []  # people tracked, per frame
         self.risky = []  # plans over the risk threshold, per plan
         self.last_plan_error = None  # why the last plan failed, if it did
@@ -691,6 +696,12 @@ class Brain(LifecycleNode):
             return pose
         return compose(self.correction, pose)
 
+    def placed(self, stamp):
+        """Whether TF can say yet where the robot was at `stamp`. A scan
+        mostly comes some 10 ms before its transform; placed by the latest
+        one instead, it is out by what the robot has turned since."""
+        return self.tf.can_transform(self.map_frame, self.base_frame, Time.from_msg(stamp))
+
     def match_scan(self):
         """With `scan_match`: fit the latest scan to the map near AMCL's
         pose, and keep the correction from AMCL's pose to the fit."""
@@ -856,6 +867,7 @@ class Brain(LifecycleNode):
         last_scan = -math.inf
         last_plan = -math.inf
         last_pose, last_scan_prev = None, None
+        waited, waited_since = None, 0.0
         while rclpy.ok() and not self.stop.is_set():
             with self.lock:
                 scan, goal, m = self.scan, self.goal, self.map_msg
@@ -890,14 +902,24 @@ class Brain(LifecycleNode):
                 send({"footprint": footprint or []})
                 self.sent_footprint = footprint
                 last_plan = -math.inf
-            pose = None if scan is None else self.pose(scan.header.stamp)
-            if pose is None:
+            if scan is None:
                 time.sleep(0.01)
                 continue
             t = scan.header.stamp.sec + scan.header.stamp.nanosec * 1e-9
             if t - last_scan < 0.1 - 1e-6:
                 time.sleep(0.005)
                 continue
+            if scan is not waited:
+                waited, waited_since = scan, time.monotonic()
+            late = not self.placed(scan.header.stamp)
+            if late and time.monotonic() - waited_since < TF_WAIT_S:
+                time.sleep(0.005)
+                continue
+            pose = self.pose(scan.header.stamp)
+            if pose is None:
+                time.sleep(0.01)
+                continue
+            self.unplaced += late
             last_scan = t
             x, y, yaw = pose
             with self.lock:
@@ -974,7 +996,8 @@ class Brain(LifecycleNode):
                 self.get_logger().info(
                     f"scan to answer: median {self.lags[100]:.3f} s, 95th {self.lags[190]:.3f} s;"
                     f" people tracked: {sum(self.seen) / len(self.seen):.1f} a frame;"
-                    f" plans over the risk threshold: {sum(self.risky)} of {len(self.risky)}"
+                    f" plans over the risk threshold: {sum(self.risky)} of {len(self.risky)};"
+                    f" scans placed by the latest transform: {self.unplaced}"
                     + (
                         f"; outline guard: halved {self.outline_stops[0]}, turn only {self.outline_stops[1]},"
                         f" escaped or stood {self.outline_stops[2]} of {self.outline_stops[3]} commands"
@@ -982,7 +1005,7 @@ class Brain(LifecycleNode):
                         else ""
                     )
                 )
-                self.lags, self.seen, self.risky = [], [], []
+                self.lags, self.seen, self.risky, self.unplaced = [], [], [], 0
             if want_plan:
                 last_plan = t
                 with self.lock:
@@ -1575,10 +1598,23 @@ class Brain(LifecycleNode):
         return self.run_behaviour(handle, action, (direction * speed, 0.0, 0.0), done, progress, allowance)
 
 
+class Paced(MultiThreadedExecutor):
+    """Takes what has come every `PACE_S`. rclpy builds its whole wait set
+    anew for every wake, and a simulation's /clock alone wakes it hundreds
+    of times a second: that took 88 % of the node's time, and TF came to it
+    too late to place the scans."""
+
+    PACE_S = 0.01
+
+    def _wait_for_ready_callbacks(self, *args, **kwargs):
+        time.sleep(self.PACE_S)
+        yield from super()._wait_for_ready_callbacks(*args, **kwargs)
+
+
 def main():
     rclpy.init()
     node = Brain()
-    ex = MultiThreadedExecutor(num_threads=4)
+    ex = Paced(num_threads=4)
     ex.add_node(node)
     try:
         ex.spin()

@@ -850,4 +850,16 @@ With no people, one run each of the launch file's other ways, five goals: `ekf:=
 5/5, `localise:=false` 5/5, `collision_monitor:=true` 4/5 (the monitor froze it, as before).
 `node:=python` does not do: with these defaults it sees 4-7 people a frame where there is none, goes
 round them and ran out of time on the first leg, in 3 runs of 4 (one of the 3 with the scripts from
-before `localise`, so that is not what did it).
+before `localise`, so that is not what did it). Mended since, below.
+
+node:=python, mended
+--------------------
+rclpy builds its wait set anew for every wake, and /clock woke the node hundreds of times a second:
+88 % of its time (py-spy). Transforms reached it more than 0.1 s late, it placed the scans by an older
+one, and the map's walls, turned aside, were people. Now it takes what has come every 10 ms, and a scan
+waits up to 0.1 s for its transform (that alone did not do: 9 legs of 10 not reached in two runs).
+                                   before (4 runs)          now
+  no people, goals reached         mostly none of 5         15/15 (3 runs), 48 52 51 s
+  people seen where none is        4.6-7.1 a frame          0.0-0.1
+  scan to answer, median / 95 %    0.07-0.12 / 0.44-0.61 s  0.012-0.015 / 0.021 s
+People who do not give way, starts 1-4, AMCL: 20/20 there, touching on 3 legs (5.9 s), 74 50 119 70 s.

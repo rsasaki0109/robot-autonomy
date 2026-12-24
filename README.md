@@ -63,7 +63,7 @@ here has run on a real robot yet.
   route server, which the brain lacks. The brain and its ROS 2 node, both
   in Rust, are 23 MB and 11 % of it, finding the robot on the map included;
   the rest is Nav2's own map server. With the node in Python, and AMCL, it
-  is 111 MB and 111 %
+  is 112 MB and 54 %
   ([output](results/tb3_memory.txt), `scripts/ros2/tb3_memory.py`).
 - **Pushed, it still knows where it is.** AMCL looks at the laser only once
   the wheels have turned, and a robot shoved by a person has moved without.
@@ -642,8 +642,10 @@ python3 scripts/nav2_thor.py thor_crossings.json results.jsonl   # the simulator
 ```
 
 **The same node in Rust**, `ros2/brain_node`, takes the same parameters and
-topics and answers the same actions in 21 MB and 5-7 % of a core instead of
-61-66 MB and 85-88 %. It is a
+topics and answers the same actions in 21 MB and 5-7 % of a core (10 % when it keeps the
+robot on the map as well) instead of
+63 MB and 28 % (three times that until it, too, took what has come every
+10 ms instead of waking for each message). It is a
 workspace of its own, since it needs a ROS 2 install to build ([r2r](https://github.com/sequenceplanner/r2r);
 [its own CI](.github/workflows/ros2.yml)):
 
@@ -654,16 +656,14 @@ ros2/brain_node/target/release/brain_node --ros-args -p use_sim_time:=true ...
 ```
 
 Once built, the launch files here start it in place of `brain_node.py`
-(`node:=python` for the other, which
-with `tb3_brain.launch.py`'s present defaults sees people where there are
-none and mostly does not arrive). Held against that one: the velocities and
+(`node:=python` for the other). Held against that one: the velocities and
 the scan's fit to the map on made-up cases (`scripts/ros2/brain_node_check.py`),
 what each sends the brain from the same messages
 (`scripts/ros2/brain_node_frames.py`), and Nav2's parts below
-([output](results/nav2_dropin_check_rust.txt)). One difference is meant: a
-scan waits up to 0.1 s for the transform of its own time. It mostly comes
-some milliseconds earlier, and `brain_node.py` then places it by the
-latest transform, out by what the robot has turned since. And it can do
+([output](results/nav2_dropin_check_rust.txt)). In both a
+scan waits up to 0.1 s for the transform of its own time, which mostly comes
+some milliseconds later; placed by the latest one, it would be out by what
+the robot has turned since. The Rust one can also do
 without `robot_localization`: with `imu_topic:=/imu` it joins the wheels'
 speed (`/odom`) and the gyro's turn rate itself and publishes `odom_frame`
 -> `base_frame` (nothing else may), as far off after 17 m as the EKF was
