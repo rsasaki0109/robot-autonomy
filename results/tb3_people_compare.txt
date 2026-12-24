@@ -794,3 +794,60 @@ The new set is now tb3_brain.launch.py's default. For the one before:
   --accel 0.3 --confirm 3 --wall-margin 0.25 --plan-budget-ms 200 --expansions 400000
   --sigma-growth 0.05 --response 0.3 --limits 0.5,0,0.5,1.9 --blind-speed 0.8 --blind-run 1.0
   --blind-lanes --blind-range 1.5 --fit-radius 0.2"
+
+Keeping the robot on the map itself (ros2/brain_node, `localise:=true`), in AMCL's place
+-----------------------------------------------------------------------------------------
+The failing above, mended. AMCL looks at a scan only once the wheels have turned; a robot pushed by a
+person has moved without. The node now fits every scan (5 a second) to the map from where the
+odometry has it, searches wider the longer nothing fits, and publishes map -> odom and amcl_pose;
+AMCL is not started. The heading is the whole attitude from the IMU's gyro on three axes, righted
+by gravity, so that being tipped over does not lose it. Besides, with nobody within 1.5 m: wheels
+that spin against a wall are not taken for speed, and where standing is the best command it turns
+to the plan first (both left it standing by a wall for good). The other flags are as before.
+"lost": the pose more than 0.35 m from Gazebo's at any time; "tipped": leaning over 45 degrees.
+
+People who do not give way, 16 starts each:
+  run                there  first leg  legs touched  touching  median a run  all 5 there       lost   tipped
+  localise (now)     80/80    5/16        19/80       29.5 s       78 s      16, median 78 s    2/16    2/16
+  AMCL (before)      77/80    5/16        18/80       24.4 s       78 s      13, median 72 s    6/16    1/16
+  Nav2               59/80    9/16        29/76      133.4 s       86 s       9, median 58 s    8/16    1/16
+  s a run, localise: 57 64 65 67 67 73 73 78 78 85 85 90 91 106 129 156
+  pose off, median / 95 % / most: localise 0.04 / 0.09 / 1.66 m, AMCL 0.08 / 0.23 / 1.23, Nav2's
+  AMCL 0.64 / 1.70 / 3.68
+  paired permutation tests, p:  first leg   legs   touching   time   goals there
+  localise, AMCL                   1.0      1.0     0.69     0.52      0.25
+  localise, Nav2                   0.28     0.27    0.060    0.078     0.015
+One person in a corridor (--corridor):
+  localise, 10 runs  50/50    2/10        42/50       41.6 s       92 s      10, median 92 s    0/10    0/10
+  AMCL, 6 runs       24/30    0/6         22/29       39.7 s      169 s       2, median 82 s    5/6     2/6
+  s a run, localise: 69 91 91 92 92 92 93 93 118 139
+Elsewhere, localise: people who give way 15/15 there, none touched, 58 70 89 s (AMCL 59 63 71);
+no people 15/15, 47 48 49 s (AMCL 49 49 52), nearest a wall 0.17 m.
+- It is lost less often, and every goal was reached. It does not touch people less, nor is it quicker
+  among them: of the differences from AMCL in the room, none in this table is sure.
+- Both times it was lost it had been tipped right over; it found itself again, after 12 and 33 s.
+- In the runs where both reach everything, Nav2 is still the quicker.
+
+This is the fourth version, chosen on these same starts; the ones before, 16 starts each ("lost" and
+"tipped" as above; the corridor's runs in brackets):
+                                       there     touching      median       lost      tipped
+  v1  no spinning wheels, no turning   80/80      13.2 s        75 s         0/16      0/16
+      the same, again                  77/80      33.7 s        85 s         1/16      2/16
+      corridor                        (27/30)    (22.8 s)     (116 s)       (0/6)     (0/6)
+  v2  with both                        76/80      94.5 s        98 s         6/16      5/16
+      corridor                        (50/50)    (48.0 s)     (107 s)       (0/10)    (4/10)
+  v3  no turning near people,          74/80      44.3 s        84 s         3/16      5/16
+      three-axis heading   corridor   (48/50)    (46.1 s)     (104 s)       (1/10)    (1/10)
+  AMCL, 6 more starts (1-6)            28/30      13.1 s        86 s         2/6       0/6
+- The same version run twice differs by as much as 77 and 80 goals, 13 and 34 s of touching.
+- v2 and v3 tipped over in 15 of 52 runs, v1 in 2 of 38: near a person the wheels' speed must stand
+  as it is, and does in the version above (2 of 26).
+
+`localise:=true` is now tb3_brain.launch.py's default with the Rust node; `localise:=false` brings
+AMCL back.
+
+With no people, one run each of the launch file's other ways, five goals: `ekf:=true` 5/5, `imu:=false`
+5/5, `localise:=false` 5/5, `collision_monitor:=true` 4/5 (the monitor froze it, as before).
+`node:=python` does not do: with these defaults it sees 4-7 people a frame where there is none, goes
+round them and ran out of time on the first leg, in 3 runs of 4 (one of the 3 with the scripts from
+before `localise`, so that is not what did it).

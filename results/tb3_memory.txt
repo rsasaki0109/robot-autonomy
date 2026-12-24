@@ -128,3 +128,12 @@ brain, Rust node, all goals reached:
   20 m map (3 runs)                        54 54 55       23 22 23
   100 m x 100 m map (1 run)                145             22
 The node and nav_brain together: 22 MB and 8 % (before 22 MB and 7 %).
+
+With `localise:=true`, the launch default since: the node keeps the robot on the map itself, and AMCL
+is not started. All goals reached:
+                                          peak, MB        cpu, %
+  20 m map (3 runs)                        45 45 46       19 19 19
+  100 m x 100 m map (1 run)                 67             19
+  of it, 20 m map:   container (map_server, manager) 23-24, 8;  brain_node 21, 10;  nav_brain 1.5, 1
+         100 m map:  container 38, 8;  brain_node 25, 9;  nav_brain 5, 2
+What is still Nav2's own here is the map server and its manager.

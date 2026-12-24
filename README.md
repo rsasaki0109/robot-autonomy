@@ -53,17 +53,24 @@ here has run on a real robot yet.
   `BackUp`: `BasicNavigator`, RViz's Nav2 panel and behaviour trees drive
   it unchanged ([below](#in-ros-2-in-nav2s-place)).
 - **Quicker with nobody around too.** In Nav2's own TurtleBot3 sandbox,
-  five goals in 50 s against Nav2's 85.9 s, though nearer the walls (its
+  five goals in 48 s against Nav2's 85.9 s, though nearer the walls (its
   centre to 0.17 m, Nav2's to 0.29 m).
 - **Less memory and processor time.** On that drive, navigation and
-  localisation together peak at 51-61 MB against Nav2's 220-226 MB, and take
-  22 % of one core against 97-104 %; with the same drive on a 100 m x 100 m
-  map, 143 MB against 992-1164 MB (517 MB with Nav2 as separate processes)
-  and 24 % against 100 %. Nav2's default bringup also runs a docking and a
+  localisation together peak at 45-46 MB against Nav2's 220-226 MB, and take
+  19 % of one core against 97-104 %; with the same drive on a 100 m x 100 m
+  map, 67 MB against 992-1164 MB (517 MB with Nav2 as separate processes)
+  and 19 % against 100 %. Nav2's default bringup also runs a docking and a
   route server, which the brain lacks. The brain and its ROS 2 node, both
-  in Rust, are 22 MB and 8 % of it; the rest is Nav2's own map server and
-  AMCL. With the node in Python it is 111 MB and 111 %
+  in Rust, are 23 MB and 11 % of it, finding the robot on the map included;
+  the rest is Nav2's own map server. With the node in Python, and AMCL, it
+  is 111 MB and 111 %
   ([output](results/tb3_memory.txt), `scripts/ros2/tb3_memory.py`).
+- **Pushed, it still knows where it is.** AMCL looks at the laser only once
+  the wheels have turned, and a robot shoved by a person has moved without.
+  The ROS 2 node fits every scan to the map itself: with people walking into
+  the robot in Nav2's Gazebo world it lost its place in 2 of 16 runs, both
+  times tipped right over, and found it again; with AMCL in 6, Nav2 in 8
+  ([below](#pushed-by-a-person)).
 - **Beyond one flat map.** A quadruped up stairs to a loft and crouching
   under 0.5 m tables, four robots through one door reserving space-time, a
   drone over heads and furniture, goals in words, scanned 3D ground; and
@@ -647,7 +654,9 @@ ros2/brain_node/target/release/brain_node --ros-args -p use_sim_time:=true ...
 ```
 
 Once built, the launch files here start it in place of `brain_node.py`
-(`node:=python` for the other). Held against that one: the velocities and
+(`node:=python` for the other, which
+with `tb3_brain.launch.py`'s present defaults sees people where there are
+none and mostly does not arrive). Held against that one: the velocities and
 the scan's fit to the map on made-up cases (`scripts/ros2/brain_node_check.py`),
 what each sends the brain from the same messages
 (`scripts/ros2/brain_node_frames.py`), and Nav2's parts below
@@ -941,7 +950,7 @@ really moves and takes the one nearest the plan and off people;
 |---|---:|---:|---:|---:|---:|
 | Nav2 (as it ships) | 59/80 | 9/16 | 29 of 76 (133.4 s) | 86 s | 9, median **58 s** |
 | this brain before | 78/80 | 12/16 | 32 of 80 (48.7 s) | 75 s | 14, median 75 s |
-| this brain now (the default) | 77/80 | **5/16** | **18 of 80** (24.4 s) | 78 s | 13, median 72 s |
+| this brain after | 77/80 | **5/16** | **18 of 80** (24.4 s) | 78 s | 13, median 72 s |
 
 Half the contacts of before in the same time (p = 0.04), not none.
 Against Nav2 it touched people for less time (p = 0.03); the number of
@@ -951,7 +960,29 @@ before a wall, which is what this world's people do; in a light simulator
 than the runs vary. Among people who give way it took 63 s (before 69 s), no one
 touched; with no one about 50 s (before 47 s). In a corridor one person
 wide it touched on fewer legs but was slower: pushed by the person, the
-robot loses its place on the map, as before.
+robot lost its place on the map, as before; that is mended since:
+
+#### Pushed by a person
+
+The place on the map is now kept (`localise:=true`, the default of
+`tb3_brain.launch.py` with the Rust node): the node fits every scan to the
+map, five a second, whether the wheels have turned or not, and AMCL is not
+started. The same 16 starts, people who do not give way:
+
+| 16 starts each, 5 goals | goals really reached | pose ever > 0.35 m off | legs touching (time) | median time, all runs |
+|---|---:|---:|---:|---:|
+| Nav2 (as it ships) | 59/80 | 8/16 runs | 29 of 76 (133.4 s) | 86 s |
+| this brain with AMCL | 77/80 | 6/16 | 18 of 80 (24.4 s) | 78 s |
+| this brain, `localise` (the default) | **80/80** | **2/16** | 19 of 80 (29.5 s) | 78 s |
+
+In the corridor it reached 50 of 50 goals in 92 s (median of ten runs),
+with AMCL 24 of 30 in 169 s. Both times it was lost it had been tipped right
+over, and it found itself again after 12 and 33 s. It touches people no
+less, and Nav2 is still the quicker where it reaches everything (58 s
+against 78 s). Among people who give way it took 70 s, no one touched
+(58-89 s, three runs); with no one about 48 s. It is the fourth version,
+chosen on these starts; two of the others tipped over more often
+([all of them](results/tb3_people_compare.txt)).
 
 Learning whether people give way from watching them (`nav_brain
 --learn-give-way --give-way-memory FILE`, new: did a person with the

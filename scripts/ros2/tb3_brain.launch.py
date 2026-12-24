@@ -1,11 +1,11 @@
 """Nav2's TurtleBot3 Gazebo simulation, with `brain_node.py` in place of
 Nav2's navigation.
 
-The same world, robot, bridge, map, map_server and AMCL as Nav2's
+The same world, robot, bridge, map and map_server as Nav2's
 `tb3_simulation_launch.py headless:=True` (`nav2_bringup`), but instead of
 Nav2's planner, controller, behaviours and BT navigator the brain serves
 `navigate_to_pose` and the rest; the lifecycle manager of Nav2's
-localization brings up map_server and AMCL as there.
+localization brings up map_server as there.
 
     ros2 launch scripts/ros2/tb3_brain.launch.py brain:=target/release/examples/nav_brain
 
@@ -43,6 +43,11 @@ it instead, from the wheels' forward speed and the IMU's turn rate. With
 setups commonly have it). Held by a person, the TB3's
 wheels kept turning, and its wheel odometry's heading came round 180
 degrees while the robot stood still.
+
+The Rust node keeps the robot on the map itself, from every scan
+(`localise`), and AMCL is not started: AMCL looks only once the wheels have
+turned, and lost the robot when a person pushed it. `localise:=false`, or
+`node:=python`, brings AMCL back.
 
 The robot is `tb3_robot.py`'s waffle: its IMU joined to the body (the
 SDF leaves it lying loose), and Gazebo publishing where it really is.
@@ -125,7 +130,7 @@ MONITOR = """collision_monitor:
 # turn rate (`imu_topic`); for brain_node.py, or with ekf:=true, an EKF does.
 IMU_ON = ["'", LaunchConfiguration("imu"), "'.lower() == 'true'"]
 EKF_RUNS = [*IMU_ON, " and ('", LaunchConfiguration("node"), "' == 'python' or '", LaunchConfiguration("ekf"), "'.lower() == 'true')"]
-# localise:=true: the Rust node keeps the robot on the map, and AMCL is left out.
+# localise:=true (the default): the Rust node keeps the robot on the map, and AMCL is left out.
 OWN_PLACE = ["'", LaunchConfiguration("localise"), "'.lower() == 'true' and '", LaunchConfiguration("node"), "' != 'python'"]
 # robot_localization: odom -> base_footprint from the wheels' forward
 # speed and the IMU's turn rate (2D).
@@ -198,7 +203,7 @@ def generate_launch_description():
             DeclareLaunchArgument("lookahead_s", default_value="0.8"),
             DeclareLaunchArgument("reverse", default_value="true"),
             DeclareLaunchArgument("foresee", default_value="true"),
-            DeclareLaunchArgument("localise", default_value="false"),
+            DeclareLaunchArgument("localise", default_value="true"),
             DeclareLaunchArgument("relocalise", default_value="false"),
             DeclareLaunchArgument("slip_check", default_value="false"),
             DeclareLaunchArgument("verify_goal", default_value="false"),
