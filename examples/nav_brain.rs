@@ -116,7 +116,11 @@
 //!   values `8,0.3,0.35,2,1,2`, as CrowdBot's market crowds were fitted;
 //!   robot_navigation's `SpaceTimeAstar::step_aside`); `--turn-at-walls` (people's forecasts
 //!   turn where a wall is within `--turn-m`, 0.55 m, ahead of them: to a side
-//!   people have been seen walking, else back: `support/turn.rs`); `--fit-radius
+//!   people have been seen walking, else back: `support/turn.rs`);
+//!   `--horizon S` (6: how far ahead people are forecast; the planner looks
+//!   further, and after S they walk straight on, through walls too, so with
+//!   `--turn-at-walls` waiting for them to be gone looks good, again and
+//!   again); `--fit-radius
 //!   M` (0: off; a person on a scan is the centre of the circle of radius
 //!   M best through their points, not their mean pushed 0.2 m from the
 //!   robot: `support/sense.rs`); `--footprint '[[x, y], ...]'` (Nav2's
@@ -357,6 +361,7 @@ struct Options {
     clearance_weight: f64,
     fallback_max_risk: f64,
     lost_s: f64,
+    horizon_s: f64,
     velocity_sigma: f64,
     sigma_growth: f64,
     person_radius: f64,
@@ -467,6 +472,7 @@ impl Options {
             clearance_weight: flag("--clearance-weight", 1.0),
             fallback_max_risk: flag("--fallback-max-risk", 1.0),
             lost_s: flag("--lost-s", 2.0),
+            horizon_s: flag("--horizon", 6.0),
             velocity_sigma: flag("--velocity-sigma", 0.0),
             sigma_growth: flag("--sigma-growth", 0.15),
             person_radius: flag("--person-radius", PED_RADIUS_M),
@@ -1052,6 +1058,7 @@ fn main() {
         hard_expansions,
         wall_margin,
         lost_s,
+        horizon_s,
         velocity_sigma,
         sigma_growth,
         person_radius,
@@ -1117,11 +1124,11 @@ fn main() {
         let want_plan = v["plan"].as_bool().unwrap_or(false) && goal.is_some();
         let forecast = (want_plan || path_to.is_some()).then(|| {
             Arc::new(match v.get("people") {
-                Some(people) => given_forecast(people, t, 6.0, max_person_speed, &config),
+                Some(people) => given_forecast(people, t, horizon_s, max_person_speed, &config),
                 None => with_hidden(
                     tracked_forecast(
                         &capped(&people, max_person_speed),
-                        t,
+                        (t, horizon_s),
                         &config,
                         (give_way_m - search_m, lead_s),
                         &last_plan,
@@ -1259,19 +1266,19 @@ fn forecast_config(radius: f64, growth: f64, velocity_sigma: f64) -> TrackForeca
     }
 }
 
-/// The forecast of the tracked people over 6 s; with `turn`, as people
+/// The forecast of the tracked people over `horizon_s`; with `turn`, as people
 /// who turn before the map's walls (`support/turn.rs`); with
 /// `give_way_m`, as people who stand for the robot on its last plan
 /// (`support/give_way.rs`).
 fn tracked_forecast(
     people: &[Track3DSnapshot],
-    t: f64,
+    (t, horizon_s): (f64, f64),
     config: &TrackForecastConfig,
     (give_way_m, lead_s): (f64, f64),
     last_plan: &[[f64; 3]],
     (here, turn): (DVec3, Option<(&Map, &flow::Flow, f64)>),
 ) -> ForecastSet {
-    let mut forecast = forecast_from_tracks(people, t, 6.0, config);
+    let mut forecast = forecast_from_tracks(people, t, horizon_s, config);
     if let Some((map, flow, turn_m)) = turn {
         turn::turn_at_walls(&mut forecast, &|p, v| map.wall_ahead(p, v, turn_m), &|p| {
             flow.walked(p)

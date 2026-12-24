@@ -85,7 +85,7 @@ import tb3_scene  # noqa: E402
 # fitted to their points (results/tb3_people_compare.txt).
 BRAIN_ARGS = ("--radius 0.22 --speed 0.5 --cell 0.1 --gate 0.5 --accel 1 --confirm 3 --wall-margin 0.25"
               " --plan-budget-ms 200 --expansions 400000 --sigma-growth 0.05 --response 0.3"
-              " --limits 0.5,0,0.5,1.9 --turn-at-walls --blind-lanes"
+              " --limits 0.5,0,0.5,1.9 --turn-at-walls --horizon 20 --blind-lanes"
               " --fit-radius 0.2")
 
 # Nav2's collision monitor as `nav2_params.yaml` has it for the TB3 (an
