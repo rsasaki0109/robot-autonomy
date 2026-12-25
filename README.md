@@ -73,6 +73,11 @@ here has run on a real robot yet.
   the robot in Nav2's Gazebo world it lost its place in none of 32 runs;
   Nav2 lost it in 16
   ([below](#pushed-by-a-person)).
+- **Nobody has to tell it where it starts.** Set down anywhere on Nav2's own
+  three maps, 10 m of driving later it knew where it was in 72 of 72 tries;
+  AMCL, asked to localise globally, in 39 of 72 with Nav2's parameters.
+  Until it is sure it says so instead of guessing
+  ([below](#told-nothing-of-where-it-is)).
 - **Beyond one flat map.** A quadruped up stairs to a loft and crouching
   under 0.5 m tables, four robots through one door reserving space-time, a
   drone over heads and furniture, goals in words, scanned 3D ground; and
@@ -993,6 +998,51 @@ against 78 s). Among people who give way it took 70 s, no one touched
 (58-89 s, three runs); with no one about 48 s. It is the fourth version,
 chosen on these starts; two of the others tipped over more often
 ([all of them](results/tb3_people_compare.txt)).
+
+#### Told nothing of where it is
+
+Nav2 waits for somebody to say where the robot is (`/initialpose`). With
+`localise:=true` the Rust node finds out (`locate`, on unless
+`locate:=false`): it looks for its scan over the whole map, every free place
+and heading, and asks of each place found what the laser should have seen
+from there. Only when one place is clearly better than all others does it
+answer; otherwise it looks on as it moves, and given a goal meanwhile it
+drives slowly to where there is room. `/initialpose` still sets it. In Nav2's
+Gazebo world, with no initial pose, it reached 5 of 5 goals, twice.
+
+Against AMCL after its own `/reinitialize_global_localization`, 24 starts a
+map, the same for all: standing 3 s, once round on the spot, then driving
+([output](results/locate_compare.txt), `scripts/ros2/locate_compare.py`;
+a laser cast through the map with 1 cm of noise, no Gazebo, nobody about).
+Right is within 0.5 m and 20 degrees:
+
+| right, of 24 | after turning | after 5 m | after 10 m | wrong place given, after 10 m |
+|---|---:|---:|---:|---:|
+| `tb3_sandbox`, 3.5 m laser: this node | 7 | **24** | **24** | 0 |
+| AMCL, Nav2's parameters | **19** | 22 | 23 | 1 |
+| `depot`, 12 m laser: this node | 12 | **24** | **24** | 0 |
+| AMCL, Nav2's parameters | 4 | 7 | 7 | 17 |
+| AMCL, 20 000 particles | **17** | 18 | 20 | 4 |
+| `warehouse`, 12 m laser: this node | **10** | **23** | **24** | 0 |
+| AMCL, Nav2's parameters | 5 | 7 | 9 | 15 |
+| AMCL, 20 000 particles | 7 | 9 | 14 | 10 |
+
+Turning on the spot, AMCL is often the sooner: this node keeps quiet until it
+is sure, and a laser that sees all round sees nothing new. AMCL always gives
+some place, with a large covariance while it does not know.
+
+Then picked up and set down elsewhere, the wheels feeling nothing: when the
+scan has not fitted for 10 s the node looks over the whole map again, and
+after another 10 m was right in 65 of 72, AMCL with Nav2's parameters in 11
+of 72. In the 7 it believed a wrong place that looks much the same (4 of them
+in the sandbox, whose walls are close to symmetric).
+
+On more starts, cast the same way without ROS
+(`ros2/brain_node/examples/locate_check.rs`), some with 5 or 8 people the map
+does not know: 787 of 790 right, 3 never sure, none wrong; 222 before moving
+at all. Known limits: given another building's map with a 3.5 m laser it can
+believe a place that is not there, and in an earlier round of the comparison
+it was wrong once at the start (1 of 72; it put itself right 10 s later).
 
 #### Looking as far ahead as the plan
 
