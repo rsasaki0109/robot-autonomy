@@ -9,9 +9,13 @@
 //! ros2/brain_node/target/release/brain_node --ros-args -p use_sim_time:=true \
 //!     -p brain:=target/release/examples/nav_brain -p brain_args:="--limits 1,0,0,1.5"
 //! ```
+//!
+//! Or say only the map and the robot's radius (m), and it finds out the rest
+//! ([`found`]): `brain_node --ros-args -p map:=FILE.yaml -p radius:=0.22`.
 
 mod actions;
 mod brain;
+mod found;
 mod lifecycle;
 mod node;
 mod params;
@@ -79,7 +83,7 @@ fn publishers(ros: &mut r2r::Node, p: &Params) -> r2r::Result<Publishers> {
     } else {
         CmdVel::Plain(ros.create_publisher(&p.cmd_vel_topic, qos())?)
     };
-    let tf = match (&p.imu_topic, p.localise) {
+    let tf = match (&p.imu_topic, p.localise || p.odom_tf) {
         (Some(_), _) | (_, true) => Some(Mutex::new(
             ros.create_publisher("/tf", qos().keep_last(100))?,
         )),
@@ -125,8 +129,13 @@ fn sensors(ros: &mut r2r::Node, node: &Arc<Node>) -> r2r::Result<Vec<Poll>> {
         listen(
             ros,
             node,
-            "/odom",
-            QosProfile::default(),
+            &node.p.odom_topic,
+            // Best effort too hears whoever publishes, reliably or not.
+            if node.p.learn_speed {
+                QosProfile::sensor_data()
+            } else {
+                QosProfile::default()
+            },
             |n, m: Odometry| n.on_odom(&m),
         )?,
     ];
@@ -148,7 +157,9 @@ fn sensors(ros: &mut r2r::Node, node: &Arc<Node>) -> r2r::Result<Vec<Poll>> {
     let sensor = QosProfile::sensor_data();
     polls.push(match &node.p.cloud {
         Some(topic) => listen(ros, node, topic, sensor, |n, m: PointCloud2| n.on_cloud(m))?,
-        None => listen(ros, node, "/scan", sensor, |n, m: LaserScan| n.on_scan(m))?,
+        None => listen(ros, node, &node.p.scan_topic, sensor, |n, m: LaserScan| {
+            n.on_scan(m)
+        })?,
     });
     if let Some(topic) = &node.p.imu_topic {
         let qos = QosProfile::sensor_data().keep_last(50);
@@ -254,8 +265,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut ros = r2r::Node::create(context.clone(), "space_time_brain", "")?;
     // A spin looks at all a node has, some thirty things with the actions'
     // and services': what comes all the time has a node of its own.
-    let mut sensing = r2r::Node::create(context, "space_time_brain_sensors", "")?;
-    let params = Params::read(&ros)?;
+    let mut sensing = r2r::Node::create(context.clone(), "space_time_brain_sensors", "")?;
+    let found = match params::to_find(&ros) {
+        Some(given) => Some(found::look(context, ros.logger(), &given)?),
+        None => None,
+    };
+    let params = Params::read(&ros, found.as_ref())?;
     let publish = publishers(&mut ros, &params)?;
     let node = Arc::new(Node::new(params, ros.logger().to_owned(), publish));
 

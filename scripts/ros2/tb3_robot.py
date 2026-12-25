@@ -42,6 +42,10 @@ def robot_sdf():
     assert sdf.count(lidar) == 1 and "imu_joint" not in sdf and "<plugin" in sdf
     sdf = sdf.replace(lidar, IMU_JOINT + lidar)
     sdf = sdf.replace("<plugin", TRUTH + "<plugin", 1)
+    if top := os.environ.get("TB3_TOP"):  # a slower robot (m/s)
+        was = "<max_linear_velocity>0.46<"
+        assert sdf.count(was) == 1
+        sdf = sdf.replace(was, f"<max_linear_velocity>{float(top)}<")
     path = tempfile.mktemp(prefix="tb3_waffle_", suffix=".sdf.xacro")
     with open(path, "w") as f:
         f.write(sdf)

@@ -2,12 +2,13 @@
 //! shares, what each message changes in it, and the control loop.
 
 use crate::params::Params;
-use brain_node::follow::{Guard, Guarded, Point, Task, Velocity};
+use brain_node::follow::{Follow, Guard, Guarded, Point, Task, Velocity};
 use brain_node::foresee::{foresee, People, Robot, Walls as WallCells};
 use brain_node::localise::{sigma, Tracker};
 use brain_node::locate::{about, Answer, Locator, View};
 use brain_node::map_file;
 use brain_node::odometry::{Attitude, Odometry};
+use brain_node::pace::Pace;
 use brain_node::relocalise::{scan_points, Relocaliser};
 use brain_node::tf::{yaw_of, Buffer, Transform};
 use brain_node::{carried, compose, inverse, wrap, Pose};
@@ -236,6 +237,9 @@ pub struct State {
     pub loc_sigma: f64,
     filters: Vec<Filter>,
     slip_until: f64,
+    /// With `learn_speed`: the fastest it goes (m/s) and turns (rad/s), where
+    /// that is less than told.
+    top: [Option<f64>; 2],
     /// Commands the outline guard halved, turned only, escaped, of all.
     pub outline_stops: [usize; 4],
 }
@@ -336,6 +340,8 @@ pub struct Node {
     fitting: Mutex<Fitting>,
     /// With `locate`: the way it turns, looking for room.
     looking_round: Mutex<f64>,
+    /// With `learn_speed`: ahead and turning.
+    paces: Mutex<[Pace; 2]>,
     /// Going backward (with `reverse`).
     backing: Mutex<bool>,
     /// The map's wall cells' centres, and the map.
@@ -418,6 +424,7 @@ impl Node {
                 relocalised_at: f64::NEG_INFINITY,
                 ..Fitting::default()
             }),
+            paces: Mutex::default(),
             backing: Mutex::default(),
             walls: Mutex::default(),
             wall_cells: Mutex::default(),
@@ -453,7 +460,8 @@ impl Node {
     pub fn on_tf(&self, transforms: &[geometry::TransformStamped], fixed: bool) {
         let mut tf = lock(&self.tf);
         for t in transforms {
-            if self.p.imu_topic.is_some() && t.child_frame_id == self.p.base_frame {
+            let own = self.p.imu_topic.is_some() || self.p.odom_tf;
+            if own && t.child_frame_id == self.p.base_frame {
                 continue; // the node's own, back again
             }
             if self.p.localise && t.child_frame_id == self.p.odom_frame {
@@ -823,6 +831,13 @@ impl Node {
             }
             st.odom.push_back([seconds(&m.header.stamp), at.x, at.y]);
         }
+        let odom_on_map = st.odom_on_map;
+        drop(st);
+        if self.p.odom_tf && self.p.imu_topic.is_none() {
+            let p = &m.pose.pose;
+            let pose = [p.position.x, p.position.y, facing_of(&p.orientation)];
+            self.tell_moved(pose, &m.header.stamp, odom_on_map, true);
+        }
     }
 
     /// With `imu_topic`: the gyro's turn rate, about the robot's upright axis.
@@ -858,19 +873,26 @@ impl Node {
         let Some(([x, y, yaw], tell)) = went else {
             return;
         };
+        let odom_on_map = lock(&self.state).odom_on_map;
+        self.tell_moved([x, y, yaw], &m.header.stamp, odom_on_map, tell);
+    }
+
+    /// The robot is at (x, y, yaw) in the odometry's frame; with `tell`, to
+    /// others too, and where that frame is on the map.
+    fn tell_moved(&self, [x, y, yaw]: Pose, when: &Time, odom_on_map: Option<Pose>, tell: bool) {
         let (z, w) = (0.5 * yaw).sin_cos();
         let place = Transform {
             t: [x, y, 0.0],
             q: [0.0, 0.0, z, w],
         };
-        let at = nanos(&m.header.stamp);
+        let at = nanos(when);
         lock(&self.tf).insert(&self.p.odom_frame, &self.p.base_frame, at, place, false);
         if let Some(to) = self.publish.tf.as_ref().filter(|_| tell) {
             let frames = (&self.p.odom_frame, &self.p.base_frame);
-            let mut transforms = vec![transform_msg(frames, &m.header.stamp, [x, y, yaw])];
-            if let Some(odom_at) = lock(&self.state).odom_on_map {
+            let mut transforms = vec![transform_msg(frames, when, [x, y, yaw])];
+            if let Some(odom_at) = odom_on_map {
                 let frames = (&self.p.map_frame, &self.p.odom_frame);
-                transforms.push(transform_msg(frames, &m.header.stamp, odom_at));
+                transforms.push(transform_msg(frames, when, odom_at));
             }
             let _ = lock(to).publish(&TFMessage { transforms });
         }
@@ -978,7 +1000,8 @@ impl Node {
         runs(&cells)
     }
 
-    /// The lowest speed (m/s) the speed masks allow at (x, y), if they do limit it.
+    /// The lowest speed (m/s) the speed masks allow at (x, y), or it was found
+    /// to go at most, if either limits it.
     pub fn speed_cap(&self, x: f64, y: f64) -> Option<f64> {
         let st = lock(&self.state);
         let limit = |f: &Filter| {
@@ -992,7 +1015,8 @@ impl Node {
                 _ => None,
             }
         };
-        st.filters.iter().filter_map(limit).reduce(f64::min)
+        let limits = st.filters.iter().filter_map(limit);
+        limits.chain(st.top[0]).reduce(f64::min)
     }
 
     /// The cloud in `base_frame`, in the height band, one point per
@@ -1286,6 +1310,9 @@ impl Node {
     // --- following the plan -----------------------------------------------
 
     pub fn command(&self, [vx, vy, wz]: Velocity) {
+        if self.p.learn_speed {
+            self.learn_speed([vx, vy, wz]);
+        }
         let twist = geometry::Twist {
             linear: geometry::Vector3 {
                 x: vx,
@@ -1311,6 +1338,41 @@ impl Node {
         if let Err(e) = sent {
             log_warn!(&self.log, "velocity not sent: {e}");
         }
+    }
+
+    /// Told to go at `v`: whether it does, and if not, how fast it goes.
+    fn learn_speed(&self, [vx, vy, wz]: Velocity) {
+        let mut st = lock(&self.state);
+        let now = self.clock.now();
+        if vy != 0.0 || !st.odom_at.is_some_and(|at| now - at <= 0.5) {
+            return;
+        }
+        let mut paces = lock(&self.paces);
+        // One at a time: turning takes from the wheels' speed ahead.
+        let ahead = if wz.abs() < 0.3 { vx } else { 0.0 };
+        let turning = if vx.abs() < 0.05 { wz } else { 0.0 };
+        if let Some(v) = paces[0].saw(now, ahead, st.twist.0) {
+            log_info!(
+                &self.log,
+                "told to go {:.2} m/s it goes {v:.2}: no faster from now on",
+                vx.abs()
+            );
+            st.top[0] = Some(v);
+        }
+        if let Some(w) = paces[1].saw(now, turning, st.turning) {
+            log_info!(
+                &self.log,
+                "told to turn {:.2} rad/s it turns {w:.2}: no faster from now on",
+                wz.abs()
+            );
+            st.top[1] = Some(w);
+        }
+    }
+
+    /// The fastest it turns (rad/s).
+    fn max_turn(&self) -> f64 {
+        let learnt = lock(&self.state).top[1];
+        learnt.map_or(self.p.follow.max_turn, |w| w.min(self.p.follow.max_turn))
     }
 
     /// 20 times a second: the velocity that follows the plan, or what a
@@ -1359,10 +1421,11 @@ impl Node {
         if looks && !plan.is_empty() && away > self.p.follow.goal_tolerance {
             return self.command(self.foreseen(pose, &plan, now, cap));
         }
-        let v = self
-            .p
-            .follow
-            .velocity(&task, pose, now, cap, &mut lock(&self.backing));
+        let how = Follow {
+            max_turn: self.max_turn(),
+            ..self.p.follow
+        };
+        let v = how.velocity(&task, pose, now, cap, &mut lock(&self.backing));
         self.command(match footprint {
             Some(outline) if self.p.outline_guard && v != [0.0; 3] => {
                 self.guarded(&outline, pose, v)
@@ -1401,7 +1464,7 @@ impl Node {
         let robot = Robot {
             slowest: if how.reverse { -fastest } else { 0.0 },
             fastest,
-            turn: how.max_turn,
+            turn: self.max_turn(),
             accel: self.p.accel,
             turn_accel: self.p.turn_accel,
             radius: self.p.radius,

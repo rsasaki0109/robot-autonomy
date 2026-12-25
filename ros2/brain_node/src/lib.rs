@@ -9,6 +9,7 @@ pub mod localise;
 pub mod locate;
 pub mod map_file;
 pub mod odometry;
+pub mod pace;
 pub mod relocalise;
 pub mod tf;
 

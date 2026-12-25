@@ -9,6 +9,8 @@ on:
       - ros2/**
       - scripts/ros2/brain_node.py
       - scripts/ros2/brain_node_check.py
+      - scripts/ros2/bare_check.py
+      - scripts/ros2/locate_compare.py
       - scripts/ros2/map_file_check.py
       - scripts/ros2/relocalise.py
       - .github/workflows/ros2.yml
@@ -17,6 +19,8 @@ on:
       - ros2/**
       - scripts/ros2/brain_node.py
       - scripts/ros2/brain_node_check.py
+      - scripts/ros2/bare_check.py
+      - scripts/ros2/locate_compare.py
       - scripts/ros2/map_file_check.py
       - scripts/ros2/relocalise.py
       - .github/workflows/ros2.yml
@@ -40,7 +44,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends curl libclang-dev python3-numpy \
-            ros-jazzy-nav2-msgs ros-jazzy-sensor-msgs-py ros-jazzy-tf2-ros-py ros-jazzy-nav2-map-server python3-yaml
+            ros-jazzy-nav2-msgs ros-jazzy-sensor-msgs-py ros-jazzy-tf2-ros-py ros-jazzy-nav2-map-server python3-yaml python3-pil
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -56,6 +60,11 @@ jobs:
         run: |
           source /opt/ros/jazzy/setup.bash
           python3 ../../scripts/ros2/map_file_check.py target/release/brain_node
+      - name: Told a map and a radius, it drives robots of all sorts
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          cargo build --locked --release --manifest-path ../../Cargo.toml --example nav_brain --features navigation,perception
+          python3 ../../scripts/ros2/bare_check.py target/release/brain_node ../../target/release/examples/nav_brain
       - name: It starts and becomes active
         run: |
           source /opt/ros/jazzy/setup.bash

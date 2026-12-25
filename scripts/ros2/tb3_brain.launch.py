@@ -50,6 +50,11 @@ The Rust node keeps the robot on the map itself, from every scan
 turned, and lost the robot when a person pushed it. `localise:=false`, or
 `node:=python`, brings AMCL back.
 
+`bare:=true` tells the Rust node the map's file and the robot's radius and
+nothing else, not even that the time is simulated: it finds out the rest.
+With it, TB3_STAMPED=1 has the robot take TwistStamped, and TB3_TOP=0.2
+makes it drive no faster than that (m/s), neither of which it is told.
+
 The robot is `tb3_robot.py`'s waffle: its IMU joined to the body (the
 SDF leaves it lying loose), and Gazebo publishing where it really is.
 """
@@ -163,6 +168,8 @@ def imu_actions(sim, imu, robot_sdf):
     less the wheels' transform; and the EKF that publishes it instead."""
     with open(os.path.join(sim, "configs", "turtlebot3_waffle_bridge.yaml")) as f:
         topics = [t for t in yaml.safe_load(f) if t["topic_name"] != "tf"]
+    if os.environ.get("TB3_STAMPED") == "1":
+        next(t for t in topics if t["topic_name"] == "cmd_vel")["ros_type_name"] = "geometry_msgs/msg/TwistStamped"
     bridge_yaml = tempfile.mktemp(prefix="tb3_bridge_", suffix=".yaml")
     with open(bridge_yaml, "w") as f:
         yaml.safe_dump(topics, f)
@@ -213,6 +220,7 @@ def generate_launch_description():
             DeclareLaunchArgument("foresee", default_value="true"),
             DeclareLaunchArgument("localise", default_value="true"),
             DeclareLaunchArgument("map_server", default_value="false"),
+            DeclareLaunchArgument("bare", default_value="false"),
             DeclareLaunchArgument("relocalise", default_value="false"),
             DeclareLaunchArgument("slip_check", default_value="false"),
             DeclareLaunchArgument("verify_goal", default_value="false"),
@@ -281,6 +289,11 @@ def generate_launch_description():
                 ],
             ),
             ExecuteProcess(
+                cmd=[arg("node"), "--ros-args", "-p", f"map:={tb3_scene.map_yaml()}", "-p", "radius:=0.22"],
+                output="screen", condition=IfCondition(arg("bare")),
+            ),
+            ExecuteProcess(
+                condition=UnlessCondition(arg("bare")),
                 cmd=[
                     PythonExpression(["'/usr/bin/python3.12' if '", arg("node"), "' == 'python' else '", arg("node"), "'"]),
                     PythonExpression([f"'{os.path.join(HERE, 'brain_node.py')}' if '", arg("node"), "' == 'python' else '--ros-args'"]),
