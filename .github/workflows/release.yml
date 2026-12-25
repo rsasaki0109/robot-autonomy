@@ -1,6 +1,8 @@
 # The Rust ROS 2 node as something to download: built for both kinds of
 # computer, tried where nothing but what its README names is installed, and
-# with a tag (v*) published. A push to ros2/release only builds and tries.
+# published where that went well: with a tag (v*), or started by hand
+# (Actions > Release > Run workflow) with a version, which makes the tag.
+# A push to ros2/release only builds and tries.
 name: Release
 
 on:
@@ -11,6 +13,10 @@ on:
       - ros2/release/**
       - .github/workflows/release.yml
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Publish as (v0.1.0, say); empty: build and try only"
+        default: ""
 
 permissions:
   contents: read
@@ -84,7 +90,7 @@ jobs:
           grep -q SUCCEEDED /tmp/goal.log
 
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.version, 'v')
     needs: try
     runs-on: ubuntu-latest
     permissions:
@@ -97,6 +103,7 @@ jobs:
           merge-multiple: true
       - env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version || github.ref_name }}
         run: |
           (cd out && sha256sum *.tar.gz > SHA256SUMS && cat SHA256SUMS)
-          gh release create "$GITHUB_REF_NAME" out/* --title "brain_node $GITHUB_REF_NAME, for ROS 2 Jazzy" --notes-file ros2/release/NOTES.md
+          gh release create "$VERSION" out/* --target "$GITHUB_SHA" --title "brain_node $VERSION, for ROS 2 Jazzy" --notes-file ros2/release/NOTES.md
