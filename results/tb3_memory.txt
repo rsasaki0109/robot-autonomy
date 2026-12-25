@@ -235,3 +235,41 @@ peak, MB; cpu, % of one core                     own     pss     rss     cpu
   ALL navigation                               263.9   291.3   617.7   101.4
   ALL localisation                              55.0    62.4   146.8    16.6
   ALL together                                 318.8   353.7   764.5   118.0
+
+The lighter ROS 2 node (d15da09), same machine and day as the block above; only the node differs from "now" there.
+                                          peak, MB                  cpu, %          brain_node, %
+  20 m map, no people (3 runs)            42 45 46                  13 11 11        5.4 4.6 4.4   (before 6.6-7.1)
+  100 m x 100 m map, no people (2)        71 71                     13 13           5.1 4.9       (before 6.6-7.1)
+  people walking (32: starts 1-32)        54-71, median 60          13-21, med. 15  4.4-6.4, median 5.4 (before 6.0-9.7, 7.1)
+Of its 6.2 % in one profile without people: receiving messages 2.7 (/clock some 330 a second, the IMU 200), the
+main thread 2.8, DDS's timers 0.4, feeding the brain 0.2.
+
+now, 20 m map
+brain: 118 readings, exit 0
+peak, MB; cpu, % of one core                     own     pss     rss     cpu
+  localisation/container (map_server, amcl, manager)    23.8    29.7    49.3     6.1
+  navigation/brain_node                         21.2    25.1    40.6     4.4
+  navigation/nav_brain                           1.5     1.7     3.8     0.4
+  ALL navigation                                22.6    26.7    44.4     4.8
+  ALL localisation                              23.8    29.7    49.3     6.1
+  ALL together                                  45.7    56.5    93.6    11.0
+
+now, 100 m map
+brain: 118 readings, exit 0
+peak, MB; cpu, % of one core                     own     pss     rss     cpu
+  localisation/container (map_server, amcl, manager)    37.3    43.9    63.8     6.5
+  navigation/brain_node                         28.5    32.6    48.3     5.1
+  navigation/nav_brain                           5.5     5.7     7.7     1.8
+  ALL navigation                                34.0    38.3    56.0     6.9
+  ALL localisation                              37.3    43.9    63.8     6.5
+  ALL together                                  71.1    82.2   119.7    13.4
+
+now, people, start 1
+brain: 183 readings, exit 0
+peak, MB; cpu, % of one core                     own     pss     rss     cpu
+  localisation/container (map_server, amcl, manager)    24.4    31.4    49.5     6.6
+  navigation/brain_node                         20.9    24.2    41.1     5.6
+  navigation/nav_brain                          17.1    17.2    19.3     3.6
+  ALL navigation                                37.9    41.4    60.4     9.3
+  ALL localisation                              24.4    31.4    49.5     6.6
+  ALL together                                  61.0    70.0   109.8    15.8
