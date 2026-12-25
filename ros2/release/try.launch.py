@@ -4,7 +4,7 @@ node told the map and the robot's radius, nothing else.
     ros2 launch ./try.launch.py                  # people:=true: three walk about
                                                  # rviz:=false: without a screen
 
-It finds out where the robot is; then set a goal in RViz (`Nav2 Goal`), or
+Set a goal in RViz (`Nav2 Goal`): it finds out where it is as it drives. Or
 
     ros2 topic pub --once /goal_pose geometry_msgs/msg/PoseStamped \
         "{header: {frame_id: map}, pose: {position: {x: 1.8, y: 0.5}, orientation: {w: 1.0}}}"

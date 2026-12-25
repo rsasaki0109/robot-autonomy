@@ -28,6 +28,10 @@ Without a robot, a TurtleBot3 in Gazebo (Nav2's own simulation):
     sudo apt install ros-jazzy-nav2-bringup ros-jazzy-nav2-minimal-tb3-sim
     ros2 launch ./try.launch.py              # people:=true: three walk about
 
+Nobody has told it where it stands, so RViz shows the map without it at
+first. Give it a goal (Nav2 Goal, drag on the map): it finds its place as it
+drives.
+
 BEFORE A REAL ROBOT: this has driven robots in simulation only, none in the
 world yet. It is not a safety system. Start slow (-p max_speed:=0.2), with
 room round it and a hand on the stop button.

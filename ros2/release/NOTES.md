@@ -19,7 +19,7 @@ curl -L https://github.com/rsasaki0109/robot-autonomy/releases/latest/download/b
 source /opt/ros/jazzy/setup.bash && ros2 launch ./brain_node-jazzy-$(uname -m)/try.launch.py people:=true
 ```
 
-A TurtleBot3 in Gazebo finds out where it is; set it a goal in RViz. On a robot of your own (the last two packages are then not needed):
+That is a TurtleBot3 in Gazebo, nobody having told it where it stands, so RViz shows the map without it at first. Give it a goal (`Nav2 Goal`, drag on the map): it finds its place as it drives. On a robot of your own (the last two packages are then not needed):
 
 ```bash
 ./brain_node-jazzy-$(uname -m)/brain_node --ros-args -p map:=/path/to/map.yaml -p radius:=0.22
