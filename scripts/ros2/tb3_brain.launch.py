@@ -85,7 +85,8 @@ import tb3_scene  # noqa: E402
 # fitted to their points. People come out from behind pillars a second
 # before they are met: a track counts from its first sighting (--confirm 1)
 # and trusts the fit to 3 cm (--det-sigma), and people may turn 0.3 m sooner
-# or later than usual (--turn-spread; results/tb3_people_compare.txt).
+# or later than usual (--turn-spread; results/tb3_people_compare.txt). A plan
+# may take 100 ms: with 200 the planner, quicker since, touched more people.
 BRAIN_ARGS = ("--radius 0.22 --speed 0.5 --cell 0.1 --gate 0.5 --accel 1 --confirm 1 --wall-margin 0.25"
               " --plan-budget-ms 100 --expansions 400000 --sigma-growth 0.05 --response 0.3"
               " --limits 0.5,0,0.5,1.9 --turn-at-walls --horizon 20 --blind-lanes"

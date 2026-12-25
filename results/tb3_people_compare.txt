@@ -930,3 +930,21 @@ in turn, two simulations at once; Nav2 alone on the machine:
   on the 19 starts where Nav2 reached all five: Nav2 59.4 s, now 58.1 s (p = 0.15)
 People who give way, 3 runs: 50 57 69 s, none touched. No people, 3 runs: 47 47 48 s.
 Corridor, 12 runs: 60/60 there, 1/12 lost, 2/12 tipped, touching on 48 of 60 legs (54.6 s), median 91 s.
+
+The quicker planner (nav_brain: the same replies for half the processor time)
+Light simulator, legs touching a person of 5 a start; the same starts for each:
+                                   starts 3000-3095   3096-3287    3288-3671    together (starts)
+  before (200 ms a plan)           56 of 480          108 of 960   242 of 1920  406 of 3360 (672)  54.5 s
+  quicker, 200 ms                  73                 135          249          457                56.5 s   p 0.04 (time 0.003)
+  quicker, 100 ms (default since)  -                  123          226          349 of 2880 (576; before 350)  55.5 s (54.6)
+  quicker, replies twice as late   -                  124          -
+The last 384 starts were to decide, by a rule set before they were run: at most 5 % more legs than before.
+Why the quicker one touches more with 200 ms is not known.
+Gazebo, starts 1-32, 100 ms, one simulation at a time:
+          there     lost    tipped   legs touching         median    mean
+  1-16    80/80     0/16    0        12 of 80 (4.3 s)      58.0 s    58.4 s
+  17-32   80/80     0/16    2        15 of 80 (21.2 s)     58.6 s    62.0 s
+  all     160/160   0/32    2        27 of 160 (25.5 s)    58.3 s    60.2 s
+  against the 28 of 160 above, paired: legs p 1.0, seconds 0.86, time 0.81. 10.1 of the 25.5 s are one run's.
+  (lost: here by the place believed at the goals only)
+Not run again: people who give way, the corridor.

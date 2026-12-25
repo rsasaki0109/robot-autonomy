@@ -56,15 +56,16 @@ here has run on a real robot yet.
   five goals in 48 s against Nav2's 85.9 s, though nearer the walls (its
   centre to 0.17 m, Nav2's to 0.29 m).
 - **Less memory and processor time.** On that drive, navigation and
-  localisation together peak at 45-46 MB against Nav2's 220-226 MB, and take
-  19 % of one core against 97-104 %; with the same drive on a 100 m x 100 m
-  map, 71-86 MB against 992-1164 MB (517 MB with Nav2 as separate processes)
-  and 20-22 % against 100 %. With people about it is 68-72 MB and 28-32 %
-  (Nav2 227 MB, 94 %). Nav2's default bringup also runs a docking and a
+  localisation together peak at 46 MB against Nav2's 222-227 MB, and take
+  13-14 % of one core against 78-83 %; with the same drive on a 100 m x 100 m
+  map, 71 MB (up to 107 in the first second, as Nav2's map server reads the
+  map) against 965-1153 MB (517 MB with Nav2 as separate processes) and
+  14-15 % against 76 %. With people about it is 54-65 MB and 14-22 %
+  (Nav2 232-240 MB, 73-86 %). Nav2's default bringup also runs a docking and a
   route server, which the brain lacks. The brain and its ROS 2 node, both
-  in Rust, are 23 MB and 11 % of it, finding the robot on the map included;
+  in Rust, are 23 MB and 7-8 % of it, finding the robot on the map included;
   the rest is Nav2's own map server. With the node in Python, and AMCL, it
-  is 112 MB and 54 %
+  is 112 MB and 54 % (on an earlier, slower machine)
   ([output](results/tb3_memory.txt), `scripts/ros2/tb3_memory.py`).
 - **Pushed, it still knows where it is.** AMCL looks at the laser only once
   the wheels have turned, and a robot shoved by a person has moved without.
@@ -82,7 +83,7 @@ Where it is not ahead: nothing has run on a real robot yet. In CrowdBot's
 dense market it is not significantly better than a Nav2-style navigator
 (31.5 % against 35.9 % of crossings with a contact, at 0.5 m/s), and it
 still touches people who walk on regardless: in Nav2's own Gazebo world on
-28 of 160 legs (Nav2 55 of 156), and in a corridor one person fills, on 48
+27 of 160 legs (Nav2 55 of 156), and in a corridor one person fills, on 48
 of 60. It is level with Nav2 on time there, not ahead: 58 s for five goals
 against 59 s in the runs where Nav2 reaches all five (this reaches all 160
 goals of 32 runs, Nav2 120), and where people give way 57 s against 55 s
@@ -1036,15 +1037,28 @@ touched against 164 (paired, p = 0.0008), 54 s a run against 57 s
 |---|---:|---:|---:|---:|---:|---:|
 | Nav2 (as it ships) | 120/160 | 16/32 | 0 | 55 of 156 (194.3 s) | 67 s | 59 s |
 | this brain before | 160/160 | 2/32 | 2 | 36 of 160 (41.4 s) | 57 s | |
-| this brain now | **160/160** | **0/32** | 1 | **28 of 160 (21.8 s)** | 58 s | 58 s |
+| with those three | **160/160** | **0/32** | 1 | 28 of 160 (21.8 s) | 58 s | 58 s |
+| this brain now (quicker, below) | **160/160** | 0/32 at the goals | 2 | **27 of 160 (25.5 s)** | 58 s | |
 
 Against Nav2 it touches on fewer legs (p = 0.004). Against before the gain
 is not certain in Gazebo (p = 0.37 for legs, 0.11 for seconds): 15 to 8
 legs on the first 16 starts, 21 to 20 on the new ones. Where people give
 way: 50, 57 and 69 s, no one touched; with no one 47-48 s; in the corridor
 48 of 60 legs, as before, 60 of 60 goals, 91 s, 2 of 12 tipped over, 1
-lost. With people about it costs processor time, 28-32 % of a core against
-23 %; memory is the same.
+lost.
+
+**The same for less processor time.** That cost processor time, so the
+planner now drops a move that cannot better what it has before working out
+the risk of it, and works out where people are at a time once. On 1765
+recorded frames, with no limit on time, every reply is the same, for half
+of the processor time (12.6 to 6.2 % of a core). On its own that was no
+gain: with the same 200 ms a plan the light simulator's robot touched
+people on 457 of 3360 legs against 406 (p = 0.04; why is not known). With
+100 ms (`--plan-budget-ms 100`, now the default) it is 349 of 2880 against
+350, and in Gazebo 27 of 160 against 28. All of navigation and
+localisation takes 14-22 % of a core with people about, median 17, against
+21-23 % before on the same machine
+([output](results/tb3_memory.txt)).
 
 What is left is mostly people the laser has only just seen, five times a
 second. Slowing by blind corners, keeping further off, replanning more
