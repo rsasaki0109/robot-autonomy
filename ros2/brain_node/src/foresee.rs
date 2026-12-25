@@ -146,7 +146,8 @@ pub fn foresee(
     let gaps = walls.around(x, y, fastest * STEPS as f64 * STEP_S, widest);
     let ahead: [f64; STEPS] = std::array::from_fn(|k| (k + 1) as f64 * STEP_S);
     let on_plan = ahead.map(|a| at(plan, t + a));
-    let cost_of = |c: f64, w1: f64, w2: f64| {
+    // Infinite once it is `most_cost` or more, as it only grows.
+    let cost_of = |c: f64, w1: f64, w2: f64, most_cost: f64| {
         let ([mut v, mut w], mut cost) = (moving, 0.0);
         let (mut x, mut y, mut yaw) = (x, y, yaw);
         for (k, (ahead, [px, py])) in ahead.iter().zip(on_plan).enumerate() {
@@ -170,15 +171,19 @@ pub fn foresee(
                 cost += WALL * STEP_S;
             }
             cost += NEAR_WALL * (WALL_M - off).max(0.0);
+            if cost >= most_cost {
+                return f64::INFINITY;
+            }
         }
         cost + 0.002 * w1.abs() + 0.002 * (c - moving[0]).abs()
     };
     let (mut best, mut command) = (f64::INFINITY, [0.0; 2]);
     for (c, w1) in (0..81).map(|k| (speed(k / 9), turn(k % 9))) {
         for w2 in (0..9).step_by(2).map(turn) {
-            let cost = cost_of(c, w1, w2);
             // Not for a difference that is only rounding.
-            if cost < best - 1e-9 {
+            let most_cost = best - 1e-9;
+            let cost = cost_of(c, w1, w2, most_cost);
+            if cost < most_cost {
                 (best, command) = (cost, [c, w1]);
             }
         }

@@ -19,7 +19,7 @@ use r2r::{log_info, log_warn, Publisher};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering::SeqCst};
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 /// CostmapFilterInfo's types.
@@ -263,7 +263,30 @@ struct Fitting {
     relocalised_at: f64,
 }
 
+/// Wakes whoever waits for what has come since they last looked.
+#[derive(Default)]
+pub struct Bell {
+    rung: Mutex<bool>,
+    ring: Condvar,
+}
+
+impl Bell {
+    pub fn ring(&self) {
+        *lock(&self.rung) = true;
+        self.ring.notify_one();
+    }
+
+    /// Until it rings, or has rung since the last wait; `at_most` this long.
+    pub fn wait(&self, at_most: Duration) {
+        let rung = lock(&self.rung);
+        let waited = self.ring.wait_timeout_while(rung, at_most, |r| !*r);
+        *waited.unwrap_or_else(PoisonError::into_inner).0 = false;
+    }
+}
+
 pub struct Node {
+    /// Rung at every scan or cloud.
+    pub scanned: Bell,
     pub p: Params,
     pub log: String,
     pub clock: Clock,
@@ -347,6 +370,7 @@ impl Node {
             sim: p.use_sim_time.then(AtomicI64::default),
         };
         Self {
+            scanned: Bell::default(),
             p,
             log,
             clock,
@@ -475,6 +499,7 @@ impl Node {
     pub fn on_scan(&self, scan: LaserScan) {
         let scan = Arc::new(scan);
         lock(&self.state).seen = Some(Seen::Scan(scan.clone()));
+        self.scanned.ring();
         if self.p.localise {
             lock(&self.localising).next = Some(scan.clone());
         }
@@ -613,6 +638,7 @@ impl Node {
 
     pub fn on_cloud(&self, cloud: PointCloud2) {
         lock(&self.state).seen = Some(Seen::Cloud(Arc::new(cloud)));
+        self.scanned.ring();
     }
 
     pub fn on_odom(&self, m: &r2r::nav_msgs::msg::Odometry) {

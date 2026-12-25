@@ -176,6 +176,9 @@ pub fn servers(ros: &mut r2r::Node, node: &Arc<Node>) -> r2r::Result<Vec<Poll>> 
     ])
 }
 
+/// A goal's progress is told every so many pauses, 10 times a second.
+const TOLD: usize = 5;
+
 fn pause() {
     std::thread::sleep(Wall::from_millis(20));
 }
@@ -301,6 +304,7 @@ fn drive_to(
     let max_speed = node.p.follow.max_speed.max(1e-6);
     let last = goals.len() == 1;
     let mut moved = 0; // relocalised at the goal, times
+    let mut rounds = 0_usize;
     let mut task = node.set_goal(Some([gx, gy]), gyaw);
     loop {
         pause();
@@ -337,13 +341,16 @@ fn drive_to(
             left_m += leg;
             left_s += leg / max_speed;
         }
-        tell(Progress {
-            pose,
-            taken_s: now - start,
-            left_s,
-            left_m,
-            poses_left: goals.len(),
-        });
+        if rounds.is_multiple_of(TOLD) {
+            tell(Progress {
+                pose,
+                taken_s: now - start,
+                left_s,
+                left_m,
+                poses_left: goals.len(),
+            });
+        }
+        rounds += 1;
         let d = (gx - pose[0]).hypot(gy - pose[1]);
         if !last {
             if d <= node.p.through_tolerance {
@@ -494,6 +501,7 @@ fn follow(node: &Node, g: &Goal<FollowPath::Action>) -> End {
         st.plan = Arc::new(timed);
     }
     let (mut progress_at, mut progress) = (node.clock.now(), pose);
+    let mut rounds = 0_usize;
     loop {
         pause();
         let (stale, twist) = {
@@ -513,10 +521,13 @@ fn follow(node: &Node, g: &Goal<FollowPath::Action>) -> End {
             continue;
         };
         let d = (gx - pose[0]).hypot(gy - pose[1]);
-        let _ = g.goal.publish_feedback(FollowPath::Feedback {
-            distance_to_goal: d as f32,
-            speed: twist.0.hypot(twist.1) as f32,
-        });
+        if rounds.is_multiple_of(TOLD) {
+            let _ = g.goal.publish_feedback(FollowPath::Feedback {
+                distance_to_goal: d as f32,
+                speed: twist.0.hypot(twist.1) as f32,
+            });
+        }
+        rounds += 1;
         let there = d <= node.p.follow.goal_tolerance;
         if there
             && (!node.p.use_goal_yaw

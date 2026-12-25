@@ -157,6 +157,10 @@ fn fitted(
     (pull_m, pull_rad): (f64, f64),
 ) -> Pose {
     let mut best = (f64::INFINITY, told);
+    // The first place looked for is `told` itself among others: nothing worse
+    // can win, and most places are given up after a few points.
+    let base: Vec<_> = placed(points, told).collect();
+    let bound = map.cost(&base, [0.0; 2]);
     for (step_m, step_rad, wm, wr) in [
         (0.05, 0.035, reach_m, reach_rad),
         (0.01, 0.0117, 0.04, 0.0235),
@@ -171,9 +175,10 @@ fn fitted(
                 for &dy in &offs {
                     let (x, y) = (cx + dx, cy + dy);
                     let far = (x - told[0]).powi(2) + (y - told[1]).powi(2);
-                    let cost = map.cost(&base, [dx, dy]) + pull_m * far + off;
-                    if cost < best.0 {
-                        best = (cost, [x, y, yaw]);
+                    let whole = |cost: f64| cost + pull_m * far + off;
+                    let worth = |cost| whole(cost) < best.0 && whole(cost) <= bound;
+                    if let Some(cost) = map.cost_within(&base, [dx, dy], worth) {
+                        best = (whole(cost), [x, y, yaw]);
                     }
                 }
             }

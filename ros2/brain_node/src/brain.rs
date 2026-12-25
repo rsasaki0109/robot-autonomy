@@ -58,7 +58,11 @@ impl Brain {
                 while !thinking.stop.load(SeqCst) {
                     match thinking.step() {
                         Ok(true) => {}
-                        Ok(false) => std::thread::sleep(Duration::from_millis(5)),
+                        // A scan is there, its transform about to come.
+                        Ok(false) if thinking.waiting.is_some() => {
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                        Ok(false) => thinking.node.scanned.wait(Duration::from_millis(50)),
                         Err(e) => {
                             if !thinking.stop.load(SeqCst) {
                                 log_error!(&thinking.node.log, "the brain ended: {e}");

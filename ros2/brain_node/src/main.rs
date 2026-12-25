@@ -34,6 +34,8 @@ const CONTROL_S: f64 = 0.05;
 const TICK: Duration = Duration::from_millis(10);
 /// Spins a tick at most, while messages keep coming.
 const SPINS: usize = 10;
+/// Goals, the map, services and parameters are looked for every so many ticks.
+const SELDOM: usize = 4;
 
 fn latched() -> QosProfile {
     QosProfile::default()
@@ -107,36 +109,20 @@ fn publishers(ros: &mut r2r::Node, p: &Params) -> r2r::Result<Publishers> {
 /// The costmap filters' mask topics found and not yet listened to.
 type NewMasks = Rc<RefCell<Vec<String>>>;
 
-fn subscriptions(
-    ros: &mut r2r::Node,
-    node: &Arc<Node>,
-    masks: &NewMasks,
-) -> r2r::Result<Vec<Poll>> {
-    let qos = QosProfile::default;
-    let many = || QosProfile::default().keep_last(100);
+/// What tells where the robot is and what it sees, many times a second.
+fn sensors(ros: &mut r2r::Node, node: &Arc<Node>) -> r2r::Result<Vec<Poll>> {
+    let many = QosProfile::default().keep_last(100);
     let mut polls = vec![
-        listen(ros, node, "/tf", many(), |n, m: TFMessage| {
+        listen(ros, node, "/tf", many, |n, m: TFMessage| {
             n.on_tf(&m.transforms, false)
         })?,
         listen(
             ros,
             node,
-            "/tf_static",
-            many().transient_local(),
-            |n, m: TFMessage| n.on_tf(&m.transforms, true),
+            "/odom",
+            QosProfile::default(),
+            |n, m: Odometry| n.on_odom(&m),
         )?,
-        listen(ros, node, "/map", latched(), Node::on_map)?,
-        listen(ros, node, "/odom", qos(), |n, m: Odometry| n.on_odom(&m))?,
-        listen(
-            ros,
-            node,
-            "/goal_pose",
-            qos(),
-            |n, m: geometry::PoseStamped| n.on_goal_pose(&m),
-        )?,
-        listen(ros, node, "footprint", qos(), |n, m: geometry::Polygon| {
-            n.on_footprint(&m)
-        })?,
     ];
     if node.p.use_sim_time {
         let qos = QosProfile::sensor_data().keep_last(1);
@@ -162,6 +148,36 @@ fn subscriptions(
         let qos = QosProfile::sensor_data().keep_last(50);
         polls.push(listen(ros, node, topic, qos, |n, m: Imu| n.on_imu(&m))?);
     }
+    Ok(polls)
+}
+
+fn subscriptions(
+    ros: &mut r2r::Node,
+    node: &Arc<Node>,
+    masks: &NewMasks,
+) -> r2r::Result<Vec<Poll>> {
+    let qos = QosProfile::default;
+    let many = || QosProfile::default().keep_last(100);
+    let mut polls = vec![
+        listen(
+            ros,
+            node,
+            "/tf_static",
+            many().transient_local(),
+            |n, m: TFMessage| n.on_tf(&m.transforms, true),
+        )?,
+        listen(ros, node, "/map", latched(), Node::on_map)?,
+        listen(
+            ros,
+            node,
+            "/goal_pose",
+            qos(),
+            |n, m: geometry::PoseStamped| n.on_goal_pose(&m),
+        )?,
+        listen(ros, node, "footprint", qos(), |n, m: geometry::Polygon| {
+            n.on_footprint(&m)
+        })?,
+    ];
     if node.p.localisation_padding > 0.0 {
         polls.push(listen(
             ros,
@@ -215,18 +231,35 @@ fn every(node: &Arc<Node>, period: f64, what: fn(&Node)) {
     });
 }
 
+/// Hand on all that has come for `ros`.
+fn take(ros: &mut r2r::Node, polls: &mut [Poll]) {
+    for _ in 0..SPINS {
+        ros.spin_once(Duration::ZERO); // at most one message of each
+        if !polls.iter_mut().fold(false, |any, poll| poll() | any) {
+            break;
+        }
+    }
+}
+
 fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let mut ros = r2r::Node::create(r2r::Context::create()?, "space_time_brain", "")?;
+    let context = r2r::Context::create()?;
+    let mut ros = r2r::Node::create(context.clone(), "space_time_brain", "")?;
+    // A spin looks at all a node has, some thirty things with the actions'
+    // and services': what comes all the time has a node of its own.
+    let mut sensing = r2r::Node::create(context, "space_time_brain_sensors", "")?;
     let params = Params::read(&ros)?;
     let publish = publishers(&mut ros, &params)?;
     let node = Arc::new(Node::new(params, ros.logger().to_owned(), publish));
 
+    let mut sensed = sensors(&mut sensing, &node)?;
     let masks = NewMasks::default();
     let mut polls = subscriptions(&mut ros, &node, &masks)?;
     polls.extend(actions::servers(&mut ros, &node)?);
     polls.extend(lifecycle::servers(&mut ros, &node)?);
     let (parameters, _changes) = ros.make_parameter_handler()?;
     let mut parameters = std::pin::pin!(parameters);
+    // r2r listens to /clock too, for clocks of its own that nothing here reads.
+    ros.get_time_source().disable_sim_time();
     if node.p.cloud.is_none() && node.p.relocalise {
         every(&node, 0.25, Node::check_localisation);
     }
@@ -236,23 +269,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut next = node.clock.now();
     let mut tick = Instant::now();
-    loop {
+    for ticks in 0.. {
         // Not woken by each message: what has come, every 10 ms. A spin costs
         // the same for one message as for one of every topic, and a
         // simulation's /clock alone has hundreds a second.
         std::thread::sleep(TICK.saturating_sub(tick.elapsed()));
         tick = Instant::now();
-        for _ in 0..SPINS {
-            ros.spin_once(Duration::ZERO); // at most one message of each
-            let more = polls.iter_mut().fold(false, |any, poll| poll() | any);
-            if !more {
-                break;
-            }
+        take(&mut sensing, &mut sensed);
+        if ticks % SELDOM == 0 {
+            take(&mut ros, &mut polls);
+            let _ = parameters.as_mut().now_or_never();
         }
         if node.p.localise {
             node.localise();
         }
-        let _ = parameters.as_mut().now_or_never();
         for topic in masks.take() {
             let mask = topic.clone();
             polls.push(listen(
@@ -271,6 +301,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             next = f64::max(next + CONTROL_S, now).min(now + CONTROL_S);
         }
     }
+    Ok(())
 }
 
 fn main() {

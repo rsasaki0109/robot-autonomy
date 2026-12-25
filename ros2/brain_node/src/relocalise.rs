@@ -79,8 +79,9 @@ impl Relocaliser {
     }
 
     fn distance(&self, x: f64, y: f64) -> f64 {
-        let i = ((x - self.origin[0]) / self.res).floor();
-        let j = ((y - self.origin[1]) / self.res).floor();
+        // On the map neither is negative, and `as` below rounds them down.
+        let i = (x - self.origin[0]) / self.res;
+        let j = (y - self.origin[1]) / self.res;
         if i < 0.0 || j < 0.0 || i >= self.width as f64 || j >= self.height as f64 {
             return f64::from(FAR_MM) / 1000.0;
         }
@@ -95,8 +96,29 @@ impl Relocaliser {
 
     /// The mean distance to a wall, each at most twice `TOL_M`.
     pub(crate) fn cost(&self, points: &[[f64; 2]], by: [f64; 2]) -> f64 {
-        let far = |p: &[f64; 2]| self.distance(p[0] + by[0], p[1] + by[1]).min(2.0 * TOL_M);
-        points.iter().map(far).sum::<f64>() / points.len() as f64
+        self.cost_within(points, by, |_| true)
+            .unwrap_or(f64::INFINITY)
+    }
+
+    /// [`Self::cost`], or None once what it comes to at least is not `worth`
+    /// going on for: asked every 16 points, as the cost only grows.
+    pub(crate) fn cost_within(
+        &self,
+        points: &[[f64; 2]],
+        by: [f64; 2],
+        worth: impl Fn(f64) -> bool,
+    ) -> Option<f64> {
+        let n = points.len() as f64;
+        let mut sum = 0.0;
+        for some in points.chunks(16) {
+            for p in some {
+                sum += self.distance(p[0] + by[0], p[1] + by[1]).min(2.0 * TOL_M);
+            }
+            if !worth(sum / n) {
+                return None;
+            }
+        }
+        Some(sum / n)
     }
 
     /// The pose near `pose` the points fit best, and its fit: coarse then fine.
