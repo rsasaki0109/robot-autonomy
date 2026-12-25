@@ -956,3 +956,13 @@ reached, and not surely more legs touched than the 27 above.
   17-32   80/80     0/16    1        16 of 80 (18.3 s)     58.6 s    65.9 s
   all     160/160   0/32    1        28 of 160 (23.5 s)    58.2 s    61.6 s
   against the 27, paired: legs p 1.0, seconds 0.84, time 0.81.
+
+The node reading the map itself (own) against Nav2's map_server (srv), Gazebo, starts 1-64, paired, one
+simulation at a time. Rule set before 1-32: at most 2 more unfinished runs, not surely more legs touched. Tipping
+was noticed after them; rule set before 33-64: at most 2 more runs tipped.
+                 there     tipped   legs touching          median    MB, cpu (median)
+   1-32 own     160/160   5/32     24 of 160 (21.5 s)     58.8 s    37  10.2 %
+   1-32 srv     160/160   0/32     22 of 160 (18.7 s)     56.6 s    60  15.9 %
+  33-64 own     158/160   2/32     19 of 160 (45.2 s)     56.7 s    37  9.9 %
+  33-64 srv     160/160   1/32     23 of 160 (20.0 s)     60.3 s    59  16.9 %
+  Tipped in all: 7 of 64 against 1 (p 0.06); with 32 earlier runs each, 10 of 96 against 2 (p 0.03).

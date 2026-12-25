@@ -34,7 +34,7 @@ PARAMS = "/opt/ros/jazzy/share/nav2_bringup/params/nav2_params.yaml"
 STAGES = ("stood", "turned", "driven 2 m", "driven 5 m", "driven 10 m")
 AFTER = tuple(f"carried off, {s}" for s in STAGES)
 STEP = 0.05  # s of its time
-SPEED = float(os.environ.get("SPEED", 4))  # times real time
+SPEED = float(os.environ.get("SPEED", 1))  # times real time; faster, AMCL with many particles falls behind
 
 
 def compose(a, b):

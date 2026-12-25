@@ -1,11 +1,12 @@
 """Nav2's TurtleBot3 Gazebo simulation, with `brain_node.py` in place of
 Nav2's navigation.
 
-The same world, robot, bridge, map and map_server as Nav2's
+The same world, robot, bridge and map as Nav2's
 `tb3_simulation_launch.py headless:=True` (`nav2_bringup`), but instead of
 Nav2's planner, controller, behaviours and BT navigator the brain serves
-`navigate_to_pose` and the rest; the lifecycle manager of Nav2's
-localization brings up map_server as there.
+`navigate_to_pose` and the rest; the Rust
+node reads the map's file itself. `map_server:=true` brings up Nav2's
+map_server, as do AMCL and `brain_node.py`, which need it.
 
     ros2 launch scripts/ros2/tb3_brain.launch.py brain:=target/release/examples/nav_brain
 
@@ -211,7 +212,7 @@ def generate_launch_description():
             DeclareLaunchArgument("reverse", default_value="true"),
             DeclareLaunchArgument("foresee", default_value="true"),
             DeclareLaunchArgument("localise", default_value="true"),
-            DeclareLaunchArgument("map_server", default_value="true"),
+            DeclareLaunchArgument("map_server", default_value="false"),
             DeclareLaunchArgument("relocalise", default_value="false"),
             DeclareLaunchArgument("slip_check", default_value="false"),
             DeclareLaunchArgument("verify_goal", default_value="false"),

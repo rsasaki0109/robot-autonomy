@@ -56,16 +56,15 @@ here has run on a real robot yet.
   five goals in 48 s against Nav2's 85.9 s, though nearer the walls (its
   centre to 0.17 m, Nav2's to 0.29 m).
 - **Less memory and processor time.** On that drive, navigation and
-  localisation together peak at 42-46 MB against Nav2's 222-227 MB, and take
-  11-13 % of one core against 78-83 %; with the same drive on a 100 m x 100 m
-  map, 71 MB (up to 107 in the first second, as Nav2's map server reads the
-  map) against 965-1153 MB (517 MB with Nav2 as separate processes) and
-  13 % against 76 %. With people about it is 54-71 MB and 13-21 %
+  localisation together peak at 23 MB against Nav2's 222-227 MB, and take
+  5-6 % of one core against 78-83 %; with the same drive on a 100 m x 100 m
+  map, 26-31 MB against 965-1153 MB (517 MB with Nav2 as separate processes)
+  and 6-7 % against 76 %. With people about it is 31-52 MB and 7-18 %
   (Nav2 232-240 MB, 73-86 %). Nav2's default bringup also runs a docking and a
-  route server, which the brain lacks. The brain and its ROS 2 node, both
-  in Rust, are 19-23 MB and 5-6 % of it, finding the robot on the map included;
-  the rest is Nav2's own map server. With the node in Python, and AMCL, it
-  is 112 MB and 54 % (on an earlier, slower machine)
+  route server, which the brain lacks. That is the brain and its ROS 2 node,
+  both in Rust, reading the map and finding the robot on it included; with
+  Nav2's own map server beside them, 42-46 MB and 11-13 %. With the node in
+  Python, and AMCL, it is 112 MB and 54 % (on an earlier, slower machine)
   ([output](results/tb3_memory.txt), `scripts/ros2/tb3_memory.py`).
 - **Pushed, it still knows where it is.** AMCL looks at the laser only once
   the wheels have turned, and a robot shoved by a person has moved without.
@@ -649,7 +648,7 @@ python3 scripts/nav2_thor.py thor_crossings.json results.jsonl   # the simulator
 ```
 
 **The same node in Rust**, `ros2/brain_node`, takes the same parameters and
-topics and answers the same actions in 18-21 MB and 4-6 % of a core, keeping the
+topics and answers the same actions in 18-23 MB and 4-6 % of a core, keeping the
 robot on the map as well, instead of
 63 MB and 28 % (three times that until it, too, took what has come every
 10 ms instead of waking for each message). It is a
@@ -669,12 +668,16 @@ three maps Nav2 ships and in every mode (`scripts/ros2/map_file_check.py`).
 Other images, and `map_server`'s services (`/map_server/map`, `load_map`),
 need Nav2's: leave `map` out. On the drive below with nobody about it takes
 navigation and localisation together from 46 MB and 11-12 % of a core to
-23 MB and 5-6 % (26-31 MB and 6-7 % with the 100 m map). In
-`tb3_brain.launch.py` it is `map_server:=false`, not yet the default: among
-people it reached all 160 goals of 32 paired runs, as with `map_server`, and
-touched people on 24 legs against 22, but over 64 runs each the robot was
-tipped over in 8 against 1. The map is the same cell for cell and the cause
-is not known; more runs are to tell whether that is chance.
+23 MB and 5-6 % (26-31 MB and 6-7 % with the 100 m map).
+`tb3_brain.launch.py` does so; `map_server:=true` has Nav2's instead. Among
+people, 64 paired runs in Gazebo: 318 of 320 goals reached against 320 with
+`map_server`, people touched on 43 legs against 45, the robot tipped over in 7
+runs against 1. Of those, 5 against 0 were in the first 32 pairs; the second
+32, run to tell whether that was chance (rule set before: at most 2 more),
+had 2 against 1. With 32 earlier runs each it is 10 against 2 in 96
+(p = 0.03), so a real difference is not ruled out; the map is the same cell
+for cell and no cause is known
+([output](results/tb3_people_compare.txt)).
 
 Once built, the launch files here start it in place of `brain_node.py`
 (`node:=python` for the other). Held against that one: the velocities and
