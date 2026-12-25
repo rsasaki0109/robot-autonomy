@@ -1034,17 +1034,18 @@ and `/odom`, or the first by name; say `scan_topic`, `odom_topic` for
 another.
 
 Six robots made to differ in all that, each sent 8.4 m across a map of two
-rooms from a place it is not told ([output](results/bare_check.txt),
+rooms from a place it is not told ([video](https://rsasaki0109.github.io/robot-navigation/six.mp4),
+made by `scripts/bare_video.py`; [output](results/bare_check.txt),
 `scripts/ros2/bare_check.py`, in CI; a laser cast through the map, no
 simulator), and the same six with Nav2's bringup, which was also told where
 they start and whether time is simulated:
 
 | robot | this node, map and radius | Nav2 as shipped, and the radius | Nav2 with the robot's names put in | values changed (radius: 2) |
 |---|---:|---:|---:|---:|
-| named as the TurtleBot3 | 25 s | 30 s | 33 s | 2 |
-| other topics, frames, TwistStamped | 35 s | no | 73 s | 25 |
+| named as the TurtleBot3 | 27 s | 33 s | 33 s | 2 |
+| other topics, frames, TwistStamped | 26 s | no | 73 s | 25 |
 | nobody gives odom -> base | 27 s | no | 33 s | 7 and an EKF |
-| likewise, an IMU mounted askew, 0.2 m/s at most | 50 s | no | 66 s | 4 and an EKF |
+| likewise, an IMU mounted askew, 0.2 m/s at most | 51 s | no | 66 s | 4 and an EKF |
 | likewise, an IMU without a gyro | 25 s | no | 33 s | 4 and an EKF |
 | laser on TF late, TwistStamped | 34 s | no | 37 s | 9 |
 

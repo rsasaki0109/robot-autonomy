@@ -12,6 +12,7 @@ pose is given either. Real time, all robots at once.
 
     source /opt/ros/jazzy/setup.bash
     python3 scripts/ros2/bare_check.py [BRAIN_NODE [NAV_BRAIN]] [--only NAME]
+        [--record DIR]   # every other step of each robot, for scripts/bare_video.py
 
 `--nav2 shipped` has Nav2's own bringup drive them instead, two at a time,
 with the map, the radius, whether the time is simulated and where the robot
@@ -22,6 +23,7 @@ odometry's transform.
 """
 
 import argparse
+import json
 import math
 import os
 import shutil
@@ -130,7 +132,7 @@ def nav2(r, path, how, folder):
     return cmds, changed, len(cmds) > 1
 
 
-def drive(name, path, node, brain, how=None):
+def drive(name, path, node, brain, how=None, record=None):
     """One robot, in a process of its own: whether it got there, and how."""
     import rclpy
     from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped, TransformStamped, Twist, TwistStamped
@@ -187,8 +189,14 @@ def drive(name, path, node, brain, how=None):
         extra = f"; {len(changed)} values changed{' and an EKF set up' if ekf else ''}: {', '.join(changed)}"
     runs = [subprocess.Popen(c, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, start_new_session=True) for c in cmds]
     run = runs[0]
-    log = []
-    reader = threading.Thread(target=lambda: log.extend(run.stdout), daemon=True)
+    log, heard, steps, began_at = [], [], [], time.monotonic()
+
+    def listen():
+        for line in run.stdout:
+            log.append(line)
+            heard.append((round(time.monotonic() - began_at, 2), line.rstrip()))
+
+    reader = threading.Thread(target=listen, daemon=True)
     reader.start()
 
     rng = np.random.default_rng(1)
@@ -210,6 +218,12 @@ def drive(name, path, node, brain, how=None):
             else:
                 touched = True
             odom = compose(odom, (1.01 * v * STEP, 0.0, 1.01 * w * STEP))
+            if record and k % 2 == 0:
+                steps.append(dict(t=round(time.monotonic() - t0, 2), at=[round(float(q), 3) for q in at]))
+                if on_map:
+                    m = on_map[-1].transform
+                    said = compose((m.translation.x, m.translation.y, 2 * math.atan2(m.rotation.z, m.rotation.w)), odom)
+                    steps[-1]["said"] = [round(float(q), 3) for q in said]
             if clock:
                 clock.publish(Clock(clock=stamp))
             m = Odometry(child_frame_id=r["base"])
@@ -234,6 +248,8 @@ def drive(name, path, node, brain, how=None):
                 m.header.frame_id, m.header.stamp = r["laser"], stamp
                 m.ranges = world.scan(compose(at, r["mount"]), 6.0, (), rng).astype(np.float32).tolist()
                 scans.publish(m)
+                if steps:
+                    steps[-1]["scan"] = [round(q, 2) if q < 6.0 else None for q in m.ranges]
             if r["late_mount"] and (k > 200 if how else any("where the laser sits" in line for line in log)):
                 r["late_mount"] = False
                 fixed.publish(TFMessage(transforms=[*mounts, laser]))
@@ -279,6 +295,12 @@ def drive(name, path, node, brain, how=None):
             watcher.terminate()
         reader.join(2)
     said = "".join(log)
+    if record:
+        os.makedirs(record, exist_ok=True)
+        out = dict(name=name, who=f"nav2 {how}" if how else "brain", there=there, touched=touched, mount=r["mount"], goal=GOAL, steps=steps, log=heard)
+        json.dump(out, open(os.path.join(record, f"{how or 'brain'}_{list(ROBOTS).index(name)}.json"), "w"))
+        for f in ("rooms.yaml", "rooms.pgm"):
+            shutil.copy(os.path.join(os.path.dirname(path), f), record)
     good = there and not touched and gone < 10.0  # the way is 8.6 m; seeing people who are not there, it goes round them
     if how:
         print(f"{'there' if good else 'NOT there'}  {name}: {'' if there else f'at {at[0]:.1f}, {at[1]:.1f} '}"
@@ -305,16 +327,18 @@ def main():
     p.add_argument("brain", nargs="?", default="", help="nav_brain; by default where the node finds it")
     p.add_argument("--only", choices=ROBOTS)
     p.add_argument("--nav2", choices=("shipped", "told"))
+    p.add_argument("--record")
     a = p.parse_args()
     if a.only and "BARE_MAP" in os.environ:
-        sys.exit(not drive(a.only, os.environ["BARE_MAP"], a.node, a.brain, a.nav2))
+        sys.exit(not drive(a.only, os.environ["BARE_MAP"], a.node, a.brain, a.nav2, a.record))
     with tempfile.TemporaryDirectory() as tmp:
         path = draw(tmp)
         domain = int(os.environ.get("ROS_DOMAIN_ID", 20))
 
         def one(k, name):
             cmd = [sys.executable, os.path.abspath(__file__), os.path.abspath(a.node), *([os.path.abspath(a.brain)] if a.brain else []),
-                   "--only", name, *(["--nav2", a.nav2] if a.nav2 else [])]
+                   "--only", name, *(["--nav2", a.nav2] if a.nav2 else []),
+                   *(["--record", os.path.abspath(a.record)] if a.record else [])]
             return subprocess.run(cmd, env={**os.environ, "BARE_MAP": path, "ROS_DOMAIN_ID": str(domain + k)}).returncode
 
         names = [(k, n) for k, n in enumerate(ROBOTS) if a.only in (None, n)]

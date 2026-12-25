@@ -48,3 +48,7 @@ when finding its place, but not when looking for people: walls behind were taken
 a frame with nobody there). Now told where the laser sits, it took 24-26 s and 8.5-9.1 m in 7 of 7 runs, as the
 other robots do (before: 25-43 s, 8.8-13.7 m). The check now also fails a robot that goes 10 m or more, and a
 slow computer no longer makes the made-up robot rush on to catch up.
+
+The runs of the video (2026-12-25, `--record`, after that): this node usual 27 s, other names 26, no TF no IMU 27,
+IMU askew and slow 51, IMU without gyro 25, laser on TF late 34, no wall touched; Nav2 as shipped, and the radius:
+usual 33 s, the other five not moved in 130 s. The first two columns of README's table are these.
