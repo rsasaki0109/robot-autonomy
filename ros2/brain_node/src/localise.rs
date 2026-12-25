@@ -149,7 +149,7 @@ impl Tracker {
 
 /// The pose within `reach` (m, rad) of `told` that the points fit best, coarse
 /// then fine, each metre and radian off it costing `pull`.
-fn fitted(
+pub(crate) fn fitted(
     map: &Relocaliser,
     points: &[[f64; 2]],
     told: Pose,

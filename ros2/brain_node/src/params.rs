@@ -37,6 +37,8 @@ pub struct Params {
     pub filter_info_topics: Vec<String>,
     /// Keep the robot on the map from every scan, in AMCL's place.
     pub localise: bool,
+    /// With `localise`, find the place too when `/initialpose` does not say it.
+    pub locate: bool,
     /// How far off returns are fitted (m).
     pub localise_range: f64,
     pub relocalise: bool,
@@ -177,6 +179,7 @@ impl Params {
                 .filter(|t| !t.is_empty())
                 .collect(),
             localise: flag("localise", false)?,
+            locate: flag("locate", true)?,
             localise_range: number("localise_range", 3.5)?,
             relocalise: flag("relocalise", false)?,
             scan_match: flag("scan_match", false)?,

@@ -78,7 +78,32 @@ impl Relocaliser {
         }
     }
 
-    fn distance(&self, x: f64, y: f64) -> f64 {
+    pub(crate) fn size(&self) -> (usize, usize) {
+        (self.width, self.height)
+    }
+
+    pub(crate) fn resolution(&self) -> f64 {
+        self.res
+    }
+
+    pub(crate) fn origin(&self) -> [f64; 2] {
+        self.origin
+    }
+
+    /// Each cell's distance to a wall, up to `FAR_MM`.
+    pub(crate) fn millimetres(&self) -> &[u8] {
+        &self.dist
+    }
+
+    /// The cell at (x, y), None off the map.
+    pub(crate) fn cell(&self, x: f64, y: f64) -> Option<usize> {
+        let i = (x - self.origin[0]) / self.res;
+        let j = (y - self.origin[1]) / self.res;
+        let on = i >= 0.0 && j >= 0.0 && i < self.width as f64 && j < self.height as f64;
+        on.then(|| j as usize * self.width + i as usize)
+    }
+
+    pub(crate) fn distance(&self, x: f64, y: f64) -> f64 {
         // On the map neither is negative, and `as` below rounds them down.
         let i = (x - self.origin[0]) / self.res;
         let j = (y - self.origin[1]) / self.res;

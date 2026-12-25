@@ -5,6 +5,7 @@ use crate::params::Params;
 use brain_node::follow::{Guard, Guarded, Point, Task, Velocity};
 use brain_node::foresee::{foresee, People, Robot, Walls as WallCells};
 use brain_node::localise::{sigma, Tracker};
+use brain_node::locate::{about, Answer, Locator, View};
 use brain_node::map_file;
 use brain_node::odometry::{Attitude, Odometry};
 use brain_node::relocalise::{scan_points, Relocaliser};
@@ -21,6 +22,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering::SeqCst};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
 /// CostmapFilterInfo's types.
@@ -30,6 +32,10 @@ const SPEED_ABSOLUTE: u8 = 2;
 
 /// How long a scan waits for the transform of its time, at most.
 pub const TF_WAIT: Duration = Duration::from_millis(100);
+
+/// With `locate`: the scan not fitting for this long (s), the robot is looked
+/// for over the whole map.
+const LOST_FOR_GOOD_S: f64 = 10.0;
 
 /// How often the node gives its odometry's transform, with `imu_topic` (s).
 const ODOMETRY_S: f64 = 1.0 / 30.0;
@@ -110,6 +116,13 @@ impl Map {
 }
 
 impl Map {
+    /// Whether each cell is known to be free.
+    fn free(&self) -> Vec<bool> {
+        let runs = self.runs.iter();
+        runs.flat_map(|&(what, n)| std::iter::repeat_n(what == 0, n))
+            .collect()
+    }
+
     /// To fit scans to it.
     fn fitting(&self) -> Relocaliser {
         let w = self.wall_cells();
@@ -249,13 +262,27 @@ pub struct Publishers {
 #[derive(Default)]
 struct Localising {
     /// Made from the map it is with.
-    walls: Option<(Arc<Map>, Relocaliser)>,
+    walls: Option<(Arc<Map>, Arc<Relocaliser>)>,
     tracker: Option<Tracker>,
+    /// While there is no tracker, with `locate`.
+    looking: Looking,
     lost: bool,
     /// The scan to fit next, once TF can say where the wheels had the robot.
     next: Option<Arc<LaserScan>>,
     /// The last scan fitted (ns).
     fitted_at: i64,
+}
+
+/// Finding the robot on the map, told nothing.
+#[derive(Default)]
+struct Looking {
+    locator: Locator,
+    /// The search for one view, on a thread of its own, with the odometry's
+    /// place of that view.
+    search: Option<JoinHandle<(Locator, Answer)>>,
+    odom: Pose,
+    /// What the log was last told.
+    said: Option<bool>,
 }
 
 /// The scan's fit to the map.
@@ -307,6 +334,8 @@ pub struct Node {
     attitude: Mutex<Attitude>,
     /// One search at a time.
     fitting: Mutex<Fitting>,
+    /// With `locate`: the way it turns, looking for room.
+    looking_round: Mutex<f64>,
     /// Going backward (with `reverse`).
     backing: Mutex<bool>,
     /// The map's wall cells' centres, and the map.
@@ -393,6 +422,7 @@ impl Node {
             walls: Mutex::default(),
             wall_cells: Mutex::default(),
             scans: Mutex::default(),
+            looking_round: Mutex::default(),
         }
     }
 
@@ -414,7 +444,8 @@ impl Node {
             let was = sim.swap(nanos(t), SeqCst);
             if nanos(t) < was - 1_000_000_000 {
                 lock(&self.tf).clear(); // the simulation started over
-                lock(&self.localising).tracker = None;
+                let mut l = lock(&self.localising);
+                (l.tracker, l.looking) = (None, Looking::default());
             }
         }
     }
@@ -564,6 +595,7 @@ impl Node {
         self.put_on_map(tracker.odom_at(), at);
         let mut l = lock(&self.localising);
         (l.tracker, l.lost) = (Some(tracker), false);
+        l.looking = Looking::default();
         drop(l);
         self.tell_place(pose, 0.0, &stamp(at));
     }
@@ -593,21 +625,33 @@ impl Node {
             };
             (odom.0.flat(), laser.0.flat())
         };
-        let Some(tracker) = &mut l.tracker else {
+        if l.tracker.is_none() && !self.p.locate {
             return true;
-        };
-        if !l.walls.as_ref().is_some_and(|w| Arc::ptr_eq(&w.0, &map)) {
-            let made = map.fitting();
-            l.walls = Some((map.clone(), made));
         }
-        let Some((_, walls)) = &l.walls else {
+        if !l.walls.as_ref().is_some_and(|w| Arc::ptr_eq(&w.0, &map)) {
+            l.walls = Some((map.clone(), Arc::new(map.fitting())));
+            if l.tracker.is_none() {
+                l.looking = Looking::default(); // another map
+            }
+        }
+        let Some((_, walls)) = l.walls.clone() else {
             return false;
         };
         let (a0, da) = (f64::from(scan.angle_min), f64::from(scan.angle_increment));
+        let view = || {
+            let how = (a0, da, f64::from(scan.range_max));
+            View::new(&scan.ranges, how, laser, odom)
+        };
+        let Some(tracker) = &mut l.tracker else {
+            if !self.tipped() {
+                l.tracker = self.look(&mut l.looking, &map, walls, view());
+            }
+            return true;
+        };
         let reach = f64::from(scan.range_max).min(self.p.localise_range);
         let points = scan_points(&scan.ranges, a0, da, laser, reach);
         l.fitted_at = at;
-        let here = tracker.scan(walls, &points, odom, at as f64 * 1e-9, !self.tipped());
+        let here = tracker.scan(&walls, &points, odom, at as f64 * 1e-9, !self.tipped());
         let (odom_at, lost_s) = (tracker.odom_at(), tracker.lost_s());
         lock(&self.state).faster = tracker.faster();
         if (lost_s > 2.0) != l.lost {
@@ -627,12 +671,94 @@ impl Node {
                 );
             }
         }
+        // Lost for good, near where it was: it may be anywhere (picked up and
+        // set down, or never where it was told).
+        if self.p.locate && lost_s > LOST_FOR_GOOD_S && !self.tipped() {
+            if let Some(found) = self.look(&mut l.looking, &map, walls, view()) {
+                l.tracker = Some(found);
+                return true; // the next scan tells where
+            }
+        } else if lost_s == 0.0 {
+            l.looking = Looking::default();
+        }
         self.put_on_map(odom_at, at);
         if self.p.imu_topic.is_none() {
             self.tell_odom_at(odom_at, at);
         }
         self.tell_place(here, lost_s, &scan.header.stamp);
         true
+    }
+
+    /// With `locate`, told no place yet: looks for the scan over the whole
+    /// map. The tracker once it is found.
+    fn look(
+        &self,
+        l: &mut Looking,
+        map: &Arc<Map>,
+        walls: Arc<Relocaliser>,
+        view: View,
+    ) -> Option<Tracker> {
+        if let Some(search) = l.search.take_if(|s| s.is_finished()) {
+            let (locator, answer) = search.join().unwrap_or_default();
+            l.locator = locator;
+            if let Answer::Here(at) = answer {
+                let [x, y, yaw] = at;
+                let turn = yaw.to_degrees();
+                log_info!(&self.log, "found itself at {x:.2}, {y:.2}, {turn:.0} deg");
+                return Some(Tracker::new(at, l.odom));
+            }
+            let alike = answer != Answer::Unsure(0);
+            if l.said != Some(alike) {
+                l.said = Some(alike);
+                let why = if alike {
+                    "more than one place on the map looks like this"
+                } else {
+                    "no place on the map looks like this"
+                };
+                log_warn!(
+                    &self.log,
+                    "where is this? {why}: looks on as it moves (a goal, /cmd_vel, by hand)"
+                );
+            }
+        }
+        if l.search.is_none() && l.locator.wants(view.odom) {
+            l.odom = view.odom;
+            let (mut locator, map) = (std::mem::take(&mut l.locator), map.clone());
+            l.search = Some(std::thread::spawn(move || {
+                let answer = locator.look(&walls, &map.free(), view);
+                (locator, answer)
+            }));
+        }
+        None
+    }
+
+    /// With `locate`, a goal and no place yet: slowly on to where there is
+    /// room, until it has seen enough to know where it is.
+    fn look_about(&self) -> Velocity {
+        let Some(Seen::Scan(scan)) = lock(&self.state).seen.clone() else {
+            return [0.0; 3];
+        };
+        let old = self.clock.now() - seconds(&scan.header.stamp) > 0.5;
+        let laser = lock(&self.tf).lookup(&self.p.base_frame, &scan.header.frame_id, None);
+        let (false, Some((laser, _)), false) = (old, laser, self.tipped()) else {
+            return [0.0; 3];
+        };
+        let (a0, da) = (f64::from(scan.angle_min), f64::from(scan.angle_increment));
+        let reach = f64::from(scan.range_max);
+        let returns = scan.ranges.iter().enumerate().filter_map(|(i, r)| {
+            let (r, a) = (f64::from(*r), laser.flat()[2] + a0 + i as f64 * da);
+            let [x, y, _] = laser.flat();
+            (r > 0.05 && r < reach).then(|| [x + r * a.cos(), y + r * a.sin()])
+        });
+        let returns: Vec<_> = returns.collect();
+        let mut turning = lock(&self.looking_round);
+        let v = about(&returns, self.p.radius, &mut turning);
+        let how = &self.p.follow;
+        [
+            v[0].min(how.max_speed),
+            0.0,
+            v[2].clamp(-how.max_turn, how.max_turn),
+        ]
     }
 
     /// The odometry's frame on the map, from now on; looked up for whatever
@@ -1213,8 +1339,12 @@ impl Node {
         if now < slip_until {
             return self.command([0.0; 3]); // wheels slipping: stop pushing
         }
-        let (Some(goal), Some(pose)) = (goal, self.pose(None)) else {
+        let Some(goal) = goal else {
             return self.command([0.0; 3]);
+        };
+        let Some(pose) = self.pose(None) else {
+            let looks = self.p.localise && self.p.locate;
+            return self.command(if looks { self.look_about() } else { [0.0; 3] });
         };
         let task = Task {
             plan: &plan,

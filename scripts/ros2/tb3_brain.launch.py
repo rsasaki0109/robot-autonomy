@@ -136,7 +136,7 @@ IMU_ON = ["'", LaunchConfiguration("imu"), "'.lower() == 'true'"]
 EKF_RUNS = [*IMU_ON, " and ('", LaunchConfiguration("node"), "' == 'python' or '", LaunchConfiguration("ekf"), "'.lower() == 'true')"]
 # localise:=true (the default): the Rust node keeps the robot on the map, and AMCL is left out.
 OWN_PLACE = ["'", LaunchConfiguration("localise"), "'.lower() == 'true' and '", LaunchConfiguration("node"), "' != 'python'"]
-# ... and reads the map's file itself, with no map_server; map_server:=true has Nav2's.
+# ... and, with map_server:=false, reads the map's file itself, with no map_server.
 OWN_MAP = [*OWN_PLACE, " and '", LaunchConfiguration("map_server"), "'.lower() != 'true'"]
 MAP_SERVER = [*OWN_PLACE, " and '", LaunchConfiguration("map_server"), "'.lower() == 'true'"]
 # robot_localization: odom -> base_footprint from the wheels' forward
@@ -211,7 +211,7 @@ def generate_launch_description():
             DeclareLaunchArgument("reverse", default_value="true"),
             DeclareLaunchArgument("foresee", default_value="true"),
             DeclareLaunchArgument("localise", default_value="true"),
-            DeclareLaunchArgument("map_server", default_value="false"),
+            DeclareLaunchArgument("map_server", default_value="true"),
             DeclareLaunchArgument("relocalise", default_value="false"),
             DeclareLaunchArgument("slip_check", default_value="false"),
             DeclareLaunchArgument("verify_goal", default_value="false"),

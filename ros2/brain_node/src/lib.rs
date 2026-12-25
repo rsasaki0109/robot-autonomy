@@ -6,6 +6,7 @@
 pub mod follow;
 pub mod foresee;
 pub mod localise;
+pub mod locate;
 pub mod map_file;
 pub mod odometry;
 pub mod relocalise;

@@ -231,8 +231,11 @@ def drive(mode, out, with_people=False, corners=False, slots=False):
     def sim_now():
         return nav.get_clock().now().nanoseconds * 1e-9
 
-    nav.setInitialPose(pose(*START, 0.0))
-    nav.waitUntilNav2Active(navigator="bt_navigator" if mode == "nav2" else "space_time_brain", localizer="amcl")
+    if os.environ.get("TB3_NO_POSE"):  # nobody says where it is: the Rust node finds out (`locate`)
+        nav._waitForNodeToActivate("space_time_brain")
+    else:
+        nav.setInitialPose(pose(*START, 0.0))
+        nav.waitUntilNav2Active(navigator="bt_navigator" if mode == "nav2" else "space_time_brain", localizer="amcl")
     t0 = time.time()
     while time.time() - t0 < 5.0:
         rclpy.spin_once(nav, timeout_sec=0.05)
