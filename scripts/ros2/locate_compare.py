@@ -12,6 +12,7 @@ then picked up and set down elsewhere, and does the same again.
     source /opt/ros/jazzy/setup.bash
     ROS_DOMAIN_ID=51 python3.12 scripts/ros2/locate_compare.py brain MAP.yaml OUT.jsonl \
         [--reach 3.5] [--tries 40] [--first 0] [--people 0] [--particles 2000] [--carry]
+        [--record DIR]   # every step of each try, for scripts/locate_video.py
     python3.12 scripts/ros2/locate_compare.py --report OUT.jsonl...
 
 One JSON line a try: at each stage how far off the place is that TF gives
@@ -129,6 +130,7 @@ def main():
     p.add_argument("--people", type=int, default=0)
     p.add_argument("--carry", action="store_true", help="then carried elsewhere, and the same again")
     p.add_argument("--particles", type=int, default=2000)
+    p.add_argument("--record", help="directory for every step of each try: where it is, where it is said to be, the scans")
     a = p.parse_args()
 
     import rclpy
@@ -162,6 +164,17 @@ def main():
     node.create_subscription(TFMessage, "/tf", on_tf, 100)
     node.create_subscription(PoseWithCovarianceStamped, "/amcl_pose", on_pose,
                              QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+
+    cloud = {}
+    if a.record and a.who == "amcl":
+        from nav2_msgs.msg import ParticleCloud
+        from rclpy.qos import qos_profile_sensor_data
+
+        def on_cloud(m):
+            q = m.particles[:: max(len(m.particles) // 500, 1)]
+            cloud["at"] = [(round(x.pose.position.x, 2), round(x.pose.position.y, 2)) for x in q]
+
+        node.create_subscription(ParticleCloud, "/particle_cloud", on_cloud, qos_profile_sensor_data)
 
     def transform(parent, child, at, stamp):
         t = TransformStamped()
@@ -236,6 +249,8 @@ def main():
             row = dict(who=a.who, map=os.path.basename(a.map), reach=a.reach, people=a.people, seed=seed, stages={})
             if a.who == "amcl":
                 row["particles"] = a.particles
+            cloud.clear()
+            steps = []
             due, first, began = time.monotonic(), None, now
             for k, (on, turn, mark) in enumerate(moves):
                 now += STEP
@@ -243,6 +258,7 @@ def main():
                     at, on, turn = turn, 0.0, 0.0
                 at = compose(at, (on, 0.0, turn))
                 odom = compose(odom, (1.02 * on, 0.0, 1.02 * turn))
+                step = dict(t=round(now - began, 2), at=[round(float(v), 3) for v in at])
                 stamp = ros_time(now)
                 clock.publish(Clock(clock=stamp))
                 tf.publish(TFMessage(transforms=[transform("odom", "base_footprint", odom, stamp)]))
@@ -252,6 +268,7 @@ def main():
                     m.header.frame_id, m.header.stamp = "base_scan", stamp
                     m.ranges = world.scan(at, a.reach, people, rng).astype(np.float32).tolist()
                     scans.publish(m)
+                    step["scan"] = [round(v, 2) if v < a.reach else None for v in m.ranges]
                 due += STEP / SPEED
                 while True:
                     left = due - time.monotonic()
@@ -264,9 +281,18 @@ def main():
                     off = [round(math.hypot(p[0] - at[0], p[1] - at[1]), 3), round(abs(wrap(p[2] - at[2])), 3)]
                     if first is None and off[0] < 0.5 and off[1] < 0.35:
                         first = round(now - began, 2)
+                    step["said"] = [round(float(v), 3) for v in p]
+                if "at" in cloud:
+                    step["cloud"] = cloud.pop("at")
+                steps.append(step)
                 if mark:
+                    step["stage"] = mark
                     row["stages"][mark] = dict(off=off, sure=sure.get("m"))
             row["first_right_s"] = first
+            if a.record:
+                os.makedirs(a.record, exist_ok=True)
+                name = f"{a.who}_{os.path.basename(a.map)[:-5]}_{seed}.json"
+                json.dump(dict(row, steps=steps), open(os.path.join(a.record, name), "w"))
             out.write(json.dumps(row) + "\n")
             out.flush()
             if a.who == "brain":
