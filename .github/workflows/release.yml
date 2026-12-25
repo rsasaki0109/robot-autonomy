@@ -1,0 +1,102 @@
+# The Rust ROS 2 node as something to download: built for both kinds of
+# computer, tried where nothing but what its README names is installed, and
+# with a tag (v*) published. A push to ros2/release only builds and tries.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+    branches: [main]
+    paths:
+      - ros2/release/**
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        on: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.on }}
+    container: ros:jazzy
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends curl libclang-dev ros-jazzy-nav2-msgs
+      - uses: dtolnay/rust-toolchain@stable
+      - run: |
+          source /opt/ros/jazzy/setup.bash
+          cargo build --locked --release --example nav_brain --features navigation,perception
+          cargo build --locked --release --bin brain_node --manifest-path ros2/brain_node/Cargo.toml
+          ros2/release/pack.sh ros2/brain_node/target/release/brain_node target/release/examples/nav_brain out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.on }}
+          path: out/*.tar.gz
+          if-no-files-found: error
+
+  try:
+    needs: build
+    strategy:
+      matrix:
+        on: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.on }}
+    container: ros:jazzy
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.on }}
+      - name: With what the README names, nothing is missing
+        run: |
+          mkdir /node && tar xzf brain_node-jazzy-*.tar.gz -C /node --strip-components 1
+          ls -l /node
+          apt-get update
+          apt-get install -y --no-install-recommends ros-jazzy-nav2-msgs
+          source /opt/ros/jazzy/setup.bash
+          ldd /node/brain_node /node/nav_brain
+          ! ldd /node/brain_node /node/nav_brain | grep "not found"
+      - name: Told a map and a radius, it drives robots of all sorts
+        run: |
+          apt-get install -y --no-install-recommends python3-numpy python3-yaml ros-jazzy-sensor-msgs-py ros-jazzy-tf2-ros-py
+          source /opt/ros/jazzy/setup.bash
+          python3 scripts/ros2/bare_check.py /node/brain_node /node/nav_brain
+      - name: The TurtleBot3 in Gazebo, as the README has it
+        run: |
+          apt-get install -y ros-jazzy-nav2-bringup ros-jazzy-nav2-minimal-tb3-sim
+          source /opt/ros/jazzy/setup.bash
+          cd / && ros2 launch /node/try.launch.py rviz:=false people:=true > /tmp/try.log 2>&1 &
+          source /opt/ros/jazzy/setup.bash
+          sleep 40
+          timeout 150 ros2 action send_goal /navigate_to_pose nav2_msgs/action/NavigateToPose \
+            "{pose: {header: {frame_id: map}, pose: {position: {x: 1.8, y: 0.5}, orientation: {w: 1.0}}}}" | tee /tmp/goal.log || true
+          grep "brain_node-\|rror" /tmp/try.log | tail -40
+          grep -q SUCCEEDED /tmp/goal.log
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: try
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd out && sha256sum *.tar.gz > SHA256SUMS && cat SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" out/* --title "brain_node $GITHUB_REF_NAME, for ROS 2 Jazzy" --notes-file ros2/release/NOTES.md
