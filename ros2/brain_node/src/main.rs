@@ -24,7 +24,7 @@ use r2r::geometry_msgs::msg as geometry;
 use r2r::nav_msgs::msg::{OccupancyGrid, Odometry};
 use r2r::sensor_msgs::msg::{Imu, LaserScan, PointCloud2};
 use r2r::tf2_msgs::msg::TFMessage;
-use r2r::{log_error, QosProfile, WrappedTypesupport};
+use r2r::{log_error, log_info, QosProfile, WrappedTypesupport};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
@@ -95,12 +95,18 @@ fn publishers(ros: &mut r2r::Node, p: &Params) -> r2r::Result<Publishers> {
     } else {
         None
     };
+    let map = if p.map.is_some() {
+        Some(Mutex::new(ros.create_publisher("/map", latched())?))
+    } else {
+        None
+    };
     Ok(Publishers {
         cmd: Mutex::new(cmd),
         plan: Mutex::new(ros.create_publisher("/plan", qos())?),
         people: Mutex::new(ros.create_publisher("/people", qos())?),
         footprint: Mutex::new(ros.create_publisher("published_footprint", qos())?),
         tf,
+        map,
         initial,
         place,
     })
@@ -166,7 +172,6 @@ fn subscriptions(
             many().transient_local(),
             |n, m: TFMessage| n.on_tf(&m.transforms, true),
         )?,
-        listen(ros, node, "/map", latched(), Node::on_map)?,
         listen(
             ros,
             node,
@@ -178,6 +183,9 @@ fn subscriptions(
             n.on_footprint(&m)
         })?,
     ];
+    if node.p.map.is_none() {
+        polls.push(listen(ros, node, "/map", latched(), Node::on_map)?);
+    }
     if node.p.localisation_padding > 0.0 {
         polls.push(listen(
             ros,
@@ -267,6 +275,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         every(&node, 0.2, Node::match_scan);
     }
 
+    if let Some(map) = node.map_from_file()? {
+        let (w, h) = (map.info.width, map.info.height);
+        log_info!(&node.log, "map: {w} x {h} cells");
+        node.on_map(map);
+    }
+    let mut told_map = false;
+
     let mut next = node.clock.now();
     let mut tick = Instant::now();
     for ticks in 0.. {
@@ -279,6 +294,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         if ticks % SELDOM == 0 {
             take(&mut ros, &mut polls);
             let _ = parameters.as_mut().now_or_never();
+            told_map = told_map || node.told_map();
         }
         if node.p.localise {
             node.localise();

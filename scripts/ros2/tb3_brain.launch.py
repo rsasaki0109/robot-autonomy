@@ -136,6 +136,9 @@ IMU_ON = ["'", LaunchConfiguration("imu"), "'.lower() == 'true'"]
 EKF_RUNS = [*IMU_ON, " and ('", LaunchConfiguration("node"), "' == 'python' or '", LaunchConfiguration("ekf"), "'.lower() == 'true')"]
 # localise:=true (the default): the Rust node keeps the robot on the map, and AMCL is left out.
 OWN_PLACE = ["'", LaunchConfiguration("localise"), "'.lower() == 'true' and '", LaunchConfiguration("node"), "' != 'python'"]
+# ... and reads the map's file itself, with no map_server; map_server:=true has Nav2's.
+OWN_MAP = [*OWN_PLACE, " and '", LaunchConfiguration("map_server"), "'.lower() != 'true'"]
+MAP_SERVER = [*OWN_PLACE, " and '", LaunchConfiguration("map_server"), "'.lower() == 'true'"]
 # robot_localization: odom -> base_footprint from the wheels' forward
 # speed and the IMU's turn rate (2D).
 EKF = """ekf_filter_node:
@@ -208,6 +211,7 @@ def generate_launch_description():
             DeclareLaunchArgument("reverse", default_value="true"),
             DeclareLaunchArgument("foresee", default_value="true"),
             DeclareLaunchArgument("localise", default_value="true"),
+            DeclareLaunchArgument("map_server", default_value="false"),
             DeclareLaunchArgument("relocalise", default_value="false"),
             DeclareLaunchArgument("slip_check", default_value="false"),
             DeclareLaunchArgument("verify_goal", default_value="false"),
@@ -254,7 +258,7 @@ def generate_launch_description():
             Node(
                 package="rclcpp_components", executable="component_container_isolated", name="nav2_container", output="screen",
                 parameters=[os.path.join(bringup, "params", "nav2_params.yaml"), {"use_sim_time": True, "autostart": True}],
-                condition=IfCondition(PythonExpression(["'", arg("use_composition"), "'.lower() == 'true' or (", *OWN_PLACE, ")"])),
+                condition=IfCondition(PythonExpression(["('", arg("use_composition"), "'.lower() == 'true' and not (", *OWN_PLACE, ")) or (", *MAP_SERVER, ")"])),
             ),
             IncludeLaunchDescription(
                 PythonLaunchDescriptionSource(os.path.join(bringup, "launch", "localization_launch.py")),
@@ -264,9 +268,9 @@ def generate_launch_description():
                                   "params_file": os.path.join(bringup, "params", "nav2_params.yaml")}.items(),
                 condition=UnlessCondition(PythonExpression(OWN_PLACE)),
             ),
-            # With localise:=true, of those the map_server alone.
+            # With localise:=true, of those the map_server at most.
             LoadComposableNodes(
-                target_container="nav2_container", condition=IfCondition(PythonExpression(OWN_PLACE)),
+                target_container="nav2_container", condition=IfCondition(PythonExpression(MAP_SERVER)),
                 composable_node_descriptions=[
                     ComposableNode(package="nav2_map_server", plugin="nav2_map_server::MapServer", name="map_server",
                                    parameters=[{"use_sim_time": True, "yaml_filename": tb3_scene.map_yaml()}]),
@@ -291,6 +295,7 @@ def generate_launch_description():
                     "-p", ["localisation_padding:=", arg("localisation_padding")],
                     "-p", ["scan_match:=", arg("scan_match")],
                     "-p", ["tight_follow:=", arg("tight_follow")],
+                    "-p", ["map:=", PythonExpression([f"'{tb3_scene.map_yaml()}' if ", *OWN_MAP, " else \"''\""])],
                     "-p", ["localise:=", PythonExpression(["str(", *OWN_PLACE, ").lower()"])],
                     "-p", ["relocalise:=", arg("relocalise")], "-p", ["slip_check:=", arg("slip_check")], "-p", ["verify_goal:=", arg("verify_goal")],
                     "-p", ["cmd_vel_topic:=", PythonExpression(["'cmd_vel_smoothed' if '", arg("collision_monitor"), "'.lower() == 'true' else '/cmd_vel'"])],

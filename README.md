@@ -657,6 +657,14 @@ source /opt/ros/jazzy/setup.bash
 ros2/brain_node/target/release/brain_node --ros-args -p use_sim_time:=true ...
 ```
 
+With `-p map:=FILE.yaml` it reads the map's file itself (Nav2's YAML and a
+PGM) and needs no `map_server`; `/map` is then published once somebody
+listens, RViz for instance. Every cell is as `map_server` has it, on the
+three maps Nav2 ships and in every mode (`scripts/ros2/map_file_check.py`).
+Other images, and `map_server`'s services (`/map_server/map`, `load_map`),
+need Nav2's: leave `map` out, and in `tb3_brain.launch.py` say
+`map_server:=true`.
+
 Once built, the launch files here start it in place of `brain_node.py`
 (`node:=python` for the other). Held against that one: the velocities and
 the scan's fit to the map on made-up cases (`scripts/ros2/brain_node_check.py`),

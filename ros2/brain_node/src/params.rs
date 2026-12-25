@@ -17,6 +17,8 @@ pub struct Params {
     /// `--radius`.
     pub radius: f64,
     pub map_frame: String,
+    /// The map's YAML, read here; None: it comes on `/map`.
+    pub map: Option<String>,
     pub base_frame: String,
     pub odom_frame: String,
     /// The gyro's topic: the node then gives TF `odom_frame` -> `base_frame`
@@ -156,6 +158,7 @@ impl Params {
             turn_accel: number("turn_accel", 2.0)?,
             radius,
             map_frame: text("map_frame", "map")?,
+            map: Some(text("map", "")?).filter(|m| !m.is_empty()),
             base_frame: text("base_frame", "base_link")?,
             odom_frame: text("odom_frame", "odom")?,
             imu_topic: Some(text("imu_topic", "")?).filter(|t| !t.is_empty()),

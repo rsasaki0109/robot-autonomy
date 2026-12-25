@@ -5,6 +5,7 @@ use crate::params::Params;
 use brain_node::follow::{Guard, Guarded, Point, Task, Velocity};
 use brain_node::foresee::{foresee, People, Robot, Walls as WallCells};
 use brain_node::localise::{sigma, Tracker};
+use brain_node::map_file;
 use brain_node::odometry::{Attitude, Odometry};
 use brain_node::relocalise::{scan_points, Relocaliser};
 use brain_node::tf::{yaw_of, Buffer, Transform};
@@ -237,6 +238,8 @@ pub struct Publishers {
     pub people: Mutex<Publisher<geometry::PoseArray>>,
     pub footprint: Mutex<Publisher<geometry::PolygonStamped>>,
     pub tf: Option<Mutex<Publisher<TFMessage>>>,
+    /// The map, when it is read from `map`.
+    pub map: Option<Mutex<Publisher<OccupancyGrid>>>,
     pub initial: Option<Mutex<Publisher<geometry::PoseWithCovarianceStamped>>>,
     /// Where the robot is, as AMCL tells it, with `localise`.
     pub place: Option<Mutex<Publisher<geometry::PoseWithCovarianceStamped>>>,
@@ -438,6 +441,45 @@ impl Node {
                 fixed,
             );
         }
+    }
+
+    /// The map of `map`'s file, as `/map` would have it.
+    pub fn map_from_file(&self) -> Result<Option<OccupancyGrid>, String> {
+        let Some(path) = &self.p.map else {
+            return Ok(None);
+        };
+        let m = map_file::load(path)?;
+        let [x, y, yaw] = m.origin;
+        let info = MapMetaData {
+            map_load_time: self.clock.stamp(),
+            resolution: m.resolution as f32,
+            width: m.width as u32,
+            height: m.height as u32,
+            origin: pose_msg(x, y, yaw),
+        };
+        let header = self.header(self.clock.stamp());
+        let data = m.cells;
+        Ok(Some(OccupancyGrid { header, info, data }))
+    }
+
+    /// The same told on `/map`, once somebody listens (RViz, say): until
+    /// then it takes no memory. Whether it has been.
+    pub fn told_map(&self) -> bool {
+        let Some(to) = &self.publish.map else {
+            return true;
+        };
+        let to = lock(to);
+        if to.get_inter_process_subscription_count().unwrap_or(0) == 0 {
+            return false;
+        }
+        match self.map_from_file() {
+            Ok(Some(m)) => {
+                let _ = to.publish(&m);
+            }
+            Ok(None) => {}
+            Err(e) => log_warn!(&self.log, "not told on /map: {e}"),
+        }
+        true
     }
 
     pub fn on_map(&self, m: OccupancyGrid) {
