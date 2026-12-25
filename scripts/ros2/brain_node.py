@@ -967,6 +967,11 @@ class Brain(LifecycleNode):
                         "ranges": [r if math.isfinite(r) else None for r in scan.ranges],
                     }
                 )
+                try:  # turned round or off the middle, it sees people elsewhere
+                    laser = self.tf.lookup_transform(self.base_frame, scan.header.frame_id, Time()).transform
+                    frame["laser"] = [laser.translation.x, laser.translation.y, yaw_of(laser.rotation)]
+                except Exception:  # noqa: BLE001 (TF does not say)
+                    pass
             send(frame)
             self.publish_footprint(footprint or self.round, (x, y, yaw), scan.header.stamp)
             reply = json.loads(proc.stdout.readline())

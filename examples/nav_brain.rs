@@ -16,7 +16,9 @@
 //!   - per scan: `{"t": s, "x": m, "y": m, "yaw": rad, "vx": m/s, "vy":
 //!     m/s, "angle_min": rad, "angle_increment": rad, "range_max": m,
 //!     "ranges": [m or null], "plan": bool}`: where the robot is in the
-//!     map frame, how fast it goes, and its laser in its own frame; or,
+//!     map frame, how fast it goes, and its laser in its own frame, with
+//!     `"laser": [x, y, yaw]` where that sits on the robot (else in its
+//!     middle, looking ahead); or,
 //!     for a 3D lidar, `"points": [[x, y, z]]` in place of the laser
 //!     fields: the cloud's points in a height band, in the robot's frame
 //!     (see `detect_points`; z may be left out). `"people": [[x, y, vx,
@@ -544,8 +546,8 @@ impl Options {
     }
 }
 
-/// The scan, in the robot's frame, as (range, walls-only range) on the
-/// detector's 360 map-frame beams: each takes the robot's nearest beam, or
+/// The scan of the laser at `o`, `yaw`, as (range, walls-only range) on the
+/// detector's 360 map-frame beams: each takes the laser's nearest beam, or
 /// nothing seen where the laser does not look.
 fn resample(
     v: &serde_json::Value,
@@ -843,6 +845,7 @@ fn sense(
     v: &serde_json::Value,
     map: &Map,
     (o, yaw, t): (DVec3, f64, f64),
+    (eye, look): (DVec3, f64),
     laser: &Laser,
     detect: &Detect,
 ) -> Vec<f64> {
@@ -850,9 +853,17 @@ fn sense(
         senses.track(detect_points(v, map, o, yaw, detect), t);
         return Vec::new();
     }
-    let beams = resample(v, map, o, yaw, laser);
-    senses.observe(o, &beams, t);
+    let beams = resample(v, map, eye, look, laser);
+    senses.observe(eye, &beams, t);
     beams.iter().map(|b| b.0).collect()
+}
+
+/// Where on the map the laser is and looks, the robot at `o`, `yaw`.
+fn laser_at(v: &serde_json::Value, o: DVec3, yaw: f64) -> (DVec3, f64) {
+    let on_robot = |k: usize| v["laser"][k].as_f64().unwrap_or(0.0);
+    let (x, y, (s, c)) = (on_robot(0), on_robot(1), yaw.sin_cos());
+    let eye = DVec3::new(o.x + c * x - s * y, o.y + s * x + c * y, o.z);
+    (eye, yaw + on_robot(2))
 }
 
 /// `speed`, or with `--blind-slow` and a goal, as slow as the openings to
@@ -862,7 +873,7 @@ fn slowed_near_hidden(
     blind: &Blind,
     map: &Map,
     people: &[Track3DSnapshot],
-    (o, goal): (DVec3, Option<(DVec3, Option<f64>)>),
+    (o, eye, goal): (DVec3, DVec3, Option<(DVec3, Option<f64>)>),
     ranges: &[f64],
     speed: f64,
 ) -> f64 {
@@ -873,19 +884,19 @@ fn slowed_near_hidden(
         .iter()
         .map(|p| DVec3::new(p.position.x, p.position.y, 0.0))
         .collect();
-    let spots = openings(&map.grid, &map.known_free, o, ranges, &near, blind);
+    let spots = openings(&map.grid, &map.known_free, eye, ranges, &near, blind);
     let cap = blind_cap(&spots, o, g, speed);
     reply["blind_cap"] = serde_json::json!(cap);
     cap
 }
 
 /// `forecast` and, with `--blind-speed`, the people who may be where the
-/// laser (`ranges`, from the robot at `o`) cannot see; with `lanes`
+/// laser (`ranges`, from where it is, `eye`) cannot see; with `lanes`
 /// (`--blind-lanes`), only where people have been seen walking.
 fn with_hidden(
     mut forecast: ForecastSet,
     map: &Map,
-    o: DVec3,
+    eye: DVec3,
     ranges: &[f64],
     (blind, lanes): (&Blind, Option<&flow::Flow>),
 ) -> ForecastSet {
@@ -909,7 +920,7 @@ fn with_hidden(
         &map.grid,
         &map.known_free,
         map.z,
-        o,
+        eye,
         ranges,
         &tracked,
         forecast.created_at_s,
@@ -1137,7 +1148,8 @@ fn main() {
         let f = |k: &str| v[k].as_f64().expect("number");
         let (t, o, yaw) = (f("t"), DVec3::new(f("x"), f("y"), 0.0), f("yaw"));
         let vel = velocity(&v);
-        let ranges = sense(&mut senses, &v, map, (o, yaw, t), &laser, &detect);
+        let eye = laser_at(&v, o, yaw);
+        let ranges = sense(&mut senses, &v, map, (o, yaw, t), eye, &laser, &detect);
         // The tracks the forecast is made of (not tentative ones).
         let people = map.off_walls(&senses.snapshots);
         let seen = tracks(&people);
@@ -1150,7 +1162,8 @@ fn main() {
             .as_f64()
             .filter(|c| *c > 0.0)
             .map_or(speed, |c| c.min(speed));
-        let speed = slowed_near_hidden(&mut reply, &blind, map, &people, (o, goal), &ranges, speed);
+        let at = (o, eye.0, goal);
+        let speed = slowed_near_hidden(&mut reply, &blind, map, &people, at, &ranges, speed);
         let search_m = if give_way_search { give_way_m } else { 0.0 };
         let planner = capped_planner(&planner, speed, search_m);
         let path_to = v.get("path_to").and_then(point);
@@ -1168,7 +1181,7 @@ fn main() {
                         (o, turn_at_walls.as_deref().map(|m| (map, &flow, m))),
                     ),
                     map,
-                    o,
+                    eye.0,
                     &ranges,
                     (&blind, blind_lanes.then_some(&flow)),
                 ),

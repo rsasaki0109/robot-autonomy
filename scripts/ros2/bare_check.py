@@ -194,7 +194,7 @@ def drive(name, path, node, brain, how=None):
     rng = np.random.default_rng(1)
     at, odom, v, w, gone, touched, t0 = START, (0.0, 0.0, 0.0), 0.0, 0.0, 0.0, False, time.monotonic()
     began = 1000.0 if r["sim"] else time.time()
-    due, k, there, sent = t0, 0, False, False
+    due, k, there, sent, late = t0, 0, False, False, 0.0
     try:
         while time.monotonic() - t0 < (LIMIT_S if how is None else 130.0) and run.poll() is None:
             k += 1
@@ -257,6 +257,13 @@ def drive(name, path, node, brain, how=None):
             if there:
                 break
             due += STEP
+            # On a busy computer the robot waits, as if it all took longer: it
+            # does not rush on over what it was last told to catch up.
+            behind = max(time.monotonic() - due, 0.0)
+            due, late = due + behind, late + behind
+            if not r["sim"]:
+                began += behind
+            rclpy.spin_once(ros, timeout_sec=0)
             while (left := due - time.monotonic()) > 0:
                 rclpy.spin_once(ros, timeout_sec=left)
     finally:
@@ -272,7 +279,7 @@ def drive(name, path, node, brain, how=None):
             watcher.terminate()
         reader.join(2)
     said = "".join(log)
-    good = there and not touched
+    good = there and not touched and gone < 10.0  # the way is 8.6 m; seeing people who are not there, it goes round them
     if how:
         print(f"{'there' if good else 'NOT there'}  {name}: {'' if there else f'at {at[0]:.1f}, {at[1]:.1f} '}"
               f"in {time.monotonic() - t0:.0f} s, {gone:.1f} m{', touched a wall' if touched else ''}{extra}", flush=True)
@@ -284,9 +291,10 @@ def drive(name, path, node, brain, how=None):
     if r["top"] < 0.3:
         good &= f"it goes {r['top']:.2f}" in said
     print(f"{'PASS' if good else 'FAIL'}  {name}: {'there' if there else f'at {at[0]:.1f}, {at[1]:.1f}'} "
-          f"in {time.monotonic() - t0:.0f} s, {gone:.1f} m{', touched a wall' if touched else ''}", flush=True)
+          f"in {time.monotonic() - t0:.0f} s, {gone:.1f} m{', touched a wall' if touched else ''}"
+          f"{f' (the computer {late:.1f} s behind)' if late > 1 else ''}", flush=True)
     for line in log:
-        if any(s in line for s in (("found", "waiting", "it goes", "it turns") if good else ("",))):
+        if any(s in line for s in (("found", "waiting", "it goes", "it turns", "does not fit", "people tracked") if good else ("",))):
             print("      " + line.split("]: ", 1)[-1].rstrip(), flush=True)
     return good
 
@@ -310,7 +318,7 @@ def main():
             return subprocess.run(cmd, env={**os.environ, "BARE_MAP": path, "ROS_DOMAIN_ID": str(domain + k)}).returncode
 
         names = [(k, n) for k, n in enumerate(ROBOTS) if a.only in (None, n)]
-        with ThreadPoolExecutor(2 if a.nav2 else len(names)) as pool:
+        with ThreadPoolExecutor(2 if a.nav2 else 3) as pool:
             failed = any(list(pool.map(lambda x: one(*x), names)))
     sys.exit(failed and not a.nav2)
 

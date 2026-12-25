@@ -1109,6 +1109,12 @@ impl Node {
         Some(found.0.flat())
     }
 
+    /// Where the laser sits on the robot, if TF says.
+    pub fn laser_on_robot(&self, frame: &str) -> Option<Pose> {
+        let found = lock(&self.tf).lookup(&self.p.base_frame, frame, None)?;
+        Some(found.0.flat())
+    }
+
     /// Whether TF can say yet where the robot was at `at`. A scan mostly
     /// comes some 10 ms before its transform; placed by the latest one
     /// instead, it is out by what the robot has turned since.

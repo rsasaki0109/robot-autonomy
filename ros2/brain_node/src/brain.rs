@@ -265,9 +265,15 @@ impl Thinking {
             (Seen::Scan(s), None) => {
                 let (a0, da) = (f64::from(s.angle_min), f64::from(s.angle_increment));
                 let reach = f64::from(s.range_max.min(f32::MAX));
+                // Turned round or off the middle, it sees people elsewhere.
+                let laser = node
+                    .laser_on_robot(&s.header.frame_id)
+                    .map_or(String::new(), |[x, y, yaw]| {
+                        format!(r#", "laser": [{x}, {y}, {yaw}]"#)
+                    });
                 let _ = write!(
                     line,
-                    r#", "angle_min": {a0}, "angle_increment": {da}, "range_max": {reach}, "ranges": ["#
+                    r#"{laser}, "angle_min": {a0}, "angle_increment": {da}, "range_max": {reach}, "ranges": ["#
                 );
                 for (k, r) in s.ranges.iter().enumerate() {
                     let _ = write!(

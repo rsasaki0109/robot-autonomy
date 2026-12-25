@@ -41,3 +41,10 @@ two costmaps), and robot_localization's EKF where nobody gives odom -> base:
   there  no TF, IMU without gyro: in 33 s, 9.0 m; 4 values changed and an EKF set up: amcl/base_frame_id, local_costmap/local_costmap/robot_radius, global_costmap/global_costmap/robot_radius, collision_monitor/base_frame_id
   there  no TF, IMU askew, slow: in 66 s, 8.9 m; 4 values changed and an EKF set up: amcl/base_frame_id, local_costmap/local_costmap/robot_radius, global_costmap/global_costmap/robot_radius, collision_monitor/base_frame_id
   there  laser on TF late, velocity watched: in 37 s, 8.9 m; 9 values changed: amcl/base_frame_id, local_costmap/local_costmap/robot_radius, global_costmap/global_costmap/robot_radius, collision_monitor/base_frame_id, controller_server/enable_stamped_cmd_vel, behavior_server/enable_stamped_cmd_vel, velocity_smoother/enable_stamped_cmd_vel, collision_monitor/enable_stamped_cmd_vel, docking_server/enable_stamped_cmd_vel
+
+Later (2026-12-25): the robot with "other names", whose laser looks backwards, went a longer way than the
+others and touched a wall in 2 of about 20 runs (once in CI). The node turned the scan as the laser is mounted
+when finding its place, but not when looking for people: walls behind were taken for people ahead (15 "people"
+a frame with nobody there). Now told where the laser sits, it took 24-26 s and 8.5-9.1 m in 7 of 7 runs, as the
+other robots do (before: 25-43 s, 8.8-13.7 m). The check now also fails a robot that goes 10 m or more, and a
+slow computer no longer makes the made-up robot rush on to catch up.
