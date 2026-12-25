@@ -1098,6 +1098,9 @@ scan has not fitted for 10 s the node looks over the whole map again, and
 after another 10 m was right in 65 of 72, AMCL with Nav2's parameters in 11
 of 72. In the 7 it believed a wrong place that looks much the same (4 of them
 in the sandbox, whose walls are close to symmetric).
+All of it measured a second time: 72 and 64 of 72, AMCL 37 and 11
+([video of one try and of all 72](https://rsasaki0109.github.io/robot-navigation/located.mp4),
+`scripts/locate_video.py`).
 
 On more starts, cast the same way without ROS
 (`ros2/brain_node/examples/locate_check.rs`), some with 5 or 8 people the map

@@ -91,3 +91,16 @@ warehouse.yaml, laser 12.0 m, 0 people unknown to the map: brain, 24 tries
   carried off, driven 2 m   16 /   8 /   0   wrong but sure 4
   carried off, driven 5 m   19 /   5 /   0   wrong but sure 1
   carried off, driven 10 m  22 /   2 /   0   wrong but sure 2
+
+Measured again, the same 72 starts (results/locate_compare_again.jsonl; the node of fe4c738, ten at once
+on 4 CPUs): single starts take shorter or longer than before, the totals hold.
+
+right, of 72                 this node           AMCL, 2000 particles
+                             before  again       before  again
+  stood                          20     25            0      1
+  turned                         29     32           28     24
+  driven 2 m                     48     48           31     24
+  driven 5 m                     71     71           36     33
+  driven 10 m                    72     72           39     37
+  carried off, driven 10 m       65     64           11     11
+wrong place given by this node before it was carried off: none, either time.
