@@ -976,3 +976,11 @@ above): starts 1-32 against the tuned launch's (own, 1-32, above).
   again: the first time the simulator of 26 was still up.
 Nobody about, no initial pose: 15/15 in 3 runs (49.2 49.6 51.6 s; tuned 47-48); 5/5 with wheels that do 0.2 m/s at
 most and take TwistStamped (95 s), told neither; 5/5 with odom -> base given by the wheels (48.8 s).
+
+The laser's place on the robot told to the brain too (cdc1277; on this robot 6 cm behind its middle), starts 1-32
+against own, 1-32, above. Looked at after 8 starts (7 legs touched against 2), then run on to 32; rule set then:
+not surely more legs touched.
+            there     tipped   legs touching        median    MB, cpu
+  before  160/160   5/32     24 of 160 (21.5 s)   58.8 s    32-52 MB   7-15 %
+  now     160/160   1/32     27 of 160 (21.4 s)   58.1 s    32-49 MB   8-16 %
+  Paired: legs p 0.78.
