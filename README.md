@@ -77,6 +77,12 @@ here has run on a real robot yet.
   AMCL, asked to localise globally, in 39 of 72 with Nav2's parameters.
   Until it is sure it says so instead of guessing
   ([below](#told-nothing-of-where-it-is)).
+- **Two settings: the map and the robot's size.** The ROS 2 node finds out
+  the rest: topics, frames, clock, velocity type, even how fast the robot
+  really goes. Six differing robots, 6 of 6 across a map; Nav2's shipped
+  parameters (333 values) drove 1, and all 6 once 2 to 25 values were
+  changed for each, 3 of them with an EKF set up too
+  ([below](#told-a-map-and-a-size)).
 - **Beyond one flat map.** A quadruped up stairs to a loft and crouching
   under 0.5 m tables, four robots through one door reserving space-time, a
   drone over heads and furniture, goals in words, scanned 3D ground; and
@@ -1007,6 +1013,53 @@ against 78 s). Among people who give way it took 70 s, no one touched
 (58-89 s, three runs); with no one about 48 s. It is the fourth version,
 chosen on these starts; two of the others tipped over more often
 ([all of them](results/tb3_people_compare.txt)).
+
+#### Told a map and a size
+
+```bash
+brain_node --ros-args -p map:=FILE.yaml -p radius:=0.22   # or footprint:="[[x, y], ...]"
+```
+
+Given its size and no `brain_args`, the Rust node looks for the rest on ROS
+before it starts (`ros2/brain_node/src/found.rs`) and says what it found:
+the laser's and the odometry's topics, their frames, whether time is
+simulated, whether `/cmd_vel` is taken as a Twist or a TwistStamped, and
+whether somebody gives odometry -> base on TF. If nobody does, the node does,
+with an IMU's gyro where there is one. What is missing it names, with what
+would bring it ("where the laser sits, TF base_link -> laser: is
+robot_state_publisher running?"). It drives at 0.5 m/s at most (`max_speed`);
+steadily slower than told, it takes that for its top speed from then on. Any
+parameter given is kept to. With two lasers or odometries it takes `/scan`
+and `/odom`, or the first by name; say `scan_topic`, `odom_topic` for
+another.
+
+Six robots made to differ in all that, each sent 8.4 m across a map of two
+rooms from a place it is not told ([output](results/bare_check.txt),
+`scripts/ros2/bare_check.py`, in CI; a laser cast through the map, no
+simulator), and the same six with Nav2's bringup, which was also told where
+they start and whether time is simulated:
+
+| robot | this node, map and radius | Nav2 as shipped, and the radius | Nav2 with the robot's names put in | values changed (radius: 2) |
+|---|---:|---:|---:|---:|
+| named as the TurtleBot3 | 25 s | 30 s | 33 s | 2 |
+| other topics, frames, TwistStamped | 35 s | no | 73 s | 25 |
+| nobody gives odom -> base | 27 s | no | 33 s | 7 and an EKF |
+| likewise, an IMU mounted askew, 0.2 m/s at most | 50 s | no | 66 s | 4 and an EKF |
+| likewise, an IMU without a gyro | 25 s | no | 33 s | 4 and an EKF |
+| laser on TF late, TwistStamped | 34 s | no | 37 s | 9 |
+
+Set up, Nav2 drives them all: the difference is the setting up. The times
+are from starting the software; one run each. In Nav2 a topic can be
+remapped instead of changed in the parameters.
+
+In Gazebo's TurtleBot3 world, told the same two and no initial pose: 15 of 15
+goals, 49-52 s for five (tuned by hand, 47-48 s), 24 MB and 6-7 % of a core.
+Among people, 32 starts: 155 of 160 goals (tuned 160), one run tipped over
+and lost its five (tuned: 5 tipped over, and went on), 22 legs touched
+against 24, 56.3 s against 58.8 s
+([output](results/tb3_people_compare.txt); `tb3_brain.launch.py bare:=true`).
+
+Only a differential drive with a 2D laser is found this way so far.
 
 #### Told nothing of where it is
 

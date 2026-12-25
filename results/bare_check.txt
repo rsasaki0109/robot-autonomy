@@ -1,0 +1,43 @@
+Six robots that differ in names, clock, velocity type and who gives odom -> base, each sent across a map drawn
+by scripts/ros2/bare_check.py (no simulator; real time).
+
+This node, told the map's file and the radius (all at once):
+  PASS  no TF, IMU without gyro: there in 25 s, 8.8 m
+        found: laser /scan, odometry /odom (odom -> base_link, given on TF here), Twist on /cmd_vel, the system's time
+        found itself at 1.19, 1.20, 40 deg
+  PASS  usual: there in 25 s, 8.6 m
+        found: laser /scan, odometry /odom (odom -> base_footprint, on TF already), Twist on /cmd_vel, simulated time
+        found itself at 1.50, 1.46, 40 deg
+  PASS  no TF, no IMU: there in 27 s, 8.6 m
+        found: laser /scan, odometry /odom (odom -> base_footprint, given on TF here), Twist on /cmd_vel, simulated time
+        found itself at 1.83, 1.74, 40 deg
+  PASS  laser on TF late, velocity watched: there in 34 s, 8.8 m
+        waiting for where the laser sits, TF base_link -> laser: is robot_state_publisher running? Or: ros2 run tf2_ros static_transform_publisher --frame-id base_link --child-frame-id laser --x ... --yaw ...
+        waiting for where the laser sits, TF base_link -> laser: is robot_state_publisher running? Or: ros2 run tf2_ros static_transform_publisher --frame-id base_link --child-frame-id laser --x ... --yaw ...
+        found: laser /scan, odometry /odom (odom -> base_link, on TF already), TwistStamped on /cmd_vel, simulated time
+        found itself at 1.19, 1.19, 40 deg
+  PASS  other names: there in 35 s, 11.6 m
+        found: laser /front/lidar_scan, odometry /wheels/odometry (wheel_odom -> chassis, on TF already), TwistStamped on /cmd_vel, the system's time
+        found itself at 1.20, 1.20, 40 deg
+  PASS  no TF, IMU askew, slow: there in 50 s, 8.7 m
+        found: laser /scan, odometry /odom (odom -> base_link, given on TF here, with the gyro of /imu/data), Twist on /cmd_vel, simulated time
+        found itself at 1.50, 1.46, 40 deg
+        told to go 0.50 m/s it goes 0.20: no faster from now on
+
+Nav2's bringup, told the map, the radius, whether time is simulated and where the robot starts, the rest as
+nav2_params.yaml ships (two at a time):
+  there  usual: in 30 s, 9.0 m
+  NOT there  other names: at 1.2, 1.2 in 131 s, 0.0 m
+  NOT there  no TF, no IMU: at 1.2, 1.2 in 131 s, 0.0 m
+  NOT there  no TF, IMU askew, slow: at 1.2, 1.2 in 131 s, 0.0 m
+  NOT there  no TF, IMU without gyro: at 1.2, 1.2 in 131 s, 0.0 m
+  NOT there  laser on TF late, velocity watched: at 1.2, 1.2 in 140 s, 0.0 m
+
+The same with the robot's topics, frames and velocity type put into nav2_params.yaml (radius counted twice:
+two costmaps), and robot_localization's EKF where nobody gives odom -> base:
+  there  usual: in 33 s, 9.0 m; 2 values changed: local_costmap/local_costmap/robot_radius, global_costmap/global_costmap/robot_radius
+  there  no TF, no IMU: in 33 s, 9.0 m; 7 values changed and an EKF set up: bt_navigator/robot_base_frame, local_costmap/local_costmap/robot_base_frame, local_costmap/local_costmap/robot_radius, global_costmap/global_costmap/robot_base_frame, global_costmap/global_costmap/robot_radius, behavior_server/robot_base_frame, docking_server/base_frame
+  there  other names: in 73 s, 9.0 m; 25 values changed: amcl/base_frame_id, amcl/odom_frame_id, amcl/scan_topic, bt_navigator/robot_base_frame, bt_navigator/odom_topic, local_costmap/local_costmap/global_frame, local_costmap/local_costmap/robot_base_frame, local_costmap/local_costmap/robot_radius, local_costmap/local_costmap/voxel_layer/scan/topic, global_costmap/global_costmap/robot_base_frame, global_costmap/global_costmap/robot_radius, global_costmap/global_costmap/obstacle_layer/scan/topic, behavior_server/local_frame, behavior_server/robot_base_frame, velocity_smoother/odom_topic, collision_monitor/base_frame_id, collision_monitor/odom_frame_id, collision_monitor/scan/topic, docking_server/base_frame, docking_server/fixed_frame, controller_server/enable_stamped_cmd_vel, behavior_server/enable_stamped_cmd_vel, velocity_smoother/enable_stamped_cmd_vel, collision_monitor/enable_stamped_cmd_vel, docking_server/enable_stamped_cmd_vel
+  there  no TF, IMU without gyro: in 33 s, 9.0 m; 4 values changed and an EKF set up: amcl/base_frame_id, local_costmap/local_costmap/robot_radius, global_costmap/global_costmap/robot_radius, collision_monitor/base_frame_id
+  there  no TF, IMU askew, slow: in 66 s, 8.9 m; 4 values changed and an EKF set up: amcl/base_frame_id, local_costmap/local_costmap/robot_radius, global_costmap/global_costmap/robot_radius, collision_monitor/base_frame_id
+  there  laser on TF late, velocity watched: in 37 s, 8.9 m; 9 values changed: amcl/base_frame_id, local_costmap/local_costmap/robot_radius, global_costmap/global_costmap/robot_radius, collision_monitor/base_frame_id, controller_server/enable_stamped_cmd_vel, behavior_server/enable_stamped_cmd_vel, velocity_smoother/enable_stamped_cmd_vel, collision_monitor/enable_stamped_cmd_vel, docking_server/enable_stamped_cmd_vel

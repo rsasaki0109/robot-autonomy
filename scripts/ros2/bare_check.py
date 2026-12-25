@@ -24,6 +24,7 @@ odometry's transform.
 import argparse
 import math
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -41,9 +42,10 @@ from locate_compare import World, compose  # noqa: E402 (next to this file)
 STEP, RADIUS, LIMIT_S = 0.05, 0.2, 80.0
 START, GOAL = (1.2, 1.2, 0.7), (8.6, 5.2)
 USUAL = dict(scan="/scan", odom="/odom", odom_frame="odom", base="base_link", laser="laser", mount=(0.0, 0.0, 0.0),
-             tf=True, imu=None, sim=True, stamped=False, top=0.6, late_mount=False, reliable=True, watched=False)
+             tf=True, imu=None, sim=True, stamped=False, top=0.6, late_mount=False, reliable=True, watched=False, base_too=None)
 ROBOTS = {
-    "usual": {},
+    # As the TurtleBot3, whose names Nav2's parameters have: both frames.
+    "usual": dict(base="base_footprint", base_too="base_link"),
     "other names": dict(scan="/front/lidar_scan", odom="/wheels/odometry", odom_frame="wheel_odom", base="chassis",
                         laser="lidar_link", mount=(0.1, 0.05, math.pi), sim=False, stamped=True),
     "no TF, no IMU": dict(tf=False, base="base_footprint", reliable=False),
@@ -97,12 +99,13 @@ def nav2(r, path, how, folder):
                     new = r["scan"]
                 elif v.strip("/") == "odom":
                     new = r["odom"] if k == "odom_topic" else r["odom_frame"]
-                elif v in ("base_link", "base_footprint"):
+                elif v in ("base_link", "base_footprint") and v != r["base_too"]:
                     new = r["base"]
             if new != v and new.strip("/") != str(v).strip("/") if isinstance(new, str) else new != v:
                 at[k] = new
                 changed.append("/".join((*into, k)))
 
+    del params["loopback_simulator"]  # not run here
     tell(params, ())
     if how == "told" and r["stamped"]:
         for name in ("controller_server", "behavior_server", "velocity_smoother", "collision_monitor", "docking_server"):
@@ -111,7 +114,8 @@ def nav2(r, path, how, folder):
     mine = os.path.join(folder, "nav2.yaml")
     with open(mine, "w") as f:
         yaml.safe_dump(params, f)
-    cmds = [["ros2", "launch", "nav2_bringup", "bringup_launch.py", f"map:={path}", f"params_file:={mine}",
+    ros2 = [sys.executable, shutil.which("ros2")]  # with the Python this runs in
+    cmds = [[*ros2, "launch", "nav2_bringup", "bringup_launch.py", f"map:={path}", f"params_file:={mine}",
              f"use_sim_time:={r['sim']}"]]
     if how == "told" and not r["tf"]:
         no = [False] * 15
@@ -122,7 +126,7 @@ def nav2(r, path, how, folder):
         mine = os.path.join(folder, "ekf.yaml")
         with open(mine, "w") as f:
             yaml.safe_dump({"ekf_filter_node": {"ros__parameters": ekf}}, f)
-        cmds.append(["ros2", "run", "robot_localization", "ekf_node", "--ros-args", "--params-file", mine])
+        cmds.append([*ros2, "run", "robot_localization", "ekf_node", "--ros-args", "--params-file", mine])
     return cmds, changed, len(cmds) > 1
 
 
@@ -170,6 +174,8 @@ def drive(name, path, node, brain, how=None):
         return t
 
     mounts = [transform(r["base"], "imu_link", (0, 0, math.pi / 2), ros.get_clock().now().to_msg())]
+    if r["base_too"]:
+        mounts.append(transform(r["base"], r["base_too"], (0, 0, 0), mounts[0].header.stamp))
     laser = transform(r["base"], r["laser"], r["mount"], mounts[0].header.stamp)
     fixed.publish(TFMessage(transforms=mounts if r["late_mount"] else [*mounts, laser]))
 
@@ -228,7 +234,7 @@ def drive(name, path, node, brain, how=None):
                 m.header.frame_id, m.header.stamp = r["laser"], stamp
                 m.ranges = world.scan(compose(at, r["mount"]), 6.0, (), rng).astype(np.float32).tolist()
                 scans.publish(m)
-            if r["late_mount"] and any("where the laser sits" in line for line in log):
+            if r["late_mount"] and (k > 200 if how else any("where the laser sits" in line for line in log)):
                 r["late_mount"] = False
                 fixed.publish(TFMessage(transforms=[*mounts, laser]))
             if how and k % 60 == 0 and not on_map and starts.get_subscription_count():
@@ -255,7 +261,8 @@ def drive(name, path, node, brain, how=None):
                 rclpy.spin_once(ros, timeout_sec=left)
     finally:
         for q in runs:
-            os.killpg(q.pid, signal.SIGINT)
+            if q.poll() is None:
+                os.killpg(q.pid, signal.SIGINT)
         for q in runs:
             try:
                 q.wait(10)
