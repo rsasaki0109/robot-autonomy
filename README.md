@@ -667,8 +667,14 @@ PGM) and needs no `map_server`; `/map` is then published once somebody
 listens, RViz for instance. Every cell is as `map_server` has it, on the
 three maps Nav2 ships and in every mode (`scripts/ros2/map_file_check.py`).
 Other images, and `map_server`'s services (`/map_server/map`, `load_map`),
-need Nav2's: leave `map` out, and in `tb3_brain.launch.py` say
-`map_server:=true`.
+need Nav2's: leave `map` out. On the drive below with nobody about it takes
+navigation and localisation together from 46 MB and 11-12 % of a core to
+23 MB and 5-6 % (26-31 MB and 6-7 % with the 100 m map). In
+`tb3_brain.launch.py` it is `map_server:=false`, not yet the default: among
+people it reached all 160 goals of 32 paired runs, as with `map_server`, and
+touched people on 24 legs against 22, but over 64 runs each the robot was
+tipped over in 8 against 1. The map is the same cell for cell and the cause
+is not known; more runs are to tell whether that is chance.
 
 Once built, the launch files here start it in place of `brain_node.py`
 (`node:=python` for the other). Held against that one: the velocities and
