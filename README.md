@@ -56,7 +56,7 @@ here has run on a real robot yet.
   five goals in 48 s against Nav2's 85.9 s, though nearer the walls (its
   centre to 0.17 m, Nav2's to 0.29 m).
 - **Less memory and processor time.** On that drive, navigation and
-  localisation together peak at 23 MB against Nav2's 222-227 MB, and take
+  localisation together peak at 23 MB against Nav2's 222-233 MB, and take
   5-6 % of one core against 78-83 %; with the same drive on a 100 m x 100 m
   map, 26-31 MB against 965-1153 MB (517 MB with Nav2 as separate processes)
   and 6-7 % against 76 %. With people about it is 31-52 MB and 7-18 %

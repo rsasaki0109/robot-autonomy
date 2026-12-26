@@ -18,7 +18,9 @@ a 100 m x 100 m map.
 `pss` adds its share of the libraries other processes use too; `rss` counts
 those in full, for every process again. Peaks are the most seen at once.
 `cpu` is the processor time used while driving, from the first goal's end to
-the last one's, in % of one core.
+the last one's, in % of one core. Every reading is kept in OUT.jsonl.memory,
+and with TB3_TRACE=1 the robot's way in OUT.jsonl.trace; the two are what
+`scripts/memory_video.py` draws.
 """
 
 import json
@@ -121,7 +123,9 @@ def main():
             s, used = sample(mode)
             rows.append(s)
             ticks.append((time.time(), goals_done(out), used))
-            f.write(json.dumps({"t": round(time.time() - start, 1), "mb": {k: [round(x, 1) for x in v] for k, v in s.items()}}) + "\n")
+            f.write(json.dumps({"t": round(time.time() - start, 1), "at": round(ticks[-1][0], 2),
+                                "cpu_s": {f"{k} {pid}": round(v, 2) for (k, pid), v in used.items()},
+                                "mb": {k: [round(x, 1) for x in v] for k, v in s.items()}}) + "\n")
             time.sleep(0.5)
     print(f"{mode}: {len(rows)} readings, exit {run.returncode}")
     load = driving(ticks)

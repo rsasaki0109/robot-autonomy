@@ -304,3 +304,11 @@ peak, MB; cpu, % of one core                     own     pss     rss     cpu
   ALL navigation                                40.2    43.8    61.3    10.0
   ALL localisation                               0.0     0.0     0.0     0.0
   ALL together                                  40.2    43.8    61.3    10.0
+
+The runs of the video (2026-12-26, TB3_TRACE=1, scripts/memory_video.py; one each, nobody about; both take less of
+a core than above, by about the same factor, most likely a faster computer):
+                      peak, MB     cpu, %    goals
+  Nav2, 20 m map         233.3       54.5     5/5
+  Nav2, 100 m map       1109.9       56.3     5/5
+  this node, 20 m         23.2        3.3     5/5
+  this node, 100 m        30.9        3.9     5/5

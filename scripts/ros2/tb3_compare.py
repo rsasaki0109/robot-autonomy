@@ -137,6 +137,8 @@ def drive(mode, out, with_people=False, corners=False, slots=False):
     people = {"frames": 0, "seen": []}
     # AMCL's standard deviation of position (m, the larger axis), for the dump.
     amcl = {"sigma": None}
+    # Where the robot really is and when, by the wall clock (scripts/memory_video.py).
+    way = open(out + ".trace", "w") if os.environ.get("TB3_TRACE") else None
 
     def on_amcl(m):
         c = m.pose.covariance
@@ -265,6 +267,8 @@ def drive(mode, out, with_people=False, corners=False, slots=False):
             last = p if p is not None else last
             if p is not None:
                 trace.append(p)
+                if way:
+                    way.write(json.dumps([round(time.time(), 2), len(rows), *(round(q, 3) for q in real["pose"])]) + "\n")
                 if truth["people"]:
                     d = min(math.hypot(p[0] - x, p[1] - y) for x, y in truth["people"])
                     person["m"] = min(person["m"], d)
@@ -300,6 +304,8 @@ def drive(mode, out, with_people=False, corners=False, slots=False):
         print(json.dumps(row), flush=True)
         with open(out, "a") as f:
             f.write(json.dumps(row) + "\n")
+    if way:
+        way.close()
     nav.destroy_node()
     rclpy.shutdown()
     bridge.send_signal(signal.SIGINT)
