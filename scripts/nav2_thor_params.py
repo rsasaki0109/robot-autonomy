@@ -9,7 +9,9 @@ controller: MPPI (Jazzy's default) or DWB (Nav2's own DWB example).
 Tuning, all optional: --inflation M and --scaling F (both costmaps'
 inflation radius and cost scaling factor), --obstacle-weight W (DWB's
 BaseObstacle.scale or MPPI's CostCritic cost_weight), --speed V (top
-speed, m/s), --local-hz HZ (local costmap update rate).
+speed, m/s), --local-hz HZ (local costmap update rate), --radius M (the
+robot's), --no-laser (only the map in both
+costmaps, and no collision monitor).
 """
 
 import argparse
@@ -28,17 +30,21 @@ ap.add_argument("--scaling", type=float)
 ap.add_argument("--obstacle-weight", type=float)
 ap.add_argument("--speed", type=float, default=1.0)
 ap.add_argument("--local-hz", type=float)
+ap.add_argument("--radius", type=float, default=0.25)
+ap.add_argument("--no-laser", action="store_true", help="costmaps of the map alone")
 a = ap.parse_args()
 controller = a.controller
 p = yaml.safe_load(open(SRC))
 for cm in ("local_costmap", "global_costmap"):
     c = p[cm][cm]["ros__parameters"]
-    c["robot_radius"] = 0.25
+    c["robot_radius"] = a.radius
     c["use_sim_time"] = True
     for layer in ("obstacle_layer", "voxel_layer"):
         if layer in c and "scan" in c[layer]:
             c[layer]["scan"]["obstacle_max_range"] = 5.0
             c[layer]["scan"]["raytrace_max_range"] = 6.0
+    if a.no_laser:  # the local costmap then needs the map as well
+        c["plugins"] = ["static_layer", "inflation_layer"]
     if a.inflation is not None:
         c["inflation_layer"]["inflation_radius"] = a.inflation
     if a.scaling is not None:
@@ -67,6 +73,8 @@ else:
 vs = p["velocity_smoother"]["ros__parameters"]
 vs["max_velocity"] = [a.speed, 0.0, 2.0]
 vs["min_velocity"] = [-0.5, 0.0, -2.0]
+if a.no_laser:
+    p["collision_monitor"]["ros__parameters"]["FootprintApproach"]["enabled"] = False
 for node in p.values():
     if isinstance(node, dict) and "ros__parameters" in node:
         node["ros__parameters"]["use_sim_time"] = True
