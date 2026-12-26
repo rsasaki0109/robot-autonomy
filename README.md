@@ -89,7 +89,7 @@ here has run on a real robot yet.
   20 starts, also with the stairs drawn free on its map; with its laser
   ignored as well in 20, touching someone in every one. This planner, told
   the ground's height and where people are: 20, touching no one,
-  and someone in 3 of 62 further starts
+  and someone in 1 of 100 further starts
   ([output](results/stairs_nav2.txt), `scripts/ros2/stairs_nav2.py`,
   [video](https://rsasaki0109.github.io/robot-navigation/#stairs)).
   A quadruped up stairs to a loft and crouching

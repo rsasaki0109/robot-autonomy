@@ -7,10 +7,16 @@ Nav2, stairs and loft drawn free         20         0               18       48 
 Nav2, that map, laser ignored            20        20               20       37      26.7   drawn, with --no-laser
   drawn free, nobody about                3         0                0        0      21.8   STAIRS_NOBODY=1
   laser ignored, nobody about             3         3                0        0      26.6   STAIRS_NOBODY=1
-this planner                             20        20                0        0      16.5   node web/tools/stairs.js runs, in robot-navigation
-  62 further starts                      62        62                3        3      18.7   people 0.85-33.15 and 35.1-105.8 s further on, 1.7 s apart
-  before its fix, the 20                 20        20                4        5      18.1   
-  before its fix, the 62                 62        62               17       20      18.2   
+this planner                             20        20                0        0      18.0   node web/tools/stairs.js runs, in robot-navigation
+  100 further starts                    100       100                1        1      19.0   OFF=110.3: people 110.3-278.6 s further on, 1.7 s apart
+
+this planner as it was, step by step:
+  neither fix, the 20                    20        20                4        5      18.1
+  neither fix, 62 others                 62        62               17       20      18.2   people 0.85-33.15 and 35.1-105.8 s further on
+  heights right, the 20                  20        20                0        0      16.5
+  heights right, the 62                  62        62                3        3      18.7
+  heights right, the 100                100       100                8        8      18.5
+  and keeping its plan, the 62           62        62                0        0      18.1
 
 Seconds are till there, or till Nav2 gave up. Start k has the people 1.7 k s further on their ways than the demo's.
 - Seen: the loft and the stairs are walls at the laser's height (0.3 m), the goal is inside: no path, 20 times.
@@ -19,10 +25,12 @@ Seconds are till there, or till Nav2 gave up. Start k has the people 1.7 k s fur
   people walking into it as it stands on their way: nobody here makes room.
 - Laser ignored (neither costmap takes it, no collision monitor): it climbs, blind to people.
 
-The fix: this planner took people to go on level where the stairs begin, so that it saw room to pass under who
-came down from the loft (now they keep to the ground: `forecast_on_ground`), and it asked about its body at the
-floor's height, 6 cm too near to people. Found on the 20 starts; the 62 were not looked at before. The 3 left:
-it turns back and forth on the top of the stairs as someone comes, with no room beside them.
+The fixes. Heights: it took people to go on level where the stairs begin, so that it saw room to pass under who came
+down from the loft (now they keep to the ground: `forecast_on_ground`), and it asked about its body at the floor's
+height, 6 cm too near to people. Its plan: made from scratch three times a second, it turned back and forth at the
+top of the stairs as someone came, till there was time for neither; now it follows the plan it has unless a new one
+is over 1 s better (`TerrainSpaceTimeAstar::plan_on`). That makes it about 1 s slower on the mean. The first fix was found on
+the 20, the second (and its 1 s) on the 20 and the 62; the 100 were not looked at before.
 
 Not like for like. This planner is told the ground's height and each person's place and speed (plans 0.1 s late);
 Nav2 has a laser. Nav2 drives as a differential drive (MPPI, its defaults but 1 m/s, a 0.3 m radius, a 6 m local
@@ -111,87 +119,125 @@ laser ignored, nobody about: start, up there, touches, nearest (m), s
    2  yes  0        -  26.9
 
 this planner: start, up there, touches, nearest (m), s
-   0  yes  0    0.224  14.5
-   1  yes  0    0.224  15.8
-   2  yes  0    0.111  18.3
-   3  yes  0    0.135  16.2
-   4  yes  0    0.069  15.5
-   5  yes  0    0.199  15.5
-   6  yes  0    0.450  14.8
-   7  yes  0    0.121  14.8
-   8  yes  0    0.170  25.5
-   9  yes  0    0.256  24.0
-  10  yes  0    0.496  23.7
-  11  yes  0    0.765  20.7
-  12  yes  0    0.249  19.2
-  13  yes  0    0.080  16.7
-  14  yes  0    0.336  15.5
-  15  yes  0    0.320  15.8
-  16  yes  0    0.078  19.8
-  17  yes  0    0.120  18.2
-  18  yes  0    0.178  17.6
-  19  yes  0    0.134  15.8
+   0  yes  0    0.379  14.9
+   1  yes  0    0.658  14.8
+   2  yes  0    0.288  18.4
+   3  yes  0    0.192  16.7
+   4  yes  0    0.529  14.5
+   5  yes  0    0.369  16.5
+   6  yes  0    0.822  15.2
+   7  yes  0    0.650  27.8
+   8  yes  0    0.494  26.1
+   9  yes  0    0.610  24.4
+  10  yes  0    0.330  22.9
+  11  yes  0    0.697  21.2
+  12  yes  0    0.335  19.5
+  13  yes  0    0.586  17.7
+  14  yes  0    0.681  15.9
+  15  yes  0    0.250  22.2
+  16  yes  0    0.251  20.2
+  17  yes  0    0.250  18.8
+  18  yes  0    0.250  17.2
+  19  yes  0    0.250  15.8
 
-this planner, the further starts: number, up there, touches, nearest (m), s
-   0  yes  0    0.178  16.4
-   1  yes  0    0.235  15.3
-   2  yes  0    0.152  19.7
-   3  yes  0    0.208  18.2
-   4  yes  0    0.180  16.1
-   5  yes  0    0.266  14.8
-   6  yes  0    0.315  14.8
-   7  yes  0    0.275  25.5
-   8  yes  0    0.168  24.6
-   9  yes  0    0.241  22.5
-  10  yes  0    0.390  21.0
-  11  yes  0    0.650  20.1
-  12  yes  0    0.201  18.3
-  13  yes  0    0.747  17.3
-  14  yes  0    0.529  14.8
-  15  yes  0    0.127  21.0
-  16  yes  0    0.117  19.2
-  17  yes  0    0.080  18.0
-  18  yes  0    0.075  17.0
-  19  yes  0    0.100  18.9
-  20  yes  0    0.157  14.8
-  21  yes  0    0.186  23.3
-  22  yes  0    0.145  21.5
-  23  yes  0    0.198  20.0
-  24  yes  0    0.141  18.2
-  25  yes  0    0.104  16.4
-  26  yes  0    0.175  15.3
-  27  yes  0    0.003  20.7
-  28  yes  0    0.165  19.2
-  29  yes  0    0.250  18.6
-  30  yes  0    0.157  18.9
-  31  yes  0    0.304  15.8
-  32  yes  0    0.216  16.1
-  33  yes  0    0.381  24.9
-  34  yes  0    0.312  22.5
-  35  yes  0    0.033  21.0
-  36  yes  0    0.323  19.8
-  37  yes  0    0.264  18.6
-  38  yes  0    0.226  16.4
-  39  yes  0    0.357  15.1
-  40  yes  0    0.206  20.6
-  41  yes  0    0.153  19.5
-  42  yes  0    0.221  17.3
-  43  yes  0    0.196  15.5
-  44  yes  0    0.157  15.5
-  45  yes  0    0.180  16.7
-  46  yes  1   -0.536  18.3
-  47  yes  0    0.141  23.1
-  48  yes  0    0.133  21.0
-  49  yes  0    0.070  23.7
-  50  yes  1   -0.135  21.9
-  51  yes  0    0.123  20.4
-  52  yes  0    0.114  19.2
-  53  yes  0    0.232  17.3
-  54  yes  0    0.135  18.9
-  55  yes  0    0.175  17.3
-  56  yes  0    0.210  15.5
-  57  yes  0    0.359  15.1
-  58  yes  0    0.199  26.7
-  59  yes  0    0.115  24.6
-  60  yes  1   -0.150  16.1
-  61  yes  0    0.053  21.9
+this planner, the 100 further starts: number, up there, touches, nearest (m), s
+   0  yes  0    0.254  17.4
+   1  yes  0    0.421  15.7
+   2  yes  0    0.498  14.4
+   3  yes  0    0.462  15.5
+   4  yes  0    0.327  20.7
+   5  yes  0    0.305  18.7
+   6  yes  0    0.373  17.2
+   7  yes  0    0.485  15.5
+   8  yes  0    0.479  14.6
+   9  yes  0    0.413  14.7
+  10  yes  0    0.228  25.8
+  11  yes  0    0.271  24.4
+  12  yes  0    0.284  22.3
+  13  yes  0    0.136  20.6
+  14  yes  0    0.305  19.7
+  15  yes  0    0.335  17.7
+  16  yes  0    1.004  15.6
+  17  yes  0    0.201  21.6
+  18  yes  0    0.206  20.1
+  19  yes  0    0.104  18.6
+  20  yes  0    0.250  16.8
+  21  yes  0    0.250  15.7
+  22  yes  0    0.405  27.3
+  23  yes  0    0.653  25.6
+  24  yes  1   -0.081  23.9
+  25  yes  0    0.460  22.0
+  26  yes  0    0.450  20.4
+  27  yes  0    0.464  18.5
+  28  yes  0    0.281  17.1
+  29  yes  0    0.652  16.1
+  30  yes  0    0.472  19.3
+  31  yes  0    0.496  17.5
+  32  yes  0    0.213  19.0
+  33  yes  0    0.157  17.3
+  34  yes  0    0.662  14.9
+  35  yes  0    0.367  15.0
+  36  yes  0    0.300  16.7
+  37  yes  0    0.385  24.8
+  38  yes  0    0.283  22.8
+  39  yes  0    0.201  22.2
+  40  yes  0    0.195  20.3
+  41  yes  0    0.293  19.1
+  42  yes  0    0.157  17.0
+  43  yes  0    0.508  15.6
+  44  yes  0    0.319  18.8
+  45  yes  0    0.272  17.1
+  46  yes  0    0.340  15.3
+  47  yes  0    0.242  14.6
+  48  yes  0    0.258  16.0
+  49  yes  0    0.334  15.5
+  50  yes  0    0.307  23.5
+  51  yes  0    0.149  21.8
+  52  yes  0    0.233  20.1
+  53  yes  0    0.214  17.8
+  54  yes  0    0.412  16.9
+  55  yes  0    0.364  15.2
+  56  yes  0    0.290  14.9
+  57  yes  0    0.450  16.4
+  58  yes  0    0.370  17.5
+  59  yes  0    0.464  16.2
+  60  yes  0    0.254  38.3
+  61  yes  0    0.221  36.6
+  62  yes  0    0.650  28.8
+  63  yes  0    0.466  25.1
+  64  yes  0    0.380  25.9
+  65  yes  0    0.469  20.8
+  66  yes  0    0.279  22.9
+  67  yes  0    0.126  21.0
+  68  yes  0    0.285  24.5
+  69  yes  0    0.258  22.9
+  70  yes  0    0.299  21.2
+  71  yes  0    0.323  19.5
+  72  yes  0    0.222  17.7
+  73  yes  0    0.376  16.2
+  74  yes  0    0.452  14.7
+  75  yes  0    0.236  15.4
+  76  yes  0    0.359  25.6
+  77  yes  0    0.294  24.2
+  78  yes  0    0.317  22.4
+  79  yes  0    0.320  20.5
+  80  yes  0    0.683  19.1
+  81  yes  0    0.323  18.3
+  82  yes  0    0.747  15.6
+  83  yes  0    1.106  15.0
+  84  yes  0    0.122  19.6
+  85  yes  0    0.130  17.6
+  86  yes  0    0.146  15.8
+  87  yes  0    0.250  16.8
+  88  yes  0    0.178  28.1
+  89  yes  0    0.539  26.8
+  90  yes  0    0.295  24.8
+  91  yes  0    0.347  29.3
+  92  yes  0    0.378  27.8
+  93  yes  0    0.107  25.5
+  94  yes  0    0.179  23.8
+  95  yes  0    0.132  22.7
+  96  yes  0    0.106  20.9
+  97  yes  0    0.305  19.1
+  98  yes  0    0.370  17.3
+  99  yes  0    0.445  16.2
