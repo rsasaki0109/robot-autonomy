@@ -85,7 +85,13 @@ here has run on a real robot yet.
   parameters (333 values) drove 1, and all 6 once 2 to 25 values were
   changed for each, 3 of them with an EKF set up too
   ([below](#told-a-map-and-a-size)).
-- **Beyond one flat map.** A quadruped up stairs to a loft and crouching
+- **Beyond one flat map.** The real Nav2 got up the stairs to a loft in 0 of
+  20 starts, also with the stairs drawn free on its map; with its laser
+  ignored as well in 20, touching someone in every one. This planner, told
+  the ground's height and where people are: 20, touching someone in 4
+  ([output](results/stairs_nav2.txt), `scripts/ros2/stairs_nav2.py`,
+  [video](https://rsasaki0109.github.io/robot-navigation/#stairs)).
+  A quadruped up stairs to a loft and crouching
   under 0.5 m tables, four robots through one door reserving space-time, a
   drone over heads and furniture, goals in words, scanned 3D ground; and
   the planner runs in a browser
