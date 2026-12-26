@@ -9,7 +9,7 @@ well, at the same speed as on the flat, and only not through walls and over
 edges. Its laser is 0.3 m over the ground under it and tilts with the slope
 it stands on, so that on the stairs it looks along them.
 
-    python3.12 scripts/ros2/stairs_nav2.py MAP OUT.jsonl [starts, 20]
+    python3.12 scripts/ros2/stairs_nav2.py MAP OUT.jsonl [starts, 20 [first, 0]]
 
 with Nav2 up (scripts/nav2_thor_params.py --radius 0.3, navigation_launch.py).
 MAP is what Nav2 is told of the room:
@@ -227,6 +227,7 @@ def run(sim, k, ways):
 
 def main():
     how, out, n = sys.argv[1], sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 20
+    first = int(sys.argv[4]) if len(sys.argv) > 4 else 0
     rclpy.init()
     sim = Stairs()
     ex = MultiThreadedExecutor(num_threads=4)
@@ -240,7 +241,7 @@ def main():
         sim.step([])
     ways = [()] if os.environ.get("STAIRS_NOBODY") else people_at()
     with open(out, "w") as f:
-        for k in range(n):
+        for k in range(first, n):
             r = run(sim, k, ways)
             f.write(json.dumps(r) + "\n")
             f.flush()
