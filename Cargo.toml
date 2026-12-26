@@ -16,8 +16,8 @@ categories = ["science::robotics"]
 # robo-planning uses the same `branch = "main"` specifier as robo-control.
 [dependencies]
 robot_foresight = { git = "https://github.com/rsasaki0109/robot-foresight", rev = "2bb12b873f1e7bb4ef7e521c6027d599c3100704" }
-robot_navigation = { git = "https://github.com/rsasaki0109/robot-navigation", rev = "26f2f000abf14174200f8d1d3e3e73716c0af767", optional = true }
-robot_mission = { git = "https://github.com/rsasaki0109/robot-mission", rev = "e09e6fbe1c7c50b80a8c048d96292dc9b1c8ddcb", optional = true }
+robot_navigation = { git = "https://github.com/rsasaki0109/robot-navigation", rev = "37c508a2a43c57ead9b538d7df71e0a35c708319", optional = true }
+robot_mission = { git = "https://github.com/rsasaki0109/robot-mission", rev = "01f77cbe7819ef7b0356b06762cb1a4c2bf0262f", optional = true }
 robot_manipulation = { git = "https://github.com/rsasaki0109/robot-manipulation", rev = "d166d355b7db3432b8adeb58633da7ae3cdf227f", optional = true }
 robot_locomotion = { git = "https://github.com/rsasaki0109/robot-locomotion", rev = "b494d21167ae9733732130879316eb0287447f01", optional = true }
 robo-planning = { git = "https://github.com/rsasaki0109/robot-planning", branch = "main", optional = true }
@@ -65,6 +65,10 @@ required-features = ["navigation", "perception"]
 
 [[example]]
 name = "nav_brain"
+required-features = ["navigation", "perception"]
+
+[[example]]
+name = "stairs_laser"
 required-features = ["navigation", "perception"]
 
 [[example]]
