@@ -53,13 +53,15 @@ here has run on a real robot yet.
   `BackUp`: `BasicNavigator`, RViz's Nav2 panel and behaviour trees drive
   it unchanged ([below](#in-ros-2-in-nav2s-place)).
 - **Quicker with nobody around too.** In Nav2's own TurtleBot3 sandbox,
-  five goals in 48 s against Nav2's 85.9 s, though nearer the walls (its
-  centre to 0.17 m, Nav2's to 0.29 m).
+  five goals in 48 s against Nav2's 77 s (medians of five runs), though
+  nearer the walls (its centre to 0.17 m, Nav2's to 0.29 m, in earlier runs).
 - **Less memory and processor time.** On that drive, navigation and
-  localisation together peak at 23 MB against Nav2's 222-233 MB, and take
-  5-6 % of one core against 78-83 %; with the same drive on a 100 m x 100 m
-  map, 26-31 MB against 965-1153 MB (517 MB with Nav2 as separate processes)
-  and 6-7 % against 76 %. With people about it is 31-52 MB and 7-18 %
+  localisation together peak at 23 MB (19-23) against Nav2's 224 MB
+  (223-228), and take 4 % of one core against 65 % (58-74); with the same
+  drive on a 100 m x 100 m map, 31 MB (26-31) against 1081 MB (829-1182;
+  517 MB with Nav2 as separate processes, one earlier run) and 4 % against
+  61 %. Medians of five runs each, in turns on one machine. On an earlier,
+  slower one: with people about it is 31-52 MB and 7-18 %
   (Nav2 232-240 MB, 73-86 %). Nav2's default bringup also runs a docking and a
   route server, which the brain lacks. That is the brain and its ROS 2 node,
   both in Rust, reading the map and finding the robot on it included; with
