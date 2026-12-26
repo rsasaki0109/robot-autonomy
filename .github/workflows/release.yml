@@ -53,6 +53,7 @@ jobs:
   try:
     needs: build
     strategy:
+      fail-fast: false  # what each of them says
       matrix:
         on: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.on }}
@@ -74,10 +75,11 @@ jobs:
           ! ldd /node/brain_node /node/nav_brain | grep "not found"
       - name: Told a map and a radius, it drives robots of all sorts
         run: |
-          apt-get install -y --no-install-recommends python3-numpy python3-yaml ros-jazzy-sensor-msgs-py ros-jazzy-tf2-ros-py
+          apt-get install -y --no-install-recommends python3-numpy python3-pil python3-yaml ros-jazzy-sensor-msgs-py ros-jazzy-tf2-ros-py
           source /opt/ros/jazzy/setup.bash
           python3 scripts/ros2/bare_check.py /node/brain_node /node/nav_brain
       - name: The TurtleBot3 in Gazebo, as the README has it
+        if: ${{ !cancelled() }}
         run: |
           apt-get install -y ros-jazzy-nav2-bringup ros-jazzy-nav2-minimal-tb3-sim
           source /opt/ros/jazzy/setup.bash
@@ -86,7 +88,8 @@ jobs:
           sleep 40
           timeout 150 ros2 action send_goal /navigate_to_pose nav2_msgs/action/NavigateToPose \
             "{pose: {header: {frame_id: map}, pose: {position: {x: 1.8, y: 0.5}, orientation: {w: 1.0}}}}" | tee /tmp/goal.log || true
-          grep "brain_node-\|rror" /tmp/try.log | tail -40
+          grep "brain_node-\|rror" /tmp/try.log | tail -40 || true
+          tail -20 /tmp/try.log
           grep -q SUCCEEDED /tmp/goal.log
 
   publish:
