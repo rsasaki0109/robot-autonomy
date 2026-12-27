@@ -1,3 +1,7 @@
+As the live demo now runs, someone who walks at a wall may turn back short of it (laser_elsewhere.txt, with every run): on its own
+laser it touched someone in 5 of 300 starts, by 0.22 m at most: 3 of the 100 below (17.8 s), 1 of 100 from 841.7 s on, 1 of 100
+from 1400.9 s on (5 without that rule).
+
 Latest: 100 starts nothing was tuned on, people 473.9 s on, after the changes for the two-way traffic (laser_elsewhere.txt).
 They make no difference here but for half a second more.
 
