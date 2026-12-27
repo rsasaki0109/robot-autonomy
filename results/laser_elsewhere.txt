@@ -19,6 +19,14 @@ planning round where they are now (this planner on a costmap's view, not Nav2 it
 planning on where they will be, told which ways they may turn: 1 (240; 12.8), 0.20 m deep. On its laser the deepest is 0.29 m.
 The crossroads is on the laser in the live demo without asking.
 
+Whom it touched there, starts of 240:              the one who turns    the one walking up and down beyond the crossroads
+own laser, now                                              3                    5
+own laser, before                                          15                    3 (one start both)
+told, round where people are now                            0                  152
+told, on where they will be                                 1                    0
+So what was changed does what it was for (the one who turns: 2 only now, 14 only before, sign test p = 0.004, a split made after
+the fact), and the 152 are about someone met head on in a corridor 2 m wide, not about the turn. That one is touched no less than before.
+
 On the starts 473.9 s on, as the live demo now runs: two-way traffic 0 (60; 24.8), lobby 3 (100; 17.4); before, 0 and 3.
 
 Why it touched: in all 6 cases looked at, someone came up the side corridor and turned at the crossroads towards the robot, which
