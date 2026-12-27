@@ -1,4 +1,31 @@
-The CrowdBot market (recorded people, who step aside for the robot), tried on the robot's own laser: not taken into the demo, as it takes
+Why the CrowdBot market is slow on the laser: it sees part of a crowd, and that not exactly; and the demo's crowd is far denser than the
+recorded one. Seconds to the goal on 4 of the slow starts (1, 4, 7, 34), one run each, so good for the large differences only:
+
+                                                                                   mean
+laser as it is (a second time)                     39.4   35.8   30.4   55.4    40.3
+  less people tracked who are not there            39.3   37.5   29.3   49.4    38.9
+  as sure of each place as when told               33.7   33.2   29.1   40.4    34.1
+  exact velocities of those it tracks              38.9   33.9   33.7   31.8    34.6
+  exact places and velocities, none not there      35.3   33.9   27.1   32.3    32.2
+  everyone, exact, those out of sight too          18.7   21.7   28.8   29.3    24.6
+told, not that they step aside                     19.0   17.9   23.1   14.0    18.5
+told                                               16.9   15.3   18.0   13.0    15.8
+laser, people carried on 1.2 s, not 10 s           37.2   32.2   28.3   19.6    29.3
+told, people carried on 1.2 s, not 10 s            16.1   19.7   13.2   13.9    15.7
+
+As it is, it tracks about 30 people of some 61 there, places off by 0.12 m and velocities by 0.35 m/s (medians; 0.4 m and 1.7 m/s at the
+90th percentile). Its own rules that differ (turning, berth, out of sight, following) are not it: see below.
+
+The crowd: the recording never has more than 36 people in the room at once; the demo shows up to 111. sim.js (walkIn) carries each piece of
+a track back and on for up to 10 s, so that nobody appears out of nothing, and 77 % of the person-samples shown are so added. Of 195
+tracks that end over 1 m inside the room, 142 have another beginning within 10 s and 1 m of where they were heading: likely the same
+person, shown twice for a while. Carried on for 1.2 s, at most 56 people; the laser still takes about twice as long as when told.
+
+Correction to the section below: "191 of the 275 begin more than 1 m inside the room" is so of the file; in the scene they are carried
+back to walk in, as above. The times and contacts there are of the scene as shown, with its too dense crowd.
+
+====================================================================================================
+Earlier: The CrowdBot market (recorded people, who step aside for the robot), tried on the robot's own laser: not taken into the demo, as it takes
 nearly twice as long. 40 runs, 473.9 s on, one lap of the 67.6 s recording in steps of 1.7 s; plans 0.1 s late, whatever they took to make:
 
                                                touched   touches   within 1.5 s*   deepest m   median s
