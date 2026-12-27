@@ -19,9 +19,17 @@
 //! (0.35 m/s from 1 m before) touched someone as often: they come down the
 //! stairs unseen till they are at the lowest step.
 //!
+//! `look` in place of `laser` leans the body up to 22 degrees toward its way
+//! (a legged robot can) to see along the stairs before it is on them, by as
+//! much as shows the most of the next 5 m; the laser then sees the floor
+//! close behind. It takes 0.3 s, and what it takes its tilt to be is 0.5
+//! degrees off, scan by scan. And when no way is safe, it looks for one again
+//! with people's forecasts spreading by 0.1 m/s, not 0.2, before it settles
+//! for the least risky (`STAIRS_NARROW`, 0: off).
+//!
 //! ```bash
 //! cargo run --release --example stairs_laser --features navigation,perception -- \
-//!     laser out.jsonl 20      # or told: people's places and speeds given
+//!     look out.jsonl 20       # or laser, or told: people's places and speeds given
 //! ```
 //!
 //! Then `[seconds]`: people that much further on their ways (0), and
@@ -65,6 +73,13 @@ const START: DVec2 = DVec2::new(1.1, 1.5);
 const GOAL: DVec2 = DVec2::new(12.5, 6.9);
 const MAX_S: f64 = 90.0;
 const APART_S: f64 = 1.7;
+/// The most the body leans to look (22 degrees), how fast (rad/s, about),
+/// and how far along its way it wants to see (m).
+const LEAN: f64 = 0.4;
+const LEAN_RATE: f64 = 1.2;
+const LOOK_M: f64 = 5.0;
+/// How far off the robot's sense of its tilt is, a scan (0.5 degrees).
+const TILT_SIGMA: f64 = 0.009;
 /// Frames a second, as the demo's; a scan every 3, a plan every 9.
 const FPS: f64 = 30.0;
 /// From, to, m/s, how far along at the demo's start.
@@ -199,31 +214,68 @@ fn noise(n: u64) -> f64 {
     (-2.0 * (1.0 - u(0)).ln()).sqrt() * (2.0 * PI * u(1)).cos()
 }
 
+/// The slope along x the robot stands on, over the length of its body.
+fn slope(at: DVec2) -> DVec2 {
+    let half = DVec2::new(0.3, 0.0);
+    let s = (ground(at + half) - ground(at - half)) / 0.6;
+    DVec2::new(if s.abs() < 0.5 { s } else { 0.0 }, 0.0)
+}
+
+/// How far the laser at `at`, its plane rising by `tilt` (m a metre, along x
+/// and y), sees along `d` before the building or the floor; and where along
+/// it the first of `people` is.
+fn beam(
+    tops: &Tops,
+    at: DVec2,
+    tilt: DVec2,
+    d: DVec2,
+    people: &[DVec2],
+    range_m: f64,
+) -> (f64, Option<f64>) {
+    let (mut r, mut hit) = (0.02, None);
+    while r < range_m {
+        let q = at + d * r;
+        let z = ground(at) + LASER_M + tilt.dot(d) * r;
+        if z <= 0.0 || tops.at(q).is_none_or(|top| top > z) {
+            break;
+        }
+        let body =
+            |p: &DVec2| p.distance(q) < PERSON_R && z > ground(*p) && z < ground(*p) + PERSON_TALL;
+        if hit.is_none() && people.iter().any(body) {
+            hit = Some(r);
+        }
+        r += 0.02;
+    }
+    (r.min(range_m), hit)
+}
+
 /// One scan from `at`: per beam (range, where the building alone stops it).
-fn scan(laser: &Laser, tops: &Tops, at: DVec2, people: &[DVec2], seed: u64) -> Vec<(f64, f64)> {
-    let slope = (ground(at + DVec2::new(0.3, 0.0)) - ground(at - DVec2::new(0.3, 0.0))) / 0.6;
-    let slope = if slope.abs() < 0.5 { slope } else { 0.0 };
+/// Its plane is `off` from the `tilt` the robot takes it to have; with
+/// `margin` above 0, the building is where the nearest of planes that much
+/// steeper and flatter has it.
+fn scan(
+    laser: &Laser,
+    tops: &Tops,
+    at: DVec2,
+    (tilt, off, margin): (DVec2, DVec2, f64),
+    people: &[DVec2],
+    seed: u64,
+) -> Vec<(f64, f64)> {
     (0..laser.beams)
         .map(|k| {
-            let a = -PI + 2.0 * PI * k as f64 / laser.beams as f64;
-            let d = DVec2::from_angle(a);
-            let (mut r, mut hit) = (0.02, None);
-            while r < laser.range_m {
-                let q = at + d * r;
-                let z = ground(at) + LASER_M + slope * d.x * r;
-                if z <= 0.0 || tops.at(q).is_none_or(|top| top > z) {
-                    break;
+            let d = DVec2::from_angle(-PI + 2.0 * PI * k as f64 / laser.beams as f64);
+            let (end, hit) = beam(tops, at, tilt + off, d, people, laser.range_m);
+            let mut wall = if off == DVec2::ZERO {
+                end
+            } else {
+                beam(tops, at, tilt, d, &[], laser.range_m).0
+            };
+            if margin > 0.0 {
+                for m in [-margin, margin] {
+                    wall = wall.min(beam(tops, at, tilt + d * m, d, &[], laser.range_m).0);
                 }
-                let body = |p: &DVec2| {
-                    p.distance(q) < PERSON_R && z > ground(*p) && z < ground(*p) + PERSON_TALL
-                };
-                if hit.is_none() && people.iter().any(body) {
-                    hit = Some(r);
-                }
-                r += 0.02;
             }
-            let wall = r.min(laser.range_m);
-            let seen = hit.unwrap_or(wall);
+            let seen = hit.unwrap_or(end);
             let seen = if seen < laser.range_m {
                 seen + laser.noise_m * noise(seed * laser.beams as u64 + k as u64)
             } else {
@@ -232,6 +284,47 @@ fn scan(laser: &Laser, tops: &Tops, at: DVec2, people: &[DVec2], seed: u64) -> V
             (seen.clamp(0.0, laser.range_m), wall)
         })
         .collect()
+}
+
+/// How far to lean (m a metre, up to [`LEAN`]) to see the most of the next
+/// `LOOK_M` of `plan` from `t` on: whether someone stands there. Zero when
+/// the level laser sees as much.
+fn lean(tops: &Tops, plan: &TimedTerrainPath, t: f64, at: DVec2) -> DVec2 {
+    let (mut ahead, mut gone, mut last, mut s) = (Vec::new(), 0.0, at, t);
+    while s <= plan.end_t_s() && gone <= LOOK_M {
+        let Some(q) = plan.position_at(s).map(DVec3::truncate) else {
+            break;
+        };
+        gone += q.distance(last);
+        last = q;
+        if q.distance(at) > RADIUS + PERSON_R {
+            ahead.push(q);
+        }
+        s += 0.2;
+    }
+    let sees = |tilt: DVec2| {
+        ahead
+            .iter()
+            .filter(|q| {
+                let to = **q - at;
+                let z = ground(at) + LASER_M + tilt.dot(to) - ground(**q);
+                let near = to.length() - PERSON_R;
+                (0.0..PERSON_TALL).contains(&z)
+                    && beam(tops, at, tilt, to.normalize(), &[], near).0 >= near
+            })
+            .count()
+    };
+    let stands = slope(at);
+    let toward = (last - at).normalize_or_zero();
+    let mut best = (sees(stands), DVec2::ZERO);
+    for k in 1..=4 {
+        let by = toward * LEAN * f64::from(k) / 4.0;
+        let n = sees(stands + by);
+        if n > best.0 {
+            best = (n, by);
+        }
+    }
+    best.1
 }
 
 /// The building as the planner has it: the ground for people, and for the
@@ -303,7 +396,22 @@ struct Outcome {
     trace: String,
 }
 
-fn run(building: &Building, people: &[Vec<(DVec2, DVec2)>], told: bool, seed: u64) -> Outcome {
+/// How the robot knows of people.
+#[derive(Clone, Copy, PartialEq)]
+enum Knows {
+    Told,
+    Laser,
+    Look,
+}
+
+fn run(
+    building: &Building,
+    people: &[Vec<(DVec2, DVec2)>],
+    knows: Knows,
+    seed: u64,
+    keep: bool,
+) -> Outcome {
+    let told = knows == Knows::Told;
     let laser = Laser {
         beams: 360,
         range_m: 8.0,
@@ -334,6 +442,13 @@ fn run(building: &Building, people: &[Vec<(DVec2, DVec2)>], told: bool, seed: u6
     let mut next: Option<TimedTerrainPath> = None;
     let mut at = START;
     let mut touching = false;
+    // How fast people's forecasts spread when looking again for a safe way.
+    let narrow = std::env::var("STAIRS_NARROW")
+        .map_or(if knows == Knows::Look { 0.1 } else { 0.0 }, |v| {
+            v.parse().expect("m/s")
+        });
+    let mut view = String::new();
+    let (mut leaning, mut leans) = (DVec2::ZERO, DVec2::ZERO);
     let warm = FPS as usize; // it has looked round for 1 s
     let frames = warm + (MAX_S * FPS) as usize;
     for (n, now) in people.iter().enumerate().take(frames) {
@@ -344,9 +459,34 @@ fn run(building: &Building, people: &[Vec<(DVec2, DVec2)>], told: bool, seed: u6
         if let Some(q) = plan.position_at(t) {
             at = q.truncate();
         }
+        leaning += (leans - leaning).clamp_length_max(LEAN_RATE / FPS);
         if !told && n.is_multiple_of(3) {
             let places: Vec<DVec2> = now.iter().map(|p| p.0).collect();
-            let ranges = scan(&laser, &building.tops, at, &places, seed + n as u64);
+            let (off, margin) = if knows == Knows::Look {
+                let e = |k: u64| TILT_SIGMA * noise(seed + (k << 40) + n as u64);
+                (DVec2::new(e(1), e(2)), 3.0 * TILT_SIGMA)
+            } else {
+                (DVec2::ZERO, 0.0)
+            };
+            let tilt = (slope(at) + leaning, off, margin);
+            let ranges = scan(&laser, &building.tops, at, tilt, &places, seed + n as u64);
+            if keep {
+                // Where each beam ends, and whether on a person.
+                view.clear();
+                for (k, (r, wall)) in ranges.iter().enumerate() {
+                    let d = DVec2::from_angle(-PI + 2.0 * PI * k as f64 / ranges.len() as f64);
+                    let q = at + d * *r;
+                    let z = ground(at) + LASER_M + (tilt.0 + off).dot(d) * r;
+                    let _ = write!(
+                        view,
+                        "{}{:.2},{:.2},{z:.2},{}",
+                        if k == 0 { "" } else { "," },
+                        q.x,
+                        q.y,
+                        u8::from(*r < wall - 0.2)
+                    );
+                }
+            }
             senses.observe(at.extend(0.0), &ranges, t);
             let near = |d: &DVec3, p: &DVec2| d.truncate().distance(*p) < 0.5;
             for p in &places {
@@ -388,16 +528,19 @@ fn run(building: &Building, people: &[Vec<(DVec2, DVec2)>], told: bool, seed: u6
                 .map_or(DVec2::ZERO, |q| q.truncate() - at);
             let _ = write!(
                 out.trace,
-                "{}[{since:.3},{:.3},{:.3},{:.3},[{}]]",
+                "{}[{since:.3},{:.3},{:.3},{:.3},[{}],{:.3},[{view}]]",
                 if out.trace.is_empty() { "" } else { "," },
                 at.x,
                 at.y,
-                if ahead.length() > 0.02 {
+                if leaning.length() > 0.02 {
+                    leaning.to_angle()
+                } else if ahead.length() > 0.02 {
                     ahead.to_angle()
                 } else {
                     0.0
                 },
-                tracks.join(",")
+                tracks.join(","),
+                leaning.length()
             );
         }
         if at.distance(GOAL) <= 0.2 {
@@ -405,6 +548,9 @@ fn run(building: &Building, people: &[Vec<(DVec2, DVec2)>], told: bool, seed: u6
             break;
         }
         if (n - warm).is_multiple_of(9) {
+            if knows == Knows::Look {
+                leans = lean(&building.tops, &plan, t, at);
+            }
             // From where it will be once the plan is there.
             let tq = t + 0.15;
             let from = plan.position_at(tq).unwrap_or(at.extend(ground(at)));
@@ -461,6 +607,21 @@ fn run(building: &Building, people: &[Vec<(DVec2, DVec2)>], told: bool, seed: u6
                     kept.times_s.push(s);
                 }
             }
+            // With no safe way, look for one on a narrower forecast before
+            // settling for the least risky.
+            let mut problem = problem;
+            let strict = TerrainSpaceTimeAstar {
+                fallback_risk_weight_s: 0.0,
+                ..planner
+            };
+            if narrow > 0.0 && strict.plan(&problem).is_err() {
+                let mut people = (*problem.forecast).clone();
+                for a in &mut people.agents {
+                    a.sigma0_m = a.sigma0_m.min(0.1);
+                    a.sigma_growth_mps = narrow;
+                }
+                problem.forecast = Arc::new(people);
+            }
             next = Some(
                 planner
                     .plan_on(&problem, kept, 50.0, 1.0)
@@ -478,10 +639,11 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let arg = |k: usize| args.get(k).map(String::as_str);
     let number = |k: usize, or: f64| arg(k).map_or(or, |a| a.parse().expect("a number"));
-    let told = match arg(0) {
-        Some("told") => true,
-        Some("laser") => false,
-        _ => panic!("stairs_laser laser|told OUT.jsonl [starts [seconds [dir]]]"),
+    let knows = match arg(0) {
+        Some("told") => Knows::Told,
+        Some("laser") => Knows::Laser,
+        Some("look") => Knows::Look,
+        _ => panic!("stairs_laser laser|look|told OUT.jsonl [starts [seconds [dir]]]"),
     };
     let (out, starts, later) = (
         arg(1).expect("OUT.jsonl"),
@@ -506,13 +668,13 @@ fn main() {
                 let mut people: Vec<_> = Vec::new();
                 people.extend((0..before).map(|n| ways[(from + n).saturating_sub(before)].clone()));
                 people.extend_from_slice(&ways[from..from + ((MAX_S + 2.0) * FPS) as usize]);
-                let r = run(&building, &people, told, (k as u64) << 20);
+                let r = run(&building, &people, knows, (k as u64) << 20, arg(4).is_some());
                 let line = format!(
                     "\"start\": {k}, \"there\": {}, \"time_s\": {:.1}, \"contacts\": {}, \"closest_m\": {:.3}, \"bumps\": {}, \"seen\": {:?}",
                     r.there, r.time_s, r.contacts, r.closest_m, r.bumps, r.seen
                 );
                 if let Some(dir) = arg(4) {
-                    let path = format!("{dir}/laser.{k}.json");
+                    let path = format!("{dir}/{}.{k}.json", args[0]);
                     std::fs::write(path, format!("{{{line}, \"trace\": [{}]}}", r.trace)).expect("trace");
                 }
                 lines.lock().expect("lines")[k] = format!("{{{line}}}\n");
