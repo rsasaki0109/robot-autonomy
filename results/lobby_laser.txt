@@ -23,8 +23,8 @@ of their way and turned round, or was about to: the planner had them walk on thr
    (4 s) may set off any way. The planner already took several ways per person; each has a quarter of the weight.
 2. On a laser, people get 5 cm more room: it has them some centimetres off, and what touches were left were that deep.
    (10 cm did no better: 1 in 100, too.) Between these, other ways to tell who slows down gave 4 to 5 in the same hundred.
-These rules came from watching this lobby, whose people do turn at walls; how well they carry to other rooms was not
-measured. The costmap side has no forecast for them to change. The robot takes 0.35 s longer on its laser for them.
+These rules came from watching this lobby, whose people do turn at walls; in five other
+scenes they did not lower the touches (laser_elsewhere.txt). The costmap side has no forecast for them to change. The robot takes 0.35 s longer on its laser for them.
 
 The laser, detector and tracker are those of the stairs (stairs_nav2.txt), level: 360 beams, 8 m, 10 Hz, 0.3 m up, 2 cm of
 noise and 0.5 degrees on its tilt. People hide each other and the pillars hide them. "Where they are now" is this planner
