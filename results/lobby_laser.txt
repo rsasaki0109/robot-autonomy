@@ -2,15 +2,18 @@ The live demo's lobby (robot-navigation, web/www, `lobby`): a round 0.5 m robot 
 and six people walking back and forth, who make way for nobody. In simulation, plans 0.1 s late.
 
                                        starts  there  touched someone  touches  deepest m  median s
-100 never used before (290.3 s on)
-  forecast, its own laser                 100    100                4        4       0.05     17.10
+100 nothing was tuned on (290.3 s on)
+  forecast, its own laser                 100    100                4        4       0.16     17.00
   forecast, told of people                100    100                0        0          -     15.90
+  the changes as first made: laser        100    100                4        4       0.05     17.10
+  the changes as first made: told         100    100                0        0          -     15.90
   where they are now, told                100    100               76      137       0.46     16.30
   before the changes: its own laser       100    100               15       17       0.39     16.75
   before the changes: told                100    100                1        1       0.18     15.90
 100 the changes were made on (110.3 s on)
-  forecast, its own laser                 100    100                1        1       0.02     17.45
-  forecast, told of people                100    100                0        0          -     16.15
+  forecast, its own laser                 100    100                1        1       0.09     16.70
+  the changes as first made: laser        100    100                1        1       0.02     17.45
+  the changes as first made: told         100    100                0        0          -     16.15
   where they are now, told                100    100               85      139       0.45     16.05
   before the changes: its own laser       100    100                8        9       0.32     17.00
   before the changes: told                100    100                5        5       0.30     16.30
@@ -23,8 +26,10 @@ of their way and turned round, or was about to: the planner had them walk on thr
    (4 s) may set off any way. The planner already took several ways per person; each has a quarter of the weight.
 2. On a laser, people get 5 cm more room: it has them some centimetres off, and what touches were left were that deep.
    (10 cm did no better: 1 in 100, too.) Between these, other ways to tell who slows down gave 4 to 5 in the same hundred.
+Two faults of change 1 were mended after other scenes showed them (laser_elsewhere.txt), which left the lobby as it was
+but for deeper touches: 4 of 100, the deepest 0.16 m (0.05 m before that).
 These rules came from watching this lobby, whose people do turn at walls; in five other
-scenes they did not lower the touches (laser_elsewhere.txt). The costmap side has no forecast for them to change. The robot takes 0.35 s longer on its laser for them.
+scenes they made little difference (laser_elsewhere.txt). The costmap side has no forecast for them to change. The robot takes 0.25 s longer on its laser for them.
 
 The laser, detector and tracker are those of the stairs (stairs_nav2.txt), level: 360 beams, 8 m, 10 Hz, 0.3 m up, 2 cm of
 noise and 0.5 degrees on its tilt. People hide each other and the pillars hide them. "Where they are now" is this planner
@@ -34,7 +39,7 @@ touches are people walking into a robot that stands or makes way was not told ap
 In robot-navigation: SCENE=lobby EYES=laser OFF=290.3 node web/tools/stairs.js runs SITE OUT 100
 (EYES=told; MODE=now EYES=told; before the changes: MORE="turn=0&berth=0").
 
-100 never used before / forecast, its own laser: number, there, touches, nearest (m), s
+100 nothing was tuned on / the changes as first made, its own laser: number, there, touches, nearest (m), s
    0  yes  0    0.250  21.0
    1  yes  0    0.152  18.4
    2  yes  0    0.302  15.9
@@ -136,7 +141,7 @@ In robot-navigation: SCENE=lobby EYES=laser OFF=290.3 node web/tools/stairs.js r
   98  yes  0    0.213  20.4
   99  yes  0    0.250  19.0
 
-100 never used before / forecast, told of people: number, there, touches, nearest (m), s
+100 nothing was tuned on / the changes as first made, told: number, there, touches, nearest (m), s
    0  yes  0    0.141  19.0
    1  yes  0    0.172  17.0
    2  yes  0    0.166  15.5
@@ -238,7 +243,7 @@ In robot-navigation: SCENE=lobby EYES=laser OFF=290.3 node web/tools/stairs.js r
   98  yes  0    0.150  19.4
   99  yes  0    0.151  18.3
 
-100 never used before / where they are now, told: number, there, touches, nearest (m), s
+100 nothing was tuned on / where they are now, told: number, there, touches, nearest (m), s
    0  yes  0    0.233  14.4
    1  yes  2   -0.243  18.2
    2  yes  0    0.033  14.9
@@ -340,7 +345,7 @@ In robot-navigation: SCENE=lobby EYES=laser OFF=290.3 node web/tools/stairs.js r
   98  yes  0    1.096  14.4
   99  yes  1   -0.314  17.0
 
-100 never used before / before the changes: its own laser: number, there, touches, nearest (m), s
+100 nothing was tuned on / before the changes: its own laser: number, there, touches, nearest (m), s
    0  yes  0    0.250  20.5
    1  yes  1   -0.055  17.3
    2  yes  0    0.016  15.2
@@ -442,7 +447,7 @@ In robot-navigation: SCENE=lobby EYES=laser OFF=290.3 node web/tools/stairs.js r
   98  yes  0    0.239  23.4
   99  yes  0    0.179  21.2
 
-100 never used before / before the changes: told: number, there, touches, nearest (m), s
+100 nothing was tuned on / before the changes: told: number, there, touches, nearest (m), s
    0  yes  0    0.065  18.3
    1  yes  0    0.124  16.6
    2  yes  0    0.092  15.0
@@ -544,7 +549,7 @@ In robot-navigation: SCENE=lobby EYES=laser OFF=290.3 node web/tools/stairs.js r
   98  yes  0    0.193  22.7
   99  yes  0    0.177  21.1
 
-100 the changes were made on / forecast, its own laser: number, there, touches, nearest (m), s
+100 the changes were made on / the changes as first made, its own laser: number, there, touches, nearest (m), s
    0  yes  0    0.317  18.3
    1  yes  0    0.255  15.2
    2  yes  0    0.267  18.8
@@ -646,7 +651,7 @@ In robot-navigation: SCENE=lobby EYES=laser OFF=290.3 node web/tools/stairs.js r
   98  yes  0    0.341  15.9
   99  yes  0    0.243  16.3
 
-100 the changes were made on / forecast, told of people: number, there, touches, nearest (m), s
+100 the changes were made on / the changes as first made, told: number, there, touches, nearest (m), s
    0  yes  0    0.237  15.3
    1  yes  0    0.167  15.8
    2  yes  0    0.200  15.4
@@ -1053,3 +1058,309 @@ In robot-navigation: SCENE=lobby EYES=laser OFF=290.3 node web/tools/stairs.js r
   97  yes  0    0.206  16.3
   98  yes  0    0.021  15.8
   99  yes  0    0.166  17.2
+
+100 nothing was tuned on / forecast, its own laser: number, there, touches, nearest (m), s
+   0  yes  0    0.070  20.4
+   1  yes  0    0.350  17.7
+   2  yes  0    0.286  16.0
+   3  yes  0    0.251  14.7
+   4  yes  0    0.250  14.7
+   5  yes  0    0.210  17.7
+   6  yes  0    0.240  16.2
+   7  yes  0    0.150  18.3
+   8  yes  0    0.121  17.0
+   9  yes  0    0.121  17.7
+  10  yes  0    0.126  17.0
+  11  yes  0    0.099  15.9
+  12  yes  0    0.860  14.5
+  13  yes  0    0.873  15.5
+  14  yes  0    0.263  20.9
+  15  yes  0    0.134  19.2
+  16  yes  0    0.208  18.2
+  17  yes  0    0.217  19.8
+  18  yes  0    0.250  18.3
+  19  yes  0    0.262  17.5
+  20  yes  0    0.248  14.7
+  21  yes  0    0.295  17.3
+  22  yes  0    0.250  17.3
+  23  yes  0    0.281  16.1
+  24  yes  0    0.263  14.4
+  25  yes  0    0.225  19.5
+  26  yes  1   -0.006  23.3
+  27  yes  0    0.252  16.4
+  28  yes  0    0.259  14.6
+  29  yes  0    0.194  18.3
+  30  yes  0    0.107  18.3
+  31  yes  0    0.250  15.1
+  32  yes  0    0.226  19.3
+  33  yes  0    0.293  17.5
+  34  yes  0    0.293  17.3
+  35  yes  0    0.187  16.8
+  36  yes  0    0.268  15.2
+  37  yes  0    0.333  16.2
+  38  yes  0    0.476  15.8
+  39  yes  0    0.792  15.5
+  40  yes  0    0.245  15.0
+  41  yes  0    0.239  15.8
+  42  yes  0    0.036  20.6
+  43  yes  1   -0.159  19.9
+  44  yes  0    0.011  17.9
+  45  yes  0    0.257  16.7
+  46  yes  0    0.247  17.5
+  47  yes  0    0.237  17.4
+  48  yes  0    0.232  16.0
+  49  yes  1   -0.127  19.3
+  50  yes  0    0.206  17.6
+  51  yes  0    0.254  15.9
+  52  yes  0    0.237  17.3
+  53  yes  0    0.261  16.1
+  54  yes  0    0.255  15.7
+  55  yes  0    0.088  14.7
+  56  yes  0    0.046  21.8
+  57  yes  0    0.099  17.9
+  58  yes  0    0.250  16.3
+  59  yes  0    0.153  18.1
+  60  yes  0    0.237  19.4
+  61  yes  0    0.226  17.5
+  62  yes  0    0.201  16.5
+  63  yes  0    0.168  14.9
+  64  yes  0    0.249  15.3
+  65  yes  0    0.250  15.5
+  66  yes  0    0.253  15.0
+  67  yes  0    0.253  14.8
+  68  yes  0    0.150  17.7
+  69  yes  0    0.249  21.1
+  70  yes  0    0.078  19.2
+  71  yes  0    0.250  17.0
+  72  yes  1   -0.119  15.9
+  73  yes  0    0.250  15.6
+  74  yes  0    0.904  16.3
+  75  yes  0    0.813  15.6
+  76  yes  0    0.175  18.3
+  77  yes  0    0.250  19.3
+  78  yes  0    0.238  17.4
+  79  yes  0    0.233  15.7
+  80  yes  0    0.250  15.3
+  81  yes  0    0.228  16.0
+  82  yes  0    0.245  15.6
+  83  yes  0    0.955  14.4
+  84  yes  0    0.295  21.2
+  85  yes  0    0.395  17.8
+  86  yes  0    0.148  16.7
+  87  yes  0    0.253  18.7
+  88  yes  0    0.099  18.6
+  89  yes  0    0.250  17.2
+  90  yes  0    0.255  16.1
+  91  yes  0    0.247  20.2
+  92  yes  0    0.256  18.5
+  93  yes  0    0.244  16.8
+  94  yes  0    0.240  16.2
+  95  yes  0    0.231  16.4
+  96  yes  0    0.529  15.1
+  97  yes  0    0.757  14.4
+  98  yes  0    0.250  20.8
+  99  yes  0    0.250  18.8
+
+100 nothing was tuned on / forecast, told of people: number, there, touches, nearest (m), s
+   0  yes  0    0.141  19.0
+   1  yes  0    0.172  17.0
+   2  yes  0    0.166  15.5
+   3  yes  0    0.164  14.6
+   4  yes  0    0.579  16.4
+   5  yes  0    0.150  17.7
+   6  yes  0    0.176  17.2
+   7  yes  0    0.190  18.7
+   8  yes  0    0.150  17.0
+   9  yes  0    0.268  15.4
+  10  yes  0    0.151  15.9
+  11  yes  0    0.150  15.3
+  12  yes  0    0.860  14.4
+  13  yes  0    1.537  14.4
+  14  yes  0    0.080  18.8
+  15  yes  0    0.165  19.6
+  16  yes  0    0.143  17.9
+  17  yes  0    0.157  17.5
+  18  yes  0    0.145  17.3
+  19  yes  0    0.163  15.6
+  20  yes  0    0.206  14.6
+  21  yes  0    0.166  16.6
+  22  yes  0    0.150  15.9
+  23  yes  0    0.240  14.5
+  24  yes  0    0.179  14.4
+  25  yes  0    0.180  19.1
+  26  yes  0    0.077  22.5
+  27  yes  0    0.097  20.3
+  28  yes  0    0.188  18.8
+  29  yes  0    0.158  17.1
+  30  yes  0    0.151  15.5
+  31  yes  0    0.159  15.4
+  32  yes  0    0.160  16.2
+  33  yes  0    0.195  18.3
+  34  yes  0    0.162  15.7
+  35  yes  0    0.163  15.3
+  36  yes  0    0.217  15.0
+  37  yes  0    0.253  15.9
+  38  yes  0    0.426  15.0
+  39  yes  0    0.343  14.9
+  40  yes  0    0.231  15.0
+  41  yes  0    0.150  22.3
+  42  yes  0    0.182  20.7
+  43  yes  0    0.174  19.0
+  44  yes  0    0.209  17.3
+  45  yes  0    0.171  15.7
+  46  yes  0    0.211  14.8
+  47  yes  0    0.165  16.8
+  48  yes  0    0.169  15.6
+  49  yes  0    0.150  14.4
+  50  yes  0    0.201  17.8
+  51  yes  0    0.163  16.2
+  52  yes  0    0.050  15.3
+  53  yes  0    0.162  15.9
+  54  yes  0    0.210  15.1
+  55  yes  0    0.131  14.5
+  56  yes  0    0.129  21.8
+  57  yes  0    0.155  17.7
+  58  yes  0    0.167  16.1
+  59  yes  0    0.164  16.6
+  60  yes  0    0.287  15.8
+  61  yes  0    0.192  16.0
+  62  yes  0    0.245  15.3
+  63  yes  0    0.187  14.4
+  64  yes  0    0.153  15.0
+  65  yes  0    0.151  15.4
+  66  yes  0    0.153  15.0
+  67  yes  0    0.174  14.4
+  68  yes  0    0.302  16.7
+  69  yes  0    0.174  15.3
+  70  yes  0    0.097  18.3
+  71  yes  0    0.150  16.5
+  72  yes  0    0.079  15.5
+  73  yes  0    0.255  17.5
+  74  yes  0    1.050  16.1
+  75  yes  0    0.184  14.7
+  76  yes  0    0.207  21.7
+  77  yes  0    0.177  19.7
+  78  yes  0    0.151  16.9
+  79  yes  0    0.191  15.6
+  80  yes  0    0.152  15.3
+  81  yes  0    0.175  15.1
+  82  yes  0    0.205  14.6
+  83  yes  0    0.955  14.4
+  84  yes  0    0.151  19.0
+  85  yes  0    0.216  17.2
+  86  yes  0    0.152  15.8
+  87  yes  0    0.151  15.9
+  88  yes  0    0.125  18.0
+  89  yes  0    0.202  16.4
+  90  yes  0    0.152  15.1
+  91  yes  0    0.229  14.6
+  92  yes  0    0.202  15.7
+  93  yes  0    0.158  16.7
+  94  yes  0    0.319  15.8
+  95  yes  0    0.154  15.9
+  96  yes  0    0.158  14.5
+  97  yes  0    0.757  14.4
+  98  yes  0    0.150  19.4
+  99  yes  0    0.158  18.6
+
+100 the changes were made on / forecast, its own laser: number, there, touches, nearest (m), s
+   0  yes  0    0.267  17.7
+   1  yes  0    0.239  15.1
+   2  yes  0    0.267  18.8
+   3  yes  0    0.231  17.0
+   4  yes  0    0.174  16.5
+   5  yes  0    0.210  16.8
+   6  yes  0    0.253  15.6
+   7  yes  0    0.234  17.1
+   8  yes  0    0.243  15.4
+   9  yes  0    0.033  18.7
+  10  yes  0    0.243  17.5
+  11  yes  0    0.222  17.9
+  12  yes  0    0.095  17.2
+  13  yes  0    0.276  17.5
+  14  yes  0    0.250  15.9
+  15  yes  0    0.250  14.8
+  16  yes  0    0.251  14.5
+  17  yes  0    0.250  17.6
+  18  yes  0    0.250  16.4
+  19  yes  0    0.262  15.2
+  20  yes  0    0.099  18.0
+  21  yes  0    0.109  22.5
+  22  yes  0    0.229  20.0
+  23  yes  0    0.152  18.2
+  24  yes  0    0.149  16.6
+  25  yes  0    0.104  15.2
+  26  yes  0    0.267  15.8
+  27  yes  0    0.233  15.4
+  28  yes  0    0.245  18.0
+  29  yes  0    0.242  17.7
+  30  yes  0    0.178  16.3
+  31  yes  0    0.243  16.2
+  32  yes  0    0.281  14.4
+  33  yes  0    0.306  16.3
+  34  yes  0    0.247  16.5
+  35  yes  0    0.419  15.0
+  36  yes  0    0.273  14.7
+  37  yes  0    0.241  20.6
+  38  yes  0    0.122  19.0
+  39  yes  0    0.230  17.1
+  40  yes  0    0.099  20.4
+  41  yes  0    0.250  18.8
+  42  yes  0    0.250  16.9
+  43  yes  0    0.211  15.4
+  44  yes  0    0.257  16.5
+  45  yes  0    0.250  14.8
+  46  yes  0    0.247  16.3
+  47  yes  0    0.231  19.5
+  48  yes  0    0.487  16.4
+  49  yes  0    0.249  16.9
+  50  yes  0    0.241  15.0
+  51  yes  0    0.115  18.4
+  52  yes  0    0.245  16.6
+  53  yes  0    0.250  15.9
+  54  yes  0    0.199  17.9
+  55  yes  0    0.152  19.0
+  56  yes  0    0.132  15.6
+  57  yes  0    0.227  16.8
+  58  yes  0    0.258  14.9
+  59  yes  0    0.241  14.4
+  60  yes  0    0.233  15.1
+  61  yes  0    0.292  14.7
+  62  yes  0    0.614  15.1
+  63  yes  0    0.256  16.4
+  64  yes  0    0.250  19.8
+  65  yes  0    0.154  18.0
+  66  yes  0    0.253  16.6
+  67  yes  0    0.207  15.5
+  68  yes  0    0.250  15.7
+  69  yes  0    0.231  20.9
+  70  yes  0    0.166  16.1
+  71  yes  0    0.066  18.0
+  72  yes  0    0.246  18.8
+  73  yes  0    0.254  16.8
+  74  yes  0    0.469  15.2
+  75  yes  0    0.258  14.5
+  76  yes  0    0.596  15.4
+  77  yes  0    0.252  16.6
+  78  yes  0    0.182  21.4
+  79  yes  0    0.264  19.6
+  80  yes  0    0.106  17.2
+  81  yes  0    0.034  17.7
+  82  yes  0    0.273  17.1
+  83  yes  0    0.204  16.9
+  84  yes  0    0.222  15.2
+  85  yes  0    0.250  15.5
+  86  yes  0    0.099  20.7
+  87  yes  0    0.268  21.9
+  88  yes  0    0.239  17.5
+  89  yes  0    0.232  19.3
+  90  yes  0    0.150  16.9
+  91  yes  1   -0.093  20.6
+  92  yes  0    0.181  20.0
+  93  yes  0    0.248  17.8
+  94  yes  0    0.469  16.0
+  95  yes  0    0.238  14.7
+  96  yes  0    0.233  18.1
+  97  yes  0    0.278  16.5
+  98  yes  0    0.292  15.9
+  99  yes  0    0.208  16.6
