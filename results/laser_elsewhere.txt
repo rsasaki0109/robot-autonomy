@@ -1,4 +1,45 @@
-Someone who walks at a wall may turn back short of it. With that the robot on its own laser no longer runs into the one who walks up
+The touches in the THOR lab are the scene's, not the planner's. The recording is cut to the room: people appear at its edges (and
+where the recording starts again), and the robot starts and ends 1 m from them, now and then with someone on top of it already.
+180 starts (473.9, 841.7 and 1400.9 s on, 60 each), seconds between a touch and when that person appeared, or the robot started:
+
+                                               starts touched   touches   within 1.5 s   later   starts with a later one
+own laser                                             24            26           26         0               0
+told of people                                        12            12           10         2               2
+told, planning round where they are now               61            93           38        55              41
+
+So the THOR rows below say little of any of them: on its laser it touched nobody it had had 1.5 s to see. The scene is as it was; the
+197 crossings of the THOR benchmark are another set-up, not looked at here.
+
+each touch, own laser: people s on, start, s into the run, s since they appeared, m off when they did
+   473.9    4    0.7   0.6   0.83
+   473.9    5    0.1     0  -0.09
+   473.9   10    0.2   0.1   0.10
+   473.9   14    0.1     0  -0.16
+   473.9   15    0.1     0  -0.19
+   473.9   27   11.7   0.6   0.96
+   473.9   42    0.1     0  -0.41
+   841.7   10    1.2   1.1   1.03
+   841.7   11    0.1     0  -0.03
+   841.7   38    5.8   0.1   0.03
+   841.7   43   11.2     0  -0.23
+   841.7   47    0.8   0.4   0.19
+   841.7   58   12.6   0.4   0.41
+   841.7   59     11   0.5   0.72
+  1400.9    5   13.2   0.6   0.83
+  1400.9    6    0.2   0.1   0.01
+  1400.9    6    0.9   0.8   0.75
+  1400.9    6   12.4   1.4   2.37
+  1400.9    7    0.1     0  -0.13
+  1400.9   16    0.4   0.3   0.15
+  1400.9   26   14.4   0.6   0.81
+  1400.9   37   14.3     0   0.00
+  1400.9   43    0.1     0  -0.09
+  1400.9   54   12.1   0.3   0.38
+  1400.9   55   10.8   0.8   1.18
+  1400.9   58   12.2     0  -0.45
+
+====================================================================================================
+Earlier: Someone who walks at a wall may turn back short of it. With that the robot on its own laser no longer runs into the one who walks up
 and down the corridor beyond the crossroads: 0 of 480 starts, 7 before. 240 of the 480 are the starts it was found on (0, 5 before);
 of the others, 240 never looked at, 0, 2 before. Of all touches on starts it was not tuned on it makes too little difference
 to be sure of: 13 of 580, 18 before (2 only now, 7 only before: sign test p = 0.18).
