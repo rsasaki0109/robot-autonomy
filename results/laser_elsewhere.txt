@@ -1,4 +1,29 @@
-The THOR lab put right: nobody appears out of nothing (robot-navigation web/tools/scene_from_tracks.py). People walk in and out at
+The CrowdBot market (recorded people, who step aside for the robot), tried on the robot's own laser: not taken into the demo, as it takes
+nearly twice as long. 40 runs, 473.9 s on, one lap of the 67.6 s recording in steps of 1.7 s; plans 0.1 s late, whatever they took to make:
+
+                                               touched   touches   within 1.5 s*   deepest m   median s
+own laser                                            5         6               2      -0.080       24.1
+told of people, and that they step aside             4         4               4      -0.173       13.2
+told, planning round where they are now              6         8               5      -0.080       14.7
+* of that person's appearing, or of the start. The market's people are a detector's tracks, half of them under 2 s long, and 191 of
+the 275 begin more than 1 m inside the room. Who was touched is the nearest at that 0.1 s, so may now and then be another.
+All arrived. Three sets of 40 this close in contacts do not tell the three apart; the laser's time does.
+
+Why slower? Not found. Over 12 of the starts, medians: laser 18.8 s, told but not that they step aside 13.6 s, told 13.0 s: so not that.
+On 4 of the slow starts (1, 4, 7, 34), leaving out one of the laser's own cautions at a time:
+
+laser as it is                                  38.9    38.3    33.7    48.0
+told                                            16.9    15.3    18.0    13.0
+no turning (turn=0)                             39.7    32.6    26.9    52.3
+no wider berth (berth=0)                        38.6    41.0    29.2    52.0
+no care for what is out of sight (sight=0)      41.5    35.8    29.2    51.2
+no one following (next=0)                       44.9    40.9    35.7    54.9
+
+Planning there is slow at times, on a shared 4-core machine in real time, median and 95 % of one plan: told 0.04 and 4.4 s, laser 0.3 and
+2.1 s (25 and 28 plans). In the live page such a plan comes late; these runs do not show it.
+
+====================================================================================================
+Earlier: The THOR lab put right: nobody appears out of nothing (robot-navigation web/tools/scene_from_tracks.py). People walk in and out at
 openings in the room's ends and are kept to 1 m outside; where the capture lost them short of that they are carried on straight at their
 last velocity (135 of the 2832 samples in the room); walks cut by the recording's start or end are left out. The robot goes from 2.4 to
 11.6 m (was 1 to 13), beginning when nobody is within 2 m of it. Its planner, laser and tracker are as they were.
