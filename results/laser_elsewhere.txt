@@ -11,6 +11,10 @@ crossing a busy walkway                       0 (60; 16.9)          0 (60; 16.2)
 THOR lab, recorded people                     7 (60; 12.8)          7 (60; 12.8)          5 (60; 12.6)
 all, of 300                                       13 (300)              14 (288)               5 (300)
 
+On the same starts of the two-way traffic, planning round where people are now, told exactly (this planner on a costmap's view,
+not Nav2 itself): 60 of 60 touched someone, 333 times in all, the deepest 0.46 m; all there, 21.7 s. Since then this scene is on the laser
+in the live demo without asking; its runs are the same, and told, with the lobby's rule for people at walls, still 0 of 60, 20.8 s.
+
 Why it stuck: told of everyone in the corridor it went through (12 of 12), told only of those in its line of sight, exactly,
 it did not (0 of 12). It was the people it could not see yet. From beside the mouth, behind the wall, it saw two people and
 set off across both streams; in the mouth it saw six, turned back out of sight, and set off again, every 4 s or so.
@@ -584,6 +588,68 @@ two-way foot traffic / told of people: number, there, touches, nearest (m), s
   57  yes  0    0.150  19.3
   58  yes  0    0.151  21.5
   59  yes  0    0.155  19.8
+
+two-way foot traffic / where they are now, told: number, there, touches, nearest (m), s
+   0  yes  6   -0.259  25.1
+   1  yes  4   -0.151  20.6
+   2  yes  6   -0.096  21.3
+   3  yes  5   -0.080  19.8
+   4  yes  4   -0.170  22
+   5  yes  7   -0.149  24.4
+   6  yes  4   -0.209  22.9
+   7  yes  5   -0.267  21.3
+   8  yes  7   -0.366  23.7
+   9  yes  6   -0.235  22.3
+  10  yes  6   -0.298  24.4
+  11  yes  4   -0.148  19.5
+  12  yes  7   -0.366  25.1
+  13  yes  5   -0.146  20.3
+  14  yes  5   -0.263  22.2
+  15  yes  8   -0.247  24.3
+  16  yes  3   -0.129  19.3
+  17  yes  6   -0.246  22.6
+  18  yes  6   -0.453  24.2
+  19  yes  6   -0.243  22.1
+  20  yes  7   -0.150  21.7
+  21  yes  7   -0.178  23.2
+  22  yes  6   -0.343  22.1
+  23  yes  5   -0.146  20.5
+  24  yes  7   -0.177  22
+  25  yes  8   -0.320  24.4
+  26  yes  3   -0.132  18.9
+  27  yes  6   -0.168  23.2
+  28  yes  5   -0.118  19.9
+  29  yes  6   -0.143  21.7
+  30  yes  6   -0.347  25.1
+  31  yes  5   -0.148  20.8
+  32  yes  5   -0.170  21.6
+  33  yes  6   -0.147  21.7
+  34  yes  8   -0.146  22.1
+  35  yes  8   -0.360  32.2
+  36  yes  4   -0.055  19.2
+  37  yes  6   -0.129  21.3
+  38  yes  6   -0.308  23.5
+  39  yes  6   -0.143  21.5
+  40  yes  6   -0.133  21.4
+  41  yes  4   -0.095  19.1
+  42  yes  6   -0.304  21.2
+  43  yes  4   -0.179  24.2
+  44  yes  4   -0.150  21.8
+  45  yes  8   -0.153  24
+  46  yes  3   -0.142  18.9
+  47  yes  4   -0.236  21.1
+  48  yes  6   -0.354  24
+  49  yes  6   -0.144  21.5
+  50  yes  4   -0.144  20.6
+  51  yes  4   -0.095  19.2
+  52  yes  6   -0.236  20.9
+  53  yes  2   -0.147  19.3
+  54  yes  5   -0.347  21.5
+  55  yes  7   -0.462  24.7
+  56  yes  5   -0.069  19.6
+  57  yes  7   -0.342  24.7
+  58  yes  6   -0.354  24.1
+  59  yes  6   -0.144  21.4
 
 crossing a busy walkway / own laser, now: number, there, touches, nearest (m), s
    0  yes  0    0.687  18.7
