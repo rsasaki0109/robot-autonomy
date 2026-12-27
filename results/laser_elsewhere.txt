@@ -1,4 +1,18 @@
-The touches in the THOR lab are the scene's, not the planner's. The recording is cut to the room: people appear at its edges (and
+The THOR lab put right: nobody appears out of nothing (robot-navigation web/tools/scene_from_tracks.py). People walk in and out at
+openings in the room's ends and are kept to 1 m outside; where the capture lost them short of that they are carried on straight at their
+last velocity (135 of the 2832 samples in the room); walks cut by the recording's start or end are left out. The robot goes from 2.4 to
+11.6 m (was 1 to 13), beginning when nobody is within 2 m of it. Its planner, laser and tracker are as they were.
+120 runs, 473.9 and 2150.7 s on, 60 each (97 of the starts at least 0.3 s apart in the recording):
+
+                                               touched   deepest m   median s
+own laser                                            1      -0.015        9.8
+told of people                                       0       0.000        9.5
+told, planning round where they are now             21      -0.355        9.2
+All arrived. An easier scene than the one below (a shorter way, and no start among people), so not to be set against its numbers:
+what can be compared is the three rows with each other. Not run: random goals, which may be at an opening.
+
+====================================================================================================
+Earlier: The touches in the THOR lab are the scene's, not the planner's. The recording is cut to the room: people appear at its edges (and
 where the recording starts again), and the robot starts and ends 1 m from them, now and then with someone on top of it already.
 180 starts (473.9, 841.7 and 1400.9 s on, 60 each), seconds between a touch and when that person appeared, or the robot started:
 
