@@ -1,4 +1,19 @@
-The CrowdBot market on the laser, quicker: planning on people who step aside there too (each taken to be on their way as seen), and, only
+The CrowdBot market with a quarter of its people walking on regardless (robot-navigation ?stubborn=0.25, no planner told who): what made the
+laser quicker there leans on everyone making way. The same 40 starts (474.75 s on; 35 differ), all arrived; touched, and mean s:
+
+                                                  all make way      a quarter do not
+own laser, now (knows they make way, not wary)         3    14.3      15    15.4
+  knows they make way, but wary                        1    17.8      14    17.8
+  not wary, nor told they make way                     1    16.8      14    17.6
+own laser, before (wary, not told)                     1    18.7       3    18.9
+told of people, and that they step aside               1    13.2      18    15.5
+told, planning round where they are now                1    15.3      15    16.7
+One of all these touches cannot be helped: start 28, where someone appears on the robot. Nearly all the others with a quarter not making way
+are with those who do not; none is deeper than 10.3 cm. Either half of the change alone gives up most of the safety for less of the time:
+of these only the laser as it was before keeps to 3, 3.5 s later than now.
+
+====================================================================================================
+Earlier: The CrowdBot market on the laser, quicker: planning on people who step aside there too (each taken to be on their way as seen), and, only
 where people do, without what it allows for those who may not: that they turn, come out from behind another, are 5 cm nearer or
 someone follows, and with their places taken as sure to 0.1 m at worst. 40 starts not used in choosing this, 474.75 s on:
 
