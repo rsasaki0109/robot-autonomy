@@ -6,7 +6,8 @@ someone follows, and with their places taken as sure to 0.1 m at worst. 40 start
 own laser, before (aside=0)                          1      -0.053       20.0     18.7        27.4
 own laser, now                                       3      -0.053       14.8     14.3        18.2
 told of people, and that they step aside             1      -0.053       12.6     13.2        16.4
-All arrived. Now sooner than before in 38 of the 40 and even in 2. The touch all three share (start 28, 5.3 cm) is someone appearing on the
+told, planning round where they are now              1      -0.053       15.0     15.3        19.9
+All arrived. (35 of the starts differ.) Now sooner than before in 38 of the 40 and even in 2. The touch all three share (start 28, 5.3 cm) is someone appearing on the
 robot. The two more now (starts 1 and 5, both 12.0 s in, 6 mm) look like one and the same: starts are moved on to when nobody is near.
 In choosing it (473.9 s on), planning on their stepping aside took the mean of 14 starts from 19.7 to 17.4 s, and leaving out the wariness
 that of the six slowest from 21.5 to 16.6 s; one part of it at a time, 19.5 to 20.9 s. The people here do make way, always; where one
