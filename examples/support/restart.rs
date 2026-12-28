@@ -17,27 +17,29 @@ const SLOWED: f64 = 0.6;
 /// How long someone must have been seen walking for their pace (s).
 const SEEN_S: f64 = 0.8;
 
-/// How each tracked person walked of late: by track, when and at what
-/// velocity.
-#[derive(Default)]
+/// How each tracked person walked in the last `since_s`: by track, when and
+/// at what velocity.
 pub(crate) struct Restart {
+    since_s: f64,
     walked: HashMap<u64, Vec<(f64, DVec3)>>,
 }
 
 impl Restart {
-    /// `people` (track, velocity) as seen at `t`; what is older than
-    /// `since_s` is forgotten.
-    pub(crate) fn observe(
-        &mut self,
-        people: impl Iterator<Item = (u64, DVec3)>,
-        t: f64,
-        since_s: f64,
-    ) {
+    pub(crate) fn new(since_s: f64) -> Self {
+        Self {
+            since_s,
+            walked: HashMap::new(),
+        }
+    }
+
+    /// `people` (track, velocity) as seen at `t`; what is older is
+    /// forgotten.
+    pub(crate) fn observe(&mut self, people: impl Iterator<Item = (u64, DVec3)>, t: f64) {
         for (id, v) in people.filter(|p| p.1.length() > WALKING_MPS) {
             self.walked.entry(id).or_default().push((t, v));
         }
         self.walked.retain(|_, w| {
-            w.retain(|q| t - q.0 < since_s);
+            w.retain(|q| t - q.0 < self.since_s);
             !w.is_empty()
         });
     }
@@ -122,12 +124,12 @@ mod tests {
     }
 
     fn seen(until: f64) -> Restart {
-        let mut r = Restart::default();
+        let mut r = Restart::new(4.0);
         for k in 0..=20 {
             let v = if k <= 10 { DVec3::X * 0.8 } else { DVec3::ZERO };
-            r.observe([(7, v)].into_iter(), f64::from(k) * 0.1, 4.0);
+            r.observe([(7, v)].into_iter(), f64::from(k) * 0.1);
         }
-        r.observe([(7, DVec3::ZERO)].into_iter(), until, 4.0);
+        r.observe([(7, DVec3::ZERO)].into_iter(), until);
         r
     }
 

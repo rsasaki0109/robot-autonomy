@@ -403,7 +403,7 @@ struct Options {
     flow_cost: f64,
     commit: bool,
     lead_s: f64,
-    restart_s: f64,
+    restart: restart::Restart,
     blind_lanes: bool,
     give_way_m: f64,
     learn_give_way: bool,
@@ -516,7 +516,7 @@ impl Options {
             flow_cost: flag("--flow-cost", 0.0),
             commit: args.iter().any(|a| a == "--commit"),
             lead_s: flag("--lead-s", 0.0),
-            restart_s: flag("--restart", 0.0),
+            restart: restart::Restart::new(flag("--restart", 0.0)),
             blind_lanes: args.iter().any(|a| a == "--blind-lanes"),
             give_way_m: flag("--give-way", 0.0),
             learn_give_way: args.iter().any(|a| a == "--learn-give-way"),
@@ -1114,7 +1114,7 @@ fn main() {
         flow_cost,
         commit,
         lead_s,
-        restart_s,
+        mut restart,
         blind_lanes,
         give_way_m,
         learn_give_way,
@@ -1139,7 +1139,6 @@ fn main() {
     // The last plan sent, [t, x, y]: where people who give way see the robot.
     let mut last_plan: Vec<[f64; 3]> = Vec::new();
     let mut flow = flow::Flow::new(flow_cost, blind_lanes);
-    let mut restart = restart::Restart::default();
     let mut yielding = yielding::Yielding::new(give_way_memory);
     let mut out = std::io::stdout().lock();
     for line in std::io::stdin().lock().lines() {
@@ -1163,18 +1162,11 @@ fn main() {
         let people = map.off_walls(&senses.snapshots);
         let seen = tracks(&people);
         flow.observe(&map.grid, &seen, t);
-        if restart_s > 0.0 {
-            let walks = people.iter().map(|s| (s.track_id.value(), velocity_of(s)));
-            restart.observe(walks, t, restart_s);
-        }
+        restart.observe(people.iter().map(velocity_of), t);
         let give_way_m =
             learnt_give_way(&mut yielding, learn_give_way, &people, (o, t), give_way_m);
         let mut reply = serde_json::json!({ "tracks": seen, "give_way_m": give_way_m });
-        // A speed limit for this frame's plans (a speed zone the robot is in).
-        let speed = v["max_speed"]
-            .as_f64()
-            .filter(|c| *c > 0.0)
-            .map_or(speed, |c| c.min(speed));
+        let speed = zone_speed(&v, speed);
         let at = (o, eye.0, goal);
         let speed = slowed_near_hidden(&mut reply, &blind, map, &people, at, &ranges, speed);
         let search_m = if give_way_search { give_way_m } else { 0.0 };
@@ -1314,9 +1306,19 @@ fn keep_last(
     }
 }
 
-/// A track's velocity over the ground.
-fn velocity_of(s: &Track3DSnapshot) -> DVec3 {
-    DVec3::new(s.velocity[0], s.velocity[1], 0.0)
+/// The speed for this frame's plans: `speed`, or the limit of a speed zone the
+/// robot is in.
+fn zone_speed(v: &serde_json::Value, speed: f64) -> f64 {
+    v["max_speed"]
+        .as_f64()
+        .filter(|c| *c > 0.0)
+        .map_or(speed, |c| c.min(speed))
+}
+
+/// A track and its velocity over the ground.
+fn velocity_of(s: &Track3DSnapshot) -> (u64, DVec3) {
+    let v = DVec3::new(s.velocity[0], s.velocity[1], 0.0);
+    (s.track_id.value(), v)
 }
 
 /// How tracked people are forecast: as `radius` (m), their position
