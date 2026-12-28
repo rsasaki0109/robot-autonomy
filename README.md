@@ -89,13 +89,13 @@ here has run on a real robot yet.
   20 starts, also with the stairs drawn free on its map; with its laser
   ignored as well in 20, touching someone in every one. This planner, with
   the ground's height as its map and the same laser: 20, touching someone
-  in 1, and in 8 of 100 further starts (told where people are: 0 and 1;
+  in 1, and in 12 of 100 further starts (told where people are: 0 and 1;
   `cargo run --release --example stairs_laser --features navigation,perception`)
   ([output](results/stairs_nav2.txt), `scripts/ros2/stairs_nav2.py`,
   [video](https://rsasaki0109.github.io/robot-navigation/#stairs)).
   With `look` for `laser` it leans its body back to look up the stairs, and
-  looks twice for a safe way: someone touched in 1 of 100 other starts, not
-  10 ([video](https://rsasaki0109.github.io/robot-navigation/#look)).
+  looks twice for a safe way: someone touched in 2 of 100 other starts, not
+  12 ([video](https://rsasaki0109.github.io/robot-navigation/#look)).
   A quadruped up stairs to a loft and crouching
   under 0.5 m tables, four robots through one door reserving space-time, a
   drone over heads and furniture, goals in words, scanned 3D ground; and
