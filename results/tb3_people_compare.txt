@@ -1005,3 +1005,33 @@ people stand up to 3 s, anew each time, before they turn back (tb3_light.py --re
     --restart 4               244         p 0.95               277         p 0.44    not met
 Time never differs surely (4 s: 55.3 s against 55.8 walking on, 63.5 against 64.8 at rest). People who give way (0.8 m,
 starts 5000-5095): 1 of 480 touched with 4 s and without. Not run in Gazebo.
+
+Why it still touches people who walk on (light simulator; legs touching a person). 349 first touches of a leg, starts
+6000-6191 and 7000-7383: 49 % within 1 s of the person's turn at the end of their lane, 49 % over 2 s after it, mostly
+head on; at 96 % the last plan was already a risky one. Then its knowledge of people replaced by the truth, piece by
+piece, starts 7000-7031, 160 legs each (one run each; the brain as it is touched on 15 of them; on 67 of 480 of 7000-7095):
+  told all people, how they walk, and that they turn before walls             4
+    only those the laser sees                                                 6
+    all, their velocities 0.4 s late                                          5
+    all, and the tracker's tracks of nobody besides                           5
+  told only those it tracks (within 0.5 m)                                    6
+    with the tracker's velocity                                              33
+    with the tracker's velocity in their first 4 scans in sight, then true   32
+    with the true velocity in their first 4 scans, then the tracker's         9
+    with the tracker's place and velocity                                    36
+So it is the velocity of someone in sight for under 0.8 s. At their first scan 36 % of people have no track and 86 %
+none within 0.4 m/s of right (2nd: 17, 64 %; 3rd: 10, 40 %); two thirds are hit by 3 to 5 beams then. No setting of
+gate, accel, confirm, det-sigma, lost-s or wall-margin changed that much, on recorded scans.
+Told where people are before this, but not that they turn before walls, it touched on 96 of 480 against 44.
+
+Two settings made for it (nav_brain), both off:
+  --learn-ways N   a track's first N scans it is forecast the ways people have walked there, but for those on which
+                   it would have been seen before it was (without that last part no better than nothing); 86 % -> 74 %
+  --remember S     who walked out of sight walks on there, turning before walls, for up to S s
+                                       starts 8000-8191        starts 9000-9383, to decide (rule set before: fewer legs
+                                                               with p < 0.05, at most 5 % slower; no further tries)
+  without                              114 of 960   55.8 s     220 of 1920   55.2 s
+  --learn-ways 3                       106 p 0.61   58.2 s
+  --remember 4                         128 p 0.27   55.5 s
+  both                                 93  p 0.13   58.0 s     213 p 0.7516   58.1 s (time p 0.0012)    not met
+Not run in Gazebo.

@@ -1303,6 +1303,12 @@ no faster; it stays off by default (`results/tb3_people_compare.txt`). Nor does
 `--restart 4` (someone who has just stopped may set off again) surely keep it
 off people here, as it did on the live demo's stairs: among people who rest
 at the end of their lane 277 of 1920 legs touched someone, 292 without.
+What makes it touch people there is the velocity of someone who has just
+come into sight, wrong for most of a second: told that right, it touched
+someone on 9 of 160 legs, not 33. Guessing it from the ways people have
+walked there, and remembering who went out of sight (`--learn-ways 3
+--remember 4`), did not help surely (213 of 1920 legs, 220 without) and was
+5 % slower; both stay off.
 
 #### Through ROS 2 on THÖR's crossings
 
