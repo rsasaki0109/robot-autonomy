@@ -121,6 +121,10 @@
 //!   people have been seen walking, else back: `support/turn.rs`;
 //!   `--turn-spread M`, 0: as likely M sooner or M later, since nobody knows
 //!   just where someone turns);
+//!   `--learn-ways N` (0: off; a track's first N scans it is forecast the ways
+//!   people have been seen walking there: `support/ways.rs`);
+//!   `--remember S` (0: off; someone who walked out of sight walks on there,
+//!   turning before walls, for up to S s: `support/memory.rs`);
 //!   `--restart S` (0: off; who has slowed down or stopped within S s may set
 //!   off again: on, back or to a side, as likely as staying:
 //!   `support/restart.rs`);
@@ -151,6 +155,8 @@ mod flow;
 mod give_way;
 #[path = "support/lead.rs"]
 mod lead;
+#[path = "support/memory.rs"]
+mod memory;
 #[path = "support/nav2.rs"]
 mod nav2;
 #[path = "support/restart.rs"]
@@ -161,6 +167,8 @@ mod sense;
 mod thor;
 #[path = "support/turn.rs"]
 mod turn;
+#[path = "support/ways.rs"]
+mod ways;
 #[path = "support/yielding.rs"]
 mod yielding;
 
@@ -403,7 +411,7 @@ struct Options {
     flow_cost: f64,
     commit: bool,
     lead_s: f64,
-    restart: restart::Restart,
+    past: Past,
     blind_lanes: bool,
     give_way_m: f64,
     learn_give_way: bool,
@@ -516,7 +524,11 @@ impl Options {
             flow_cost: flag("--flow-cost", 0.0),
             commit: args.iter().any(|a| a == "--commit"),
             lead_s: flag("--lead-s", 0.0),
-            restart: restart::Restart::new(flag("--restart", 0.0)),
+            past: (
+                restart::Restart::new(flag("--restart", 0.0)),
+                memory::Memory::new(flag("--remember", 0.0)),
+                ways::Ways::new(flag("--learn-ways", 0.0)),
+            ),
             blind_lanes: args.iter().any(|a| a == "--blind-lanes"),
             give_way_m: flag("--give-way", 0.0),
             learn_give_way: args.iter().any(|a| a == "--learn-give-way"),
@@ -977,15 +989,18 @@ fn learnt_give_way(
     reach
 }
 
+/// Whether a track is told, and forecast: not a tentative one.
+fn shown(s: &&Track3DSnapshot) -> bool {
+    matches!(
+        s.lifecycle,
+        TrackLifecycleState::Confirmed | TrackLifecycleState::Lost
+    )
+}
+
 fn tracks(snapshots: &[Track3DSnapshot]) -> Vec<[f64; 4]> {
     snapshots
         .iter()
-        .filter(|s| {
-            matches!(
-                s.lifecycle,
-                TrackLifecycleState::Confirmed | TrackLifecycleState::Lost
-            )
-        })
+        .filter(shown)
         .map(|s| [s.position[0], s.position[1], s.velocity[0], s.velocity[1]])
         .collect()
 }
@@ -1091,6 +1106,36 @@ const LASER: Laser = Laser {
     sigma_m: 0.1,
 };
 
+/// From one place to another through `map` and the people of `forecast`, from
+/// `t` on, for a robot of `radius` that fits `snap_m` off walls.
+fn nav_problem(
+    map: &Map,
+    forecast: &Arc<ForecastSet>,
+    (from, to): (DVec3, DVec3),
+    t: f64,
+    (radius, snap_m): (f64, f64),
+    speed: f64,
+) -> NavProblem {
+    let free = |p: DVec3| {
+        map.free_near(p, snap_m, SNAP_M)
+            .unwrap_or(DVec3::new(p.x, p.y, map.z))
+    };
+    NavProblem {
+        map: Arc::clone(&map.grid),
+        forecast: Arc::clone(forecast),
+        start_m: free(from),
+        start_t_s: t,
+        goal_m: free(to),
+        goal_tolerance_m: 0.4,
+        robot_radius_m: radius,
+        limits: KinematicLimits {
+            max_speed_mps: speed,
+            max_vertical_speed_mps: 0.0,
+        },
+        risk_threshold: 0.05,
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let options = Options::parse(&args);
@@ -1114,7 +1159,7 @@ fn main() {
         flow_cost,
         commit,
         lead_s,
-        mut restart,
+        mut past,
         blind_lanes,
         give_way_m,
         learn_give_way,
@@ -1160,9 +1205,19 @@ fn main() {
         let ranges = sense(&mut senses, &v, map, (o, yaw, t), eye, &laser, &detect);
         // The tracks the forecast is made of (not tentative ones).
         let people = map.off_walls(&senses.snapshots);
-        let seen = tracks(&people);
+        let mut seen = tracks(&people);
         flow.observe(&map.grid, &seen, t);
-        restart.observe(people.iter().map(velocity_of), t);
+        let turn: Option<Turn> = turn_at_walls.as_deref().map(|m| (map, &flow, m));
+        let look = (eye.0, &ranges[..]);
+        observe_past(
+            &mut past,
+            &senses.snapshots,
+            (t, horizon_s),
+            look,
+            &config,
+            turn,
+        );
+        past.2.told(people.iter().filter(shown), &mut seen, t);
         let give_way_m =
             learnt_give_way(&mut yielding, learn_give_way, &people, (o, t), give_way_m);
         let mut reply = serde_json::json!({ "tracks": seen, "give_way_m": give_way_m });
@@ -1175,7 +1230,11 @@ fn main() {
         let want_plan = v["plan"].as_bool().unwrap_or(false) && goal.is_some();
         let forecast = (want_plan || path_to.is_some()).then(|| {
             Arc::new(match v.get("people") {
-                Some(people) => given_forecast(people, t, horizon_s, max_person_speed, &config),
+                Some(people) => {
+                    let mut given = given_forecast(people, t, horizon_s, max_person_speed, &config);
+                    turn_before_walls(&mut given, turn);
+                    given
+                }
                 None => with_hidden(
                     tracked_forecast(
                         &capped(&people, max_person_speed),
@@ -1183,8 +1242,8 @@ fn main() {
                         &config,
                         (give_way_m - search_m, lead_s),
                         &last_plan,
-                        (o, turn_at_walls.as_deref().map(|m| (map, &flow, m))),
-                        &restart,
+                        (o, turn),
+                        &past,
                     ),
                     map,
                     eye.0,
@@ -1195,23 +1254,9 @@ fn main() {
         });
         // Off walls as the planner needs: with a footprint, its inscribed radius.
         let snap_m = footprint.as_ref().map_or(radius, Footprint::inscribed_m);
-        let problem = |from: DVec3, to: DVec3| NavProblem {
-            map: Arc::clone(&map.grid),
-            forecast: Arc::clone(forecast.as_ref().expect("forecast")),
-            start_m: map
-                .free_near(from, snap_m, SNAP_M)
-                .unwrap_or(DVec3::new(from.x, from.y, map.z)),
-            start_t_s: t,
-            goal_m: map
-                .free_near(to, snap_m, SNAP_M)
-                .unwrap_or(DVec3::new(to.x, to.y, map.z)),
-            goal_tolerance_m: 0.4,
-            robot_radius_m: radius,
-            limits: KinematicLimits {
-                max_speed_mps: speed,
-                max_vertical_speed_mps: 0.0,
-            },
-            risk_threshold: 0.05,
+        let problem = |from: DVec3, to: DVec3| {
+            let forecast = forecast.as_ref().expect("forecast");
+            nav_problem(map, forecast, (from, to), t, (radius, snap_m), speed)
         };
         if let (true, Some((g, heading))) = (want_plan, goal) {
             reply_plan(
@@ -1336,6 +1381,40 @@ fn forecast_config(radius: f64, growth: f64, velocity_sigma: f64) -> TrackForeca
 /// The map, where people walk on it, and how far before its walls they turn (m).
 type Turn<'a> = (&'a Map, &'a flow::Flow, &'a [f64]);
 
+/// What is kept of people from scan to scan: how they walked before they
+/// stopped, who is out of sight, and which ways they walk.
+type Past = (restart::Restart, memory::Memory, ways::Ways);
+
+/// The tracks of a scan at `t`, from `look` (where from, ranges), into `past`.
+fn observe_past(
+    (restart, memory, ways): &mut Past,
+    tracks: &[Track3DSnapshot],
+    (t, horizon_s): (f64, f64),
+    look: (DVec3, &[f64]),
+    config: &TrackForecastConfig,
+    turn: Option<Turn>,
+) {
+    ways.observe(tracks, t, look);
+    restart.observe(tracks.iter().map(velocity_of), t);
+    memory.observe(tracks, t, look, |id, (since, p, v)| {
+        let from = serde_json::json!([[p.x, p.y, v.x, v.y]]);
+        let mut ways = given_forecast(&from, since, 2.0 * horizon_s, 0.0, config);
+        turn_before_walls(&mut ways, turn);
+        let mut agent = ways.agents.remove(0);
+        agent.agent_id = id;
+        agent
+    });
+}
+
+/// People who would walk into the map's walls turn before them
+/// (`support/turn.rs`).
+fn turn_before_walls(forecast: &mut ForecastSet, turn: Option<Turn>) {
+    if let Some((map, flow, reaches_m)) = turn {
+        let ahead = |p, v, reach| map.wall_ahead(p, v, reach);
+        turn::turn_at_walls(forecast, reaches_m, &ahead, &|p| flow.walked(p));
+    }
+}
+
 /// The forecast of the tracked people over `horizon_s`; with `turn`, as people
 /// who turn before the map's walls (`support/turn.rs`); with
 /// `give_way_m`, as people who stand for the robot on its last plan
@@ -1347,14 +1426,13 @@ fn tracked_forecast(
     (give_way_m, lead_s): (f64, f64),
     last_plan: &[[f64; 3]],
     (here, turn): (DVec3, Option<Turn>),
-    restart: &restart::Restart,
+    (restart, memory, ways): &Past,
 ) -> ForecastSet {
     let mut forecast = forecast_from_tracks(people, t, horizon_s, config);
     restart.split(&mut forecast);
-    if let Some((map, flow, reaches_m)) = turn {
-        let ahead = |p, v, reach| map.wall_ahead(p, v, reach);
-        turn::turn_at_walls(&mut forecast, reaches_m, &ahead, &|p| flow.walked(p));
-    }
+    ways.split(&mut forecast);
+    turn_before_walls(&mut forecast, turn);
+    memory.add(&mut forecast);
     if give_way_m > 0.0 {
         give_way(&mut forecast, give_way_m, |tt| on_plan(last_plan, tt, here));
     }
