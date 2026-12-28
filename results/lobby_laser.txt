@@ -1,3 +1,7 @@
+Measured again on 28 December 2026, after two faults of the demo were put right (laser_elsewhere.txt, with every run): on its own laser it
+touched someone in 2 of 300 starts, by 0.31 m at most (1 of the 100 below, 17.9 s); where they are now, 84 of 100, 16.3 s; told, none of
+100, 16.1 s. What follows is from before.
+
 As the live demo now runs, someone who walks at a wall may turn back short of it (laser_elsewhere.txt, with every run): on its own
 laser it touched someone in 5 of 300 starts, by 0.22 m at most: 3 of the 100 below (17.8 s), 1 of 100 from 841.7 s on, 1 of 100
 from 1400.9 s on (5 without that rule).
