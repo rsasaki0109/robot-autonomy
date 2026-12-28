@@ -121,6 +121,9 @@
 //!   people have been seen walking, else back: `support/turn.rs`;
 //!   `--turn-spread M`, 0: as likely M sooner or M later, since nobody knows
 //!   just where someone turns);
+//!   `--restart S` (0: off; who has slowed down or stopped within S s may set
+//!   off again: on, back or to a side, as likely as staying:
+//!   `support/restart.rs`);
 //!   `--horizon S` (6: how far ahead people are forecast; the planner looks
 //!   further, and after S they walk straight on, through walls too, so with
 //!   `--turn-at-walls` waiting for them to be gone looks good, again and
@@ -150,6 +153,8 @@ mod give_way;
 mod lead;
 #[path = "support/nav2.rs"]
 mod nav2;
+#[path = "support/restart.rs"]
+mod restart;
 #[path = "support/sense.rs"]
 mod sense;
 #[path = "support/thor.rs"]
@@ -398,6 +403,7 @@ struct Options {
     flow_cost: f64,
     commit: bool,
     lead_s: f64,
+    restart_s: f64,
     blind_lanes: bool,
     give_way_m: f64,
     learn_give_way: bool,
@@ -510,6 +516,7 @@ impl Options {
             flow_cost: flag("--flow-cost", 0.0),
             commit: args.iter().any(|a| a == "--commit"),
             lead_s: flag("--lead-s", 0.0),
+            restart_s: flag("--restart", 0.0),
             blind_lanes: args.iter().any(|a| a == "--blind-lanes"),
             give_way_m: flag("--give-way", 0.0),
             learn_give_way: args.iter().any(|a| a == "--learn-give-way"),
@@ -1107,6 +1114,7 @@ fn main() {
         flow_cost,
         commit,
         lead_s,
+        restart_s,
         blind_lanes,
         give_way_m,
         learn_give_way,
@@ -1131,6 +1139,7 @@ fn main() {
     // The last plan sent, [t, x, y]: where people who give way see the robot.
     let mut last_plan: Vec<[f64; 3]> = Vec::new();
     let mut flow = flow::Flow::new(flow_cost, blind_lanes);
+    let mut restart = restart::Restart::default();
     let mut yielding = yielding::Yielding::new(give_way_memory);
     let mut out = std::io::stdout().lock();
     for line in std::io::stdin().lock().lines() {
@@ -1154,6 +1163,10 @@ fn main() {
         let people = map.off_walls(&senses.snapshots);
         let seen = tracks(&people);
         flow.observe(&map.grid, &seen, t);
+        if restart_s > 0.0 {
+            let walks = people.iter().map(|s| (s.track_id.value(), velocity_of(s)));
+            restart.observe(walks, t, restart_s);
+        }
         let give_way_m =
             learnt_give_way(&mut yielding, learn_give_way, &people, (o, t), give_way_m);
         let mut reply = serde_json::json!({ "tracks": seen, "give_way_m": give_way_m });
@@ -1179,6 +1192,7 @@ fn main() {
                         (give_way_m - search_m, lead_s),
                         &last_plan,
                         (o, turn_at_walls.as_deref().map(|m| (map, &flow, m))),
+                        &restart,
                     ),
                     map,
                     eye.0,
@@ -1300,6 +1314,11 @@ fn keep_last(
     }
 }
 
+/// A track's velocity over the ground.
+fn velocity_of(s: &Track3DSnapshot) -> DVec3 {
+    DVec3::new(s.velocity[0], s.velocity[1], 0.0)
+}
+
 /// How tracked people are forecast: as `radius` (m), their position
 /// error growing at `growth` (m/s), velocity error up to `velocity_sigma`.
 fn forecast_config(radius: f64, growth: f64, velocity_sigma: f64) -> TrackForecastConfig {
@@ -1326,8 +1345,10 @@ fn tracked_forecast(
     (give_way_m, lead_s): (f64, f64),
     last_plan: &[[f64; 3]],
     (here, turn): (DVec3, Option<Turn>),
+    restart: &restart::Restart,
 ) -> ForecastSet {
     let mut forecast = forecast_from_tracks(people, t, horizon_s, config);
+    restart.split(&mut forecast);
     if let Some((map, flow, reaches_m)) = turn {
         let ahead = |p, v, reach| map.wall_ahead(p, v, reach);
         turn::turn_at_walls(&mut forecast, reaches_m, &ahead, &|p| flow.walked(p));

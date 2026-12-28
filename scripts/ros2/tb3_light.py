@@ -8,11 +8,12 @@ against each other over many starts of the people, where Gazebo
 
     source /opt/ros/jazzy/setup.bash
     python3.12 scripts/ros2/tb3_light.py [--runs 24] [--first 0] [--jobs 3] [--legs 5] \\
-        [--give-way M] NAME="extra brain flags" [NAME="..."]
+        [--give-way M] [--rest S] NAME="extra brain flags" [NAME="..."]
 
 Every NAME runs the launch file's default flags and its own after them (a
 flag given twice counts by its first, so the own ones go in front), over the
-same starts. Start 0 is Gazebo's. What it leaves out: a person walking into
+same starts. Start 0 is Gazebo's. `--rest S`: people stand up to S seconds,
+anew each time, before they turn back at the end of their lane. What it leaves out: a person walking into
 the robot does not push it (they pass through each other), so a contact
 does not cost the localisation; the pose is out by a few centimetres,
 wandering, as AMCL's. To see what costs what, among the flags: TRUTH tells
@@ -108,9 +109,10 @@ def on_lane(k, walked):
     return ax + (bx - ax) * f, ay + (by - ay) * f, way * (bx - ax) / length, way * (by - ay) / length
 
 
-def drive(world, flags, seed, legs, give_way):
+def drive(world, flags, seed, legs, give_way, rest=0.0):
     rng, noise = random.Random(seed), np.random.default_rng(seed)
     walked = [2 * 4.0 * (PHASES[k] if seed == 0 else rng.random()) for k in range(3)]
+    rests, resting = random.Random(seed + 1), [0.0] * 3
     proc = subprocess.Popen([BRAIN, *(f for f in flags if f not in ("TRUTH", "QUICK", "SPIN") and f[0] != "@")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 
     def send(o):
@@ -185,8 +187,13 @@ def drive(world, flags, seed, legs, give_way):
             for k, (qx, qy, ux, uy) in enumerate(people):
                 d = math.hypot(x - qx, y - qy)
                 stands = d < give_way and (x - qx) * ux + (y - qy) * uy > d * math.cos(math.radians(70.0))
-                if s.goal is not None and not stands:
+                if resting[k] > 0.0:
+                    resting[k] -= DT
+                elif s.goal is not None and not stands:
+                    ends = int(walked[k] / 4.0)
                     walked[k] += WALK * DT
+                    if rest and int(walked[k] / 4.0) > ends:
+                        resting[k] = rests.uniform(0.0, rest)
                 near = min(near, d)
                 if d < TOUCH and touch == 0.0 and s.goal is not None:
                     length, gone = 4.0, walked[k] % 4.0
@@ -220,13 +227,13 @@ def main():
         return type(default)(args[args.index(name) + 1]) if name in args else default
 
     runs, jobs, legs, give_way = flag("--runs", 24), flag("--jobs", 3), flag("--legs", 5), flag("--give-way", 0.0)
-    first = flag("--first", 0)
+    first, rest = flag("--first", 0), flag("--rest", 0.0)
     world, base = World(), default_args()
     sets = [a.split("=", 1) for a in args if re.match(r"^\w+=", a)]
     print(f"{'':14}{'there':>8}{'time':>8}{'path':>7}{'leg 1 touched':>15}{'legs touched':>14}{'touching':>10}{'back/forth':>11}")
     got = {}
     with ProcessPoolExecutor(jobs) as pool:
-        asked = {name: [pool.submit(drive, world, own.split() + base, k, legs, give_way) for k in range(first, first + runs)] for name, own in sets}
+        asked = {name: [pool.submit(drive, world, own.split() + base, k, legs, give_way, rest) for k in range(first, first + runs)] for name, own in sets}
         for name, _ in sets:
             rs = got[name] = [f.result() for f in asked[name]]
             rows = [r for one in rs for r in one]
