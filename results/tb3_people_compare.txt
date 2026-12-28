@@ -1035,3 +1035,14 @@ Two settings made for it (nav_brain), both off:
   --remember 4                         128 p 0.27   55.5 s
   both                                 93  p 0.13   58.0 s     213 p 0.7516   58.1 s (time p 0.0012)    not met
 Not run in Gazebo.
+
+A quicker laser (light simulator, tb3_light.py --scan-hz; plans as often as before, everything else the default),
+starts 10000-10383, legs touching a person of 1920, paired against 5 a second:
+                         touched            touching a run     time
+  5 a second (Gazebo's)  244                0.46 s             55.7 s
+  10                     189   p 0.004      0.27 s   p <0.001  55.5 s   p 0.79
+  20                     174   p <0.001     0.25 s   p <0.001  57.0 s   p 0.21
+Someone new in sight does not have a right velocity any sooner for it (6 starts: wrong by over 0.4 m/s or untracked
+0.2-0.4 s after: 62, 64, 63 %; 0.4-0.6 s: 40, 36, 38 %), so why it helps is not shown. Someone of whom only 3 to 5
+beams show is put 0.08 m ahead of where they are at first, 0.02 m behind at the second scan (medians, 16 starts at 5 a
+second): their speed starts too low.
