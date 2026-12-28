@@ -1,3 +1,6 @@
+So the live demo's market is on the laser as it was "before" below: it does not count on people making way unless told to (the checkbox, or
+?aside=1).
+
 The CrowdBot market with a quarter of its people walking on regardless (robot-navigation ?stubborn=0.25, no planner told who): what made the
 laser quicker there leans on everyone making way. The same 40 starts (474.75 s on; 35 differ), all arrived; touched, and mean s:
 
