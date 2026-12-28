@@ -1299,7 +1299,10 @@ passing a 0.8 m pillar 1 m off its way it slows to 0.5 m/s
 (`scripts/blind_slow_check.py`). Among the TurtleBot3 sandbox's walking
 people (three runs, with three runs of the defaults alongside) it reached
 every goal but touched people as often (10 legs of 15 either way) and was
-no faster; it stays off by default (`results/tb3_people_compare.txt`).
+no faster; it stays off by default (`results/tb3_people_compare.txt`). Nor does
+`--restart 4` (someone who has just stopped may set off again) surely keep it
+off people here, as it did on the live demo's stairs: among people who rest
+at the end of their lane 277 of 1920 legs touched someone, 292 without.
 
 #### Through ROS 2 on THÖR's crossings
 

@@ -984,3 +984,24 @@ not surely more legs touched.
   before  160/160   5/32     24 of 160 (21.5 s)   58.8 s    32-52 MB   7-15 %
   now     160/160   1/32     27 of 160 (21.4 s)   58.1 s    32-49 MB   8-16 %
   Paired: legs p 0.78.
+
+Someone who has just stopped may set off again (nav_brain --restart S: who walked within S s and is now under 0.6 of
+their pace may stay, go on, back or to a side, each as likely; without it they stand for good). It took the live demo's
+stairs from 14 touches of 200 to 3; here it stays off. Light simulator, legs touching a person of 5 a start; "rest":
+people stand up to 3 s, anew each time, before they turn back (tb3_light.py --rest 3); p: paired permutation tests.
+                              walk on                          rest
+  starts 5000-5095 (tuning)
+    without                   53 of 480                        82 of 480
+    --restart 4               64          p 0.29               59          p 0.02
+    --restart 1.5             51          p 0.90               67          p 0.11
+    4 s, under 0.25 of pace   48          p 0.64               80          p 0.93
+    1.5 s, under 0.25         49          p 0.67               71          p 0.34
+  starts 6000-6191, to decide on 1.5 s: fewer legs at rest with p < 0.05, at most 5 % more walking on
+    without                   107 of 960                       154 of 960
+    --restart 1.5             104         p 0.86               153         p 1.0     not met
+    --restart 4 (alongside)   108         p 1.0                124         p 0.02
+  starts 7000-7383, to decide on 4 s, same rule, no further tries
+    without                   242 of 1920                      292 of 1920
+    --restart 4               244         p 0.95               277         p 0.44    not met
+Time never differs surely (4 s: 55.3 s against 55.8 walking on, 63.5 against 64.8 at rest). People who give way (0.8 m,
+starts 5000-5095): 1 of 480 touched with 4 s and without. Not run in Gazebo.
