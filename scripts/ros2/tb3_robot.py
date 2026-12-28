@@ -46,6 +46,11 @@ def robot_sdf():
         was = "<max_linear_velocity>0.46<"
         assert sdf.count(was) == 1
         sdf = sdf.replace(was, f"<max_linear_velocity>{float(top)}<")
+    if hz := os.environ.get("TB3_SCAN_HZ"):  # a quicker laser (scans a second; 5)
+        head, lidar, rest = sdf.partition('type="gpu_lidar">')
+        was = "<update_rate>5</update_rate>"
+        assert lidar and rest.index(was) < rest.index("</sensor>")
+        sdf = head + lidar + rest.replace(was, f"<update_rate>{float(hz)}</update_rate>", 1)
     path = tempfile.mktemp(prefix="tb3_waffle_", suffix=".sdf.xacro")
     with open(path, "w") as f:
         f.write(sdf)
