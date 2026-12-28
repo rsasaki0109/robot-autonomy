@@ -1,4 +1,20 @@
-Why the CrowdBot market is slow on the laser: it sees part of a crowd, and that not exactly; and the demo's crowd is far denser than the
+The CrowdBot market put right: broken tracks joined, so that nobody is shown twice (robot-navigation web/tools/scene_from_tracks.py, mend).
+180 of the 275 pieces are joined to an earlier one; at most 56 people at once (was 111; 36 were tracked), 50 % of the person-samples shown
+filled in or carried on (was 77 %). 24 people still appear over 1 m inside the room. The robot begins when
+nobody is within 1 m of it. 40 runs, 473.9 s on, 1.7 s apart (35 of the starts differ), plans 0.1 s late:
+
+                                               touched   deepest m   median s   mean s
+own laser                                            0       0.000       18.6     19.4
+told of people, and that they step aside             0       0.000       12.8     13.2
+told, not that they step aside                       2      -0.001       15.0     15.4
+told, planning round where they are now              0       0.000       15.0     15.1
+All arrived. The people make way, exactly as the planner told of it assumes, so few contacts say little of safety among people who do not.
+On its laser it is later than when told in all 40, by 6.2 s on average, and later than the planner that looks only at where people are now,
+told exactly: not taken into the live demo. Plans, live on a shared 4-core machine, 95 % of them within: told 1.5 s (was 4.4), laser 0.9 s
+(was 2.1). Not run again: random goals, plans held 0.5 s.
+
+====================================================================================================
+Earlier: Why the CrowdBot market is slow on the laser: it sees part of a crowd, and that not exactly; and the demo's crowd is far denser than the
 recorded one. Seconds to the goal on 4 of the slow starts (1, 4, 7, 34), one run each, so good for the large differences only:
 
                                                                                    mean
