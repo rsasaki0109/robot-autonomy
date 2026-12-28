@@ -8,18 +8,20 @@ against each other over many starts of the people, where Gazebo
 
     source /opt/ros/jazzy/setup.bash
     python3.12 scripts/ros2/tb3_light.py [--runs 24] [--first 0] [--jobs 3] [--legs 5] \\
-        [--give-way M] [--rest S] NAME="extra brain flags" [NAME="..."]
+        [--give-way M] [--rest S] \\
+        [--scan-hz 5] NAME="extra brain flags" [NAME="..."]
 
 Every NAME runs the launch file's default flags and its own after them (a
 flag given twice counts by its first, so the own ones go in front), over the
-same starts. Start 0 is Gazebo's. `--rest S`: people stand up to S seconds,
-anew each time, before they turn back at the end of their lane. What it leaves out: a person walking into
-the robot does not push it (they pass through each other), so a contact
-does not cost the localisation; the pose is out by a few centimetres,
-wandering, as AMCL's. To see what costs what, among the flags: TRUTH tells
-the brain where the people are and how they walk, QUICK has the robot speed
-up and SPIN turn as told at once; @NAME=VALUE sets the follower's NAME
-(`foresee` and `max_speed` are the launch file's: @foresee=0 for without).
+same starts. Start 0 is Gazebo's. `--rest S`: people stand up to S seconds, anew
+each time, before they turn back at the end of their lane. `--scan-hz`: the
+laser's scans a second (Gazebo's: 5), the plans as often as before. What it
+leaves out: a person walking into the robot does not push it (they pass through
+each other), so a contact does not cost the localisation; the pose is out by a
+few centimetres, wandering, as AMCL's. To see what costs what, among the flags:
+TRUTH tells the brain where the people are and how they walk, QUICK has the
+robot speed up and SPIN turn as told at once; @NAME=VALUE sets the follower's
+NAME (`foresee` and `max_speed` are the launch file's: @foresee=0 for without).
 """
 
 import json
@@ -109,7 +111,7 @@ def on_lane(k, walked):
     return ax + (bx - ax) * f, ay + (by - ay) * f, way * (bx - ax) / length, way * (by - ay) / length
 
 
-def drive(world, flags, seed, legs, give_way, rest=0.0):
+def drive(world, flags, seed, legs, give_way, rest=0.0, scan_s=SCAN_S):
     rng, noise = random.Random(seed), np.random.default_rng(seed)
     walked = [2 * 4.0 * (PHASES[k] if seed == 0 else rng.random()) for k in range(3)]
     rests, resting = random.Random(seed + 1), [0.0] * 3
@@ -142,7 +144,10 @@ def drive(world, flags, seed, legs, give_way, rest=0.0):
     s.pose = lambda: (x + off[0], y + off[1], h + off[2])
     n, last_plan, rows = 0, -9.0, []
     legs = tb3_compare.PEOPLE_GOALS[:legs]
-    every = {k: round(k / DT) for k in (SCAN_S, CONTROL_S)}
+    every = {k: round(k / DT) for k in (scan_s, CONTROL_S)}
+    # The pose wanders as fast whatever the laser's rate.
+    f = scan_s / SCAN_S
+    keep, wander = 0.98**f, math.sqrt(f)
     # The people stand, and the tracker sees them, for 5 s before the first goal, as in Gazebo.
     n0 = round(5.0 / DT)
     for gx, gy, gyaw in [(None, None, None), *legs]:
@@ -154,8 +159,8 @@ def drive(world, flags, seed, legs, give_way, rest=0.0):
             t = n * DT
             now.nanoseconds = t * 1e9
             people = [on_lane(k, walked[k]) for k in range(3)]
-            if n % every[SCAN_S] == 0:
-                off = [0.98 * o + noise.normal(0.0, q) for o, q in zip(off, (0.007, 0.007, 0.003))]
+            if n % every[scan_s] == 0:
+                off = [keep * o + noise.normal(0.0, q * wander) for o, q in zip(off, (0.007, 0.007, 0.003))]
                 ask = s.goal is not None and t - last_plan >= REPLAN_S - 1e-6
                 px, py, ph = s.pose()
                 known = {"people": [[qx, qy, WALK * ux * (s.goal is not None), WALK * uy * (s.goal is not None)]
@@ -228,12 +233,13 @@ def main():
 
     runs, jobs, legs, give_way = flag("--runs", 24), flag("--jobs", 3), flag("--legs", 5), flag("--give-way", 0.0)
     first, rest = flag("--first", 0), flag("--rest", 0.0)
+    scan_hz = flag("--scan-hz", 1.0 / SCAN_S)
     world, base = World(), default_args()
     sets = [a.split("=", 1) for a in args if re.match(r"^\w+=", a)]
     print(f"{'':14}{'there':>8}{'time':>8}{'path':>7}{'leg 1 touched':>15}{'legs touched':>14}{'touching':>10}{'back/forth':>11}")
     got = {}
     with ProcessPoolExecutor(jobs) as pool:
-        asked = {name: [pool.submit(drive, world, own.split() + base, k, legs, give_way, rest) for k in range(first, first + runs)] for name, own in sets}
+        asked = {name: [pool.submit(drive, world, own.split() + base, k, legs, give_way, rest, 1.0 / scan_hz) for k in range(first, first + runs)] for name, own in sets}
         for name, _ in sets:
             rs = got[name] = [f.result() for f in asked[name]]
             rows = [r for one in rs for r in one]
