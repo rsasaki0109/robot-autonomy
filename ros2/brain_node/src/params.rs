@@ -176,7 +176,7 @@ fn usual_args(radius: f64, how: &Follow, accel: f64) -> String {
         "--radius {radius} --speed {v} --cell 0.1 --gate 0.5 --accel {accel} --confirm 1 --wall-margin 0.25 \
          --plan-budget-ms 100 --expansions 400000 --sigma-growth 0.05 --response 0.3 \
          --limits {v},0,{back},{w} --turn-at-walls --horizon 20 --blind-lanes \
-         --fit-radius 0.2 --det-sigma 0.03 --turn-spread 0.3"
+         --fit-radius 0.2 --fit-gaps --det-sigma 0.03 --turn-spread 0.3"
     )
 }
 
