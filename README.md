@@ -1309,6 +1309,9 @@ someone on 9 of 160 legs, not 33. Guessing it from the ways people have
 walked there, and remembering who went out of sight (`--learn-ways 3
 --remember 4`), did not help surely (213 of 1920 legs, 220 without) and was
 5 % slower; both stay off.
+A quicker laser, 10 scans a second for 5, helped in the light simulator (189
+of 1920 legs, 244 without) but not over 32 starts in Gazebo (20 of 160 legs,
+15 of 157 without), so we do not say it does.
 
 #### Through ROS 2 on THÖR's crossings
 

@@ -1046,3 +1046,15 @@ Someone new in sight does not have a right velocity any sooner for it (6 starts:
 0.2-0.4 s after: 62, 64, 63 %; 0.4-0.6 s: 40, 36, 38 %), so why it helps is not shown. Someone of whom only 3 to 5
 beams show is put 0.08 m ahead of where they are at first, 0.02 m behind at the second scan (medians, 16 starts at 5 a
 second): their speed starts too low.
+
+The same in Gazebo (TB3_SCAN_HZ=5 / 10, localise:=true, starts 1-32 of --people, the two in turn; the laser's rate checked: 10.0
+a simulated second at start 1). NOT borne out: no fewer legs touched, if anything more; too few runs to tell either way.
+                  there     legs touched        touching   tipped   median of a round   MB (own)   cpu
+  5 a second      155/160   15 of 157 driven    76.4 s     1/32     55.1 s              31-52      5-10 %
+  10              160/160   20 of 160           14.0 s     1/32     57.3 s              30-54      6-13 %
+  p                         0.41                0.97
+  without start 9           13 / 19  p 0.29     6.6 / 13.6 s  p 0.06
+Start 9 at 5 a second: a person tipped the robot onto its back on the first leg; it lay there touched for 70 s, two legs
+given up at 240 s each and the run then stopped at its 600 s, three legs not driven. Tipped = tilted over 20 degrees.
+Start 10 at 5 a second did not come up (that stop was still clearing away) and was run again.
+The defaults' own 32 starts came out at 24 and 27 legs earlier (above), at 15 here: that is how much 32 starts vary.
