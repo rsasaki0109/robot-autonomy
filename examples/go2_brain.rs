@@ -155,6 +155,8 @@ fn main() {
     let laser = Laser {
         fit_m: 0.0,
         fit_gaps: false,
+        shins: false,
+        find_shins: false,
         sigma_m: 0.1,
         beams: 360,
         range_m: 8.0,

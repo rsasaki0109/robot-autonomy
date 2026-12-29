@@ -9,16 +9,17 @@ against each other over many starts of the people, where Gazebo
     source /opt/ros/jazzy/setup.bash
     python3.12 scripts/ros2/tb3_light.py [--runs 24] [--first 0] [--jobs 3] [--legs 5] \\
         [--give-way M] [--rest S] \\
-        [--scan-hz 5] NAME="extra brain flags" [NAME="..."]
+        [--scan-hz 5] [--shins] NAME="extra brain flags" [NAME="..."]
 
 Every NAME runs the launch file's default flags and its own after them (a
 flag given twice counts by its first, so the own ones go in front), over the
 same starts. Start 0 is Gazebo's. `--rest S`: people stand up to S seconds, anew
 each time, before they turn back at the end of their lane. `--scan-hz`: the
-laser's scans a second (Gazebo's: 5), the plans as often as before. What it
-leaves out: a person walking into the robot does not push it (they pass through
-each other), so a contact does not cost the localisation; the pose is out by a
-few centimetres, wandering, as AMCL's. To see what costs what, among the flags:
+laser's scans a second (Gazebo's: 5), the plans as often as before. `--shins`:
+the laser sees each person's two legs, walking, not a round body. What it leaves
+out: a person walking into the robot does not push it (they pass through each
+other), so a contact does not cost the localisation; the pose is out by a few
+centimetres, wandering, as AMCL's. To see what costs what, among the flags:
 TRUTH tells the brain where the people are and how they walk, QUICK has the
 robot speed up and SPIN turn as told at once; @NAME=VALUE sets the follower's
 NAME (`foresee` and `max_speed` are the launch file's: @foresee=0 for without).
@@ -51,6 +52,9 @@ WALK, PERSON, TOUCH = 0.8, 0.2, tb3_compare.CONTACT_M
 V, A, W, B = 0.46, 1.0, 1.9, 2.0
 DT, SCAN_S, CONTROL_S, REPLAN_S = 0.01, 0.2, 0.05, 0.4
 LASER_X, RANGE = -0.064, 8.0
+# A leg at the laser's height: its radius, how far to a side of the person,
+# how far a step takes it before and behind them, and what two steps cover (m).
+SHIN, APART, STEP, STRIDE = 0.06, 0.1, 0.2, 1.1
 
 
 def default_args():
@@ -93,11 +97,11 @@ class World:
         for _ in range(60):
             step = self.clear(x + r * c, y + r * s) - 0.5 * self.res
             r = np.minimum(r + np.maximum(step, 0.0), RANGE + 1)
-        for px, py in people:
+        for px, py, size in people:
             dx, dy = px - x, py - y
             along, across = dx * c + dy * s, np.abs(dx * s - dy * c)
-            hit = (across < PERSON) & (along > 0)
-            near = np.maximum(along - np.sqrt(np.maximum(PERSON**2 - across**2, 0.0)), 0.02)
+            hit = (across < size) & (along > 0)
+            near = np.maximum(along - np.sqrt(np.maximum(size**2 - across**2, 0.0)), 0.02)
             r = np.where(hit, np.minimum(r, near), r)
         r = r + noise.normal(0.0, 0.01, 360)
         return [round(float(v), 3) if v < RANGE else None for v in r]
@@ -111,7 +115,16 @@ def on_lane(k, walked):
     return ax + (bx - ax) * f, ay + (by - ay) * f, way * (bx - ax) / length, way * (by - ay) / length
 
 
-def drive(world, flags, seed, legs, give_way, rest=0.0, scan_s=SCAN_S):
+def seen(person, walked, shins):
+    """What the laser meets of someone: circles (x, y, radius)."""
+    x, y, ux, uy = person
+    if not shins:
+        return [(x, y, PERSON)]
+    swing = STEP * math.sin(2 * math.pi * walked / STRIDE)
+    return [(x + side * (swing * ux - APART * uy), y + side * (swing * uy + APART * ux), SHIN) for side in (1, -1)]
+
+
+def drive(world, flags, seed, legs, give_way, rest=0.0, scan_s=SCAN_S, shins=False):
     rng, noise = random.Random(seed), np.random.default_rng(seed)
     walked = [2 * 4.0 * (PHASES[k] if seed == 0 else rng.random()) for k in range(3)]
     rests, resting = random.Random(seed + 1), [0.0] * 3
@@ -167,7 +180,7 @@ def drive(world, flags, seed, legs, give_way, rest=0.0, scan_s=SCAN_S):
                                     for qx, qy, ux, uy in people]} if told else {}
                 send({**known, "t": t, "x": px, "y": py, "yaw": ph, "vx": v * math.cos(ph), "vy": v * math.sin(ph), "plan": ask,
                       "angle_min": 0.0, "angle_increment": 6.28 / 359, "range_max": 20.0,
-                      "ranges": world.scan((x, y, h), [p[:2] for p in people], noise)})
+                      "ranges": world.scan((x, y, h), [c for k in range(3) for c in seen(people[k], walked[k], shins)], noise)})
                 reply = json.loads(proc.stdout.readline())
                 tracks = reply.get("tracks", []) if not told else known["people"]
                 s.people = (t, [q[:4] for q in tracks])
@@ -239,7 +252,7 @@ def main():
     print(f"{'':14}{'there':>8}{'time':>8}{'path':>7}{'leg 1 touched':>15}{'legs touched':>14}{'touching':>10}{'back/forth':>11}")
     got = {}
     with ProcessPoolExecutor(jobs) as pool:
-        asked = {name: [pool.submit(drive, world, own.split() + base, k, legs, give_way, rest, 1.0 / scan_hz) for k in range(first, first + runs)] for name, own in sets}
+        asked = {name: [pool.submit(drive, world, own.split() + base, k, legs, give_way, rest, 1.0 / scan_hz, "--shins" in args) for k in range(first, first + runs)] for name, own in sets}
         for name, _ in sets:
             rs = got[name] = [f.result() for f in asked[name]]
             rows = [r for one in rs for r in one]

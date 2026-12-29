@@ -136,7 +136,9 @@
 //!   M best through their points, not their mean pushed 0.2 m from the
 //!   robot: `support/sense.rs`); `--fit-gaps` (with it: the circle also keeps
 //!   out of the beams that went by, so someone half out from behind a corner
-//!   is where they are, and as quick); `--det-sigma M` (0.1: how far off the tracker
+//!   is where they are, and as quick); `--shins` (the laser is at shin
+//!   height: a person is two legs: `support/legs.rs`), `--find-shins` (whether
+//!   it is, it finds out from what it meets); `--det-sigma M` (0.1: how far off the tracker
 //!   takes a detection to be; less has a new track's velocity right sooner); `--footprint '[[x, y], ...]'` (Nav2's
 //!   `footprint`: the robot's outline in its own frame, checked at each
 //!   move's heading; a `{"footprint": [[x, y], ...]}` line changes it while
@@ -542,6 +544,8 @@ impl Options {
             laser: Laser {
                 fit_m: flag("--fit-radius", 0.0),
                 fit_gaps: args.iter().any(|a| a == "--fit-gaps"),
+                shins: args.iter().any(|a| a == "--shins"),
+                find_shins: args.iter().any(|a| a == "--find-shins"),
                 sigma_m: flag("--det-sigma", 0.1),
                 ..LASER
             },
@@ -1109,6 +1113,8 @@ const LASER: Laser = Laser {
     legs: false,
     fit_m: 0.0,
     fit_gaps: false,
+    shins: false,
+    find_shins: false,
     sigma_m: 0.1,
 };
 

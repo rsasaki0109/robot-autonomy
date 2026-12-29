@@ -41,6 +41,9 @@ use crate::thor::{
     ROBOT_RADIUS_M,
 };
 
+#[path = "legs.rs"]
+mod legs;
+
 const STEP_M: f64 = 0.02;
 const SCAN_DT_S: f64 = 0.1;
 const LEG_RADIUS_M: f64 = 0.06;
@@ -60,6 +63,10 @@ pub(crate) struct Laser {
     /// With `fit_m`: the circle also keeps out of the beams that went by,
     /// so someone half out from behind a corner is not taken to end there.
     pub(crate) fit_gaps: bool,
+    /// The scan is at shin height: legs, in pairs, are people (`legs.rs`).
+    pub(crate) shins: bool,
+    /// Whether they are is found out from what the laser meets.
+    pub(crate) find_shins: bool,
     /// How far off a detection is taken to be (m, standard deviation).
     pub(crate) sigma_m: f64,
 }
@@ -73,6 +80,8 @@ impl Laser {
             legs: env_f("SENSE_LEGS", 0.0) > 0.0,
             fit_m: env_f("SENSE_FIT_M", 0.0),
             fit_gaps: env_f("SENSE_FIT_GAPS", 0.0) > 0.0,
+            shins: env_f("SENSE_SHINS", 0.0) > 0.0,
+            find_shins: false,
             sigma_m: env_f("SENSE_SIGMA_M", 0.1),
         }
     }
@@ -183,11 +192,9 @@ pub(crate) fn scan(
         .collect()
 }
 
-/// People in one scan: clusters of foreground beams.
-/// A cluster up to 1.2 m wide is a person, at its points' mean moved
-/// further from the robot by about how far a body's (0.2 m) or a leg's
-/// (0.05 m) near side is in front of its middle.
-pub(crate) fn detect(laser: &Laser, o: DVec3, ranges: &[(f64, f64)]) -> Vec<DVec3> {
+/// The foreground of a scan from `o` (nearer than the walls), in clusters no
+/// wider than a person.
+fn foreground(laser: &Laser, o: DVec3, ranges: &[(f64, f64)]) -> Vec<Vec<DVec3>> {
     let beams = laser.beams;
     let point = |k: usize, r: f64| {
         let a = laser.angle(k);
@@ -198,7 +205,6 @@ pub(crate) fn detect(laser: &Laser, o: DVec3, ranges: &[(f64, f64)]) -> Vec<DVec
         .enumerate()
         .map(|(k, &(r, wall))| (r < wall - 0.2 && r < laser.range_m - 0.1).then(|| point(k, r)))
         .collect();
-    let push = if laser.legs { 0.05 } else { 0.2 };
     // Start after a background beam so a cluster is not split at -pi.
     let Some(first_bg) = fg.iter().position(Option::is_none) else {
         return Vec::new();
@@ -225,22 +231,46 @@ pub(crate) fn detect(laser: &Laser, o: DVec3, ranges: &[(f64, f64)]) -> Vec<DVec
     if !current.is_empty() {
         clusters.push(current);
     }
+    clusters.retain(|c| c[0].distance(*c.last().expect("non-empty")) <= 1.2);
+    clusters
+}
+
+/// People in one scan: clusters of foreground beams.
+/// A cluster up to 1.2 m wide is a person, at its points' mean moved
+/// further from the robot by about how far a body's (0.2 m) or a leg's
+/// (0.05 m) near side is in front of its middle.
+/// Each with how far off it is taken to be (m, standard deviation).
+pub(crate) fn detect(laser: &Laser, o: DVec3, ranges: &[(f64, f64)]) -> Vec<(DVec3, f64)> {
+    detect_in(laser, foreground(laser, o, ranges), o, ranges)
+}
+
+/// The same, from the scan's `clusters`.
+fn detect_in(
+    laser: &Laser,
+    clusters: Vec<Vec<DVec3>>,
+    o: DVec3,
+    ranges: &[(f64, f64)],
+) -> Vec<(DVec3, f64)> {
+    let push = if laser.legs { 0.05 } else { 0.2 };
+    if laser.shins {
+        return legs::people(laser, &clusters, o, ranges);
+    }
     clusters
         .into_iter()
-        .filter(|c| c[0].distance(*c.last().expect("non-empty")) <= 1.2)
         .map(|c| {
             let mean = c.iter().copied().sum::<DVec3>() / c.len() as f64;
             let away = (mean - o).truncate().normalize_or_zero().extend(0.0);
-            if laser.fit_m > 0.0 && !laser.legs {
+            let centre = if laser.fit_m > 0.0 && !laser.legs {
                 let start = mean + away * laser.fit_m;
                 if laser.fit_gaps {
-                    fit_gaps(laser, &c, start, o, ranges)
+                    fit_gaps(laser, laser.fit_m, &c, start, o, ranges)
                 } else {
                     fit_circle(&c, start, laser.fit_m, o)
                 }
             } else {
                 mean + away * push
-            }
+            };
+            (centre, laser.sigma_m)
         })
         .collect()
 }
@@ -276,12 +306,13 @@ fn fit_circle(points: &[DVec3], start: DVec3, radius: f64, o: DVec3) -> DVec3 {
     }
 }
 
-/// The centre of the circle of `laser.fit_m` through `points` that keeps out
+/// The centre of the circle of `radius` through `points` that keeps out
 /// of the beams that went further than it (Gauss-Newton from `start`, which
 /// it is held to loosely, for the few points of a narrow cluster leave the
 /// side open). A beam stopped nearer, by a corner, says nothing.
-fn fit_gaps(
+pub(crate) fn fit_gaps(
     laser: &Laser,
+    radius: f64,
     points: &[DVec3],
     start: DVec3,
     o: DVec3,
@@ -289,7 +320,6 @@ fn fit_gaps(
 ) -> DVec3 {
     const POINT_M: f64 = 0.02;
     const HELD_M: f64 = 0.15;
-    let radius = laser.fit_m;
     let mut c = start;
     for _ in 0..15 {
         // The normal equations of the pull to `start`, the points and the
@@ -369,6 +399,7 @@ pub(crate) fn hits(
 
 /// The laser, detector and tracker of one crossing.
 pub(crate) struct Senses {
+    kind: legs::Kind,
     laser: Laser,
     tracker: Cartesian3DTracker,
     /// The people of the last scan, to know which way they walk (legs).
@@ -395,6 +426,7 @@ impl Senses {
     pub(crate) fn with_tracker(laser: Laser, config: Cartesian3DTrackerConfig) -> Self {
         Self {
             laser,
+            kind: legs::Kind::default(),
             last: Vec::new(),
             tracker: Cartesian3DTracker::new(config).expect("tracker"),
             sequence: 0,
@@ -434,25 +466,37 @@ impl Senses {
     /// One scan's (range, walls-only range) per beam, from `o` at `t`,
     /// through the detector into the tracker.
     pub(crate) fn observe(&mut self, o: DVec3, ranges: &[(f64, f64)], t: f64) {
-        let laser = self.laser;
-        self.track(detect(&laser, o, ranges), t);
+        let clusters = foreground(&self.laser, o, ranges);
+        if self.laser.find_shins {
+            self.laser.shins = self.kind.told(&self.laser, &clusters, o, ranges);
+        }
+        let found = detect_in(&self.laser, clusters, o, ranges);
+        self.track_each(found, t);
     }
 
     /// People found some other way at `t`, into the tracker.
     pub(crate) fn track(&mut self, detections: Vec<DVec3>, t: f64) {
-        self.detections = detections;
-        let var = self.laser.sigma_m * self.laser.sigma_m;
+        let sigma = self.laser.sigma_m;
+        self.track_each(detections.into_iter().map(|d| (d, sigma)).collect(), t);
+    }
+
+    /// The same, each with how far off it is taken to be (m).
+    fn track_each(&mut self, found: Vec<(DVec3, f64)>, t: f64) {
+        self.detections = found.iter().map(|f| f.0).collect();
         let batch = ObservationBatch3D {
             sensor_id: SensorId::new(0),
             sequence: self.sequence,
             timestamp: Timestamp::from_nanos((t * 1e9).round() as i64),
             frame_id: FrameId::new("world"),
-            observations: self
-                .detections
+            observations: found
                 .iter()
-                .map(|d| Position3DObservation {
+                .map(|(d, sigma)| Position3DObservation {
                     position: Vector3::new(d.x, d.y, 0.0),
-                    covariance: Matrix3::from_diagonal(&Vector3::new(var, var, 1e-4)),
+                    covariance: Matrix3::from_diagonal(&Vector3::new(
+                        sigma * sigma,
+                        sigma * sigma,
+                        1e-4,
+                    )),
                     class_label: None,
                     appearance: None,
                     score: Some(0.9),
@@ -612,6 +656,8 @@ mod tests {
             legs: false,
             fit_m: 0.2,
             fit_gaps: true,
+            shins: false,
+            find_shins: false,
             sigma_m: 0.05,
         };
         let c = DVec3::new(2.0, 0.0, 0.0);
@@ -632,7 +678,7 @@ mod tests {
         let off = |laser: &Laser| {
             let found = detect(laser, DVec3::ZERO, &ranges);
             assert_eq!(found.len(), 1);
-            found[0].distance(c)
+            found[0].0.distance(c)
         };
         let (gaps, plain) = (
             off(&laser),
