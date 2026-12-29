@@ -418,6 +418,7 @@ fn run(
         noise_m: 0.02,
         legs: false,
         fit_m: PERSON_R,
+        fit_gaps: false,
         sigma_m: 0.1,
     };
     let planner = TerrainSpaceTimeAstar {

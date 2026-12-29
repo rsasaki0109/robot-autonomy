@@ -57,6 +57,9 @@ pub(crate) struct Laser {
     /// radius (m) that best fits their cluster's points, instead of the
     /// points' mean pushed a fixed way from the robot.
     pub(crate) fit_m: f64,
+    /// With `fit_m`: the circle also keeps out of the beams that went by,
+    /// so someone half out from behind a corner is not taken to end there.
+    pub(crate) fit_gaps: bool,
     /// How far off a detection is taken to be (m, standard deviation).
     pub(crate) sigma_m: f64,
 }
@@ -69,6 +72,7 @@ impl Laser {
             noise_m: env_f("SENSE_NOISE_M", 0.02),
             legs: env_f("SENSE_LEGS", 0.0) > 0.0,
             fit_m: env_f("SENSE_FIT_M", 0.0),
+            fit_gaps: env_f("SENSE_FIT_GAPS", 0.0) > 0.0,
             sigma_m: env_f("SENSE_SIGMA_M", 0.1),
         }
     }
@@ -228,7 +232,12 @@ pub(crate) fn detect(laser: &Laser, o: DVec3, ranges: &[(f64, f64)]) -> Vec<DVec
             let mean = c.iter().copied().sum::<DVec3>() / c.len() as f64;
             let away = (mean - o).truncate().normalize_or_zero().extend(0.0);
             if laser.fit_m > 0.0 && !laser.legs {
-                fit_circle(&c, mean + away * laser.fit_m, laser.fit_m, o)
+                let start = mean + away * laser.fit_m;
+                if laser.fit_gaps {
+                    fit_gaps(laser, &c, start, o, ranges)
+                } else {
+                    fit_circle(&c, start, laser.fit_m, o)
+                }
             } else {
                 mean + away * push
             }
@@ -261,6 +270,59 @@ fn fit_circle(points: &[DVec3], start: DVec3, radius: f64, o: DVec3) -> DVec3 {
     // A fit that comes nearer than the points, or more than a radius
     // beyond them, is no fit (too few points or too straight a cluster).
     if (0.0..=radius).contains(&beyond) {
+        c
+    } else {
+        start
+    }
+}
+
+/// The centre of the circle of `laser.fit_m` through `points` that keeps out
+/// of the beams that went further than it (Gauss-Newton from `start`, which
+/// it is held to loosely, for the few points of a narrow cluster leave the
+/// side open). A beam stopped nearer, by a corner, says nothing.
+fn fit_gaps(
+    laser: &Laser,
+    points: &[DVec3],
+    start: DVec3,
+    o: DVec3,
+    ranges: &[(f64, f64)],
+) -> DVec3 {
+    const POINT_M: f64 = 0.02;
+    const HELD_M: f64 = 0.15;
+    let radius = laser.fit_m;
+    let mut c = start;
+    for _ in 0..15 {
+        // The normal equations of the pull to `start`, the points and the
+        // beams the circle is in the way of.
+        let w0 = (POINT_M / HELD_M).powi(2);
+        let (mut xx, mut xy, mut yy) = (w0, 0.0, w0);
+        let mut to = (c - start).truncate() * w0;
+        let mut add = |from: DVec3| {
+            let d = (c - from).truncate();
+            let (n, off) = (d.normalize_or_zero(), d.length() - radius);
+            xx += n.x * n.x;
+            xy += n.x * n.y;
+            yy += n.y * n.y;
+            to += n * off;
+        };
+        points.iter().for_each(|p| add(*p));
+        for (k, &(range, _)) in ranges.iter().enumerate() {
+            let a = laser.angle(k);
+            let u = DVec3::new(a.cos(), a.sin(), 0.0);
+            let along = u.dot(c - o);
+            let nearest = o + u * along;
+            if along > 0.0 && range > along && nearest.distance(c) < radius {
+                add(nearest);
+            }
+        }
+        let det = xx * yy - xy * xy;
+        let step = glam::DVec2::new(yy * to.x - xy * to.y, xx * to.y - xy * to.x) / det;
+        c -= step.clamp_length_max(0.1).extend(0.0);
+        if step.length() < 1e-4 {
+            break;
+        }
+    }
+    if c.distance(start) < 1.5 * radius {
         c
     } else {
         start
@@ -538,5 +600,48 @@ mod tests {
         // The points' mean pushed 0.2 m from the robot is 0.046 m off.
         let old = (mean + away * 0.2).distance(c);
         assert!(old > 0.04, "{old}");
+    }
+
+    #[test]
+    fn a_body_half_out_from_behind_a_corner_is_where_it_is() {
+        // A 0.2 m body at (2, 0), its lower part behind a corner 1 m away.
+        let laser = Laser {
+            beams: 360,
+            range_m: 8.0,
+            noise_m: 0.0,
+            legs: false,
+            fit_m: 0.2,
+            fit_gaps: true,
+            sigma_m: 0.05,
+        };
+        let c = DVec3::new(2.0, 0.0, 0.0);
+        let ranges: Vec<(f64, f64)> = (0..laser.beams)
+            .map(|k| {
+                let a = laser.angle(k);
+                if (-0.5..0.05).contains(&a) {
+                    return (1.0, 1.0);
+                }
+                let disc = 0.04 - (2.0 * a.sin()).powi(2);
+                if disc > 0.0 && a.cos() > 0.0 {
+                    (2.0 * a.cos() - disc.sqrt(), 6.0)
+                } else {
+                    (6.0, 6.0)
+                }
+            })
+            .collect();
+        let off = |laser: &Laser| {
+            let found = detect(laser, DVec3::ZERO, &ranges);
+            assert_eq!(found.len(), 1);
+            found[0].distance(c)
+        };
+        let (gaps, plain) = (
+            off(&laser),
+            off(&Laser {
+                fit_gaps: false,
+                ..laser
+            }),
+        );
+        assert!(gaps < 0.03, "{gaps}");
+        assert!(plain > 0.08, "{plain}");
     }
 }

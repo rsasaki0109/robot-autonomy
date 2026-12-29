@@ -134,7 +134,9 @@
 //!   again); `--fit-radius
 //!   M` (0: off; a person on a scan is the centre of the circle of radius
 //!   M best through their points, not their mean pushed 0.2 m from the
-//!   robot: `support/sense.rs`); `--det-sigma M` (0.1: how far off the tracker
+//!   robot: `support/sense.rs`); `--fit-gaps` (with it: the circle also keeps
+//!   out of the beams that went by, so someone half out from behind a corner
+//!   is where they are, and as quick); `--det-sigma M` (0.1: how far off the tracker
 //!   takes a detection to be; less has a new track's velocity right sooner); `--footprint '[[x, y], ...]'` (Nav2's
 //!   `footprint`: the robot's outline in its own frame, checked at each
 //!   move's heading; a `{"footprint": [[x, y], ...]}` line changes it while
@@ -419,8 +421,7 @@ struct Options {
     step_aside: Option<StepAside>,
     /// How near a wall ahead of them (m, from their centre) people turn.
     turn_at_walls: Option<Vec<f64>>,
-    fit_radius: f64,
-    det_sigma: f64,
+    laser: Laser,
     footprint: Option<Footprint>,
     give_way_memory: Option<std::path::PathBuf>,
     blind: Blind,
@@ -538,8 +539,12 @@ impl Options {
                 .iter()
                 .any(|a| a == "--turn-at-walls")
                 .then(|| turn::reaches(flag("--turn-m", 0.55), flag("--turn-spread", 0.0))),
-            fit_radius: flag("--fit-radius", 0.0),
-            det_sigma: flag("--det-sigma", 0.1),
+            laser: Laser {
+                fit_m: flag("--fit-radius", 0.0),
+                fit_gaps: args.iter().any(|a| a == "--fit-gaps"),
+                sigma_m: flag("--det-sigma", 0.1),
+                ..LASER
+            },
             footprint: value("--footprint")
                 .map(|s| Footprint::parse(s).expect("--footprint '[[x, y], ...]'")),
             give_way_memory: args
@@ -1103,6 +1108,7 @@ const LASER: Laser = Laser {
     noise_m: 0.0,
     legs: false,
     fit_m: 0.0,
+    fit_gaps: false,
     sigma_m: 0.1,
 };
 
@@ -1165,19 +1171,13 @@ fn main() {
         learn_give_way,
         give_way_search,
         turn_at_walls,
-        fit_radius,
-        det_sigma,
+        laser,
         mut footprint,
         give_way_memory,
         blind,
         detect,
         ..
     } = options;
-    let laser = Laser {
-        fit_m: fit_radius,
-        sigma_m: det_sigma,
-        ..LASER
-    };
     let mut senses = Senses::with_tracker(laser, tracker_config(gate, accel, confirm, lost_s));
     let config = forecast_config(person_radius, sigma_growth, velocity_sigma);
     let (mut map, mut goal): (Option<Map>, Option<Goal>) = (None, None);
