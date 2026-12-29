@@ -1077,11 +1077,19 @@ People here are discs of just the radius fitted; people with legs are not tried.
 --fit-gaps in Gazebo, localise:=true, starts 1-32, the two in turn (rule set before: not surely more legs touched). Met, and
 better: the default from here on (tb3_brain.launch.py, params.rs).
                   there     legs touched        touching   tipped   median of a round   MB (own)   cpu
-  without         160/160   26 of 160           22.6 s     3/32     59.2 s              33-53      5-12 %
-  --fit-gaps      160/160   12 of 160           8.8 s      1/32     54.1 s              30-47      5-10 %
-  p                         0.023               0.049      0.62     0.021 (time)
+  without         160/160   26 of 160           22.6 s     2/32     59.2 s              33-53      5-12 %
+  --fit-gaps      160/160   12 of 160           8.8 s      0/32     54.1 s              30-47      5-10 %
+  p                         0.023               0.049               0.021 (time)
 Light simulator, people who give way 1.5 m, starts 12000-12063: 320/320 there, none touched, 53.1 s.
 People as two legs (a check of the detector alone: 0.06 m legs, walking, 600 scans in the open and 600 half behind an
 edge): no better for it, no worse to speak of; off by 0.12 m for 0.13 in the open, 0.17 for 0.18 half hidden, but there it
 moves 0.15 m a scan for 0.12 (medians). Either way two legs are often taken for two people (434 of 600 in the open): the
 brain's detector is made for bodies, not legs.
+(Tipped: over 60 degrees, as above; over 20 degrees 3 and 1. In the 5 / 10 scans a second table it is over 20.)
+The new defaults: no people, 3 runs: 47 47 52 s, none touched. People who give way 1.5 m, 3 runs: 52 57 60 s, none touched.
+Corridor, 24 runs each (1-12 one after the other, 13-24 in turn; looked at after 12 with it, whose median, 116 s, was worse
+than the 91 s of earlier runs, so run without it too and both on to 24):
+                  there     lost    tipped    legs touching          median   mean
+  without         119/120   1/24    3/24      97 of 120 (109.4 s)    92 s     108 s
+  --fit-gaps      120/120   0/24    1/24      96 of 120 (104.8 s)    114 s    105 s
+  p                                 0.61      1.0  (0.81)                     0.85

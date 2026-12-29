@@ -106,10 +106,10 @@ Where it is not ahead: nothing has run on a real robot yet. In CrowdBot's
 dense market it is not significantly better than a Nav2-style navigator
 (31.5 % against 35.9 % of crossings with a contact, at 0.5 m/s), and it
 still touches people who walk on regardless: in Nav2's own Gazebo world on
-28 of 160 legs (Nav2 55 of 156), and in a corridor one person fills, on 48
-of 60. It is level with Nav2 on time there, not ahead: 58 s for five goals
-against 59 s in the runs where Nav2 reaches all five (this reaches all 160
-goals of 32 runs, Nav2 120), and where people give way 57 s against 55 s
+12 of 160 legs (Nav2 55 of 156), and in a corridor one person fills, on 96
+of 120. Five goals there take it 54 s (median of 32 runs, all 160 goals
+reached; Nav2 59 s in the 19 runs where it reaches all five, 120 goals in
+all), but where people give way 57 s against Nav2's 55 s
 ([below](#touching-people-less)).
 
 ## What a costmap navigator cannot do
@@ -1176,7 +1176,9 @@ touched against 164 (paired, p = 0.0008), 54 s a run against 57 s
 | this brain before | 160/160 | 2/32 | 2 | 36 of 160 (41.4 s) | 57 s | |
 | with those three | **160/160** | **0/32** | 1 | 28 of 160 (21.8 s) | 58 s | 58 s |
 | quicker planner (below) | **160/160** | 0/32 at the goals | 2 | 27 of 160 (25.5 s) | 58 s | |
-| this brain now (lighter ROS 2 node) | **160/160** | 0/32 at the goals | 1 | **28 of 160 (23.5 s)** | 58 s | |
+| lighter ROS 2 node | **160/160** | 0/32 at the goals | 1 | 28 of 160 (23.5 s) | 58 s | |
+| the same, run again beside the next | **160/160** | 0/32 at the goals | 2 | 26 of 160 (22.6 s) | 59 s | |
+| **this brain now** (`--fit-gaps`) | **160/160** | 0/32 at the goals | 0 | **12 of 160 (8.8 s)** | **54 s** | |
 
 Against Nav2 it touches on fewer legs (p = 0.004). Against before the gain
 is not certain in Gazebo (p = 0.37 for legs, 0.11 for seconds): 15 to 8
@@ -1184,6 +1186,22 @@ legs on the first 16 starts, 21 to 20 on the new ones. Where people give
 way: 50, 57 and 69 s, no one touched; with no one 47-48 s; in the corridor
 48 of 60 legs, as before, 60 of 60 goals, 91 s, 2 of 12 tipped over, 1
 lost.
+
+**Where someone half in sight is.** What was left was mostly the velocity of
+someone who has just come out from behind a pillar, wrong for most of a
+second: told that right, the light simulator's robot touched someone on 9 of
+160 legs, not 33. The circle was fitted to the points in sight alone, so
+someone half out was put where that half was, and as more of them came out
+their speed was taken for low. `--fit-gaps`, now a default, also keeps the
+circle out of the beams that went by. On recorded scans 32 % of people are
+untracked or over 0.4 m/s wrong at their second scan, not 64 %. In the light
+simulator, on 384 new starts, 135 of 1920 legs touched against 233
+(p < 0.001), 53 s against 56 s (p = 0.013); in Gazebo, 32 starts in turn, 12
+of 160 against 26 (p = 0.02) and quicker (p = 0.02). With people who give way
+or no one, none touched, as before; in the corridor no difference (24 runs
+each: 96 and 97 of 120 legs, p = 1.0; time p = 0.85). The people there are
+round, as the fit takes them to be; seen as two legs they are no better
+placed for it, and often taken for two people.
 
 **The same for less processor time.** That cost processor time, so the
 planner now drops a move that cannot better what it has before working out
@@ -1303,9 +1321,7 @@ no faster; it stays off by default (`results/tb3_people_compare.txt`). Nor does
 `--restart 4` (someone who has just stopped may set off again) surely keep it
 off people here, as it did on the live demo's stairs: among people who rest
 at the end of their lane 277 of 1920 legs touched someone, 292 without.
-What makes it touch people there is the velocity of someone who has just
-come into sight, wrong for most of a second: told that right, it touched
-someone on 9 of 160 legs, not 33. Guessing it from the ways people have
+Guessing how someone who has just come into sight walks from the ways people have
 walked there, and remembering who went out of sight (`--learn-ways 3
 --remember 4`), did not help surely (213 of 1920 legs, 220 without) and was
 5 % slower; both stay off.
