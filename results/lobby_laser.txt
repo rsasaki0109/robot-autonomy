@@ -1,3 +1,6 @@
+People walk on two legs before the demo's laser since 29 December 2026 (laser_elsewhere.txt, with every run): on its own laser it touched
+someone in 6 of 300 starts, by 0.29 m at most, 18.8 s. What follows is with round bodies.
+
 Measured again on 28 December 2026, after two faults of the demo were put right (laser_elsewhere.txt, with every run): on its own laser it
 touched someone in 2 of 300 starts, by 0.31 m at most (1 of the 100 below, 17.9 s); where they are now, 84 of 100, 16.3 s; told, none of
 100, 16.1 s. What follows is from before.
