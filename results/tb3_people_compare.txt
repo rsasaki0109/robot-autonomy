@@ -1121,3 +1121,5 @@ surely more legs touched). Met, and better: the default from here on (tb3_brain.
   p                         0.002               0.007                                                   0.37
 The goals not reached (start 14 without, 19 with) were in runs where the robot had tipped over.
 Nav2 among people on two legs has not been measured.
+The new defaults: no people, 3 runs: 47 47 49 s, none touched. People on two legs who give way 1.5 m, 3 runs: 53 54 55 s, none
+touched. 30/30 goals there.
