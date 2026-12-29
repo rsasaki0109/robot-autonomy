@@ -1150,3 +1150,23 @@ All three on new starts 15000-15191 (rule set before: kept if surely fewer, p < 
   why is not known; run again in parts of 16 starts it went through.)
 A walking leg stands still or goes at twice the walk, so two or three scans 0.2 s apart hardly say how fast its person goes; a
 fit of walks at 0.6-1.2 m/s to the same scans did no better (63 % and 46 % at the 2nd and 3rd).
+
+Being ready for people behind pillars, instead (light simulator, --shins, starts 14000-14127, legs touching a person of 640):
+                                                   touched          a run    p (touched, time)
+  the default                                      98               54.5 s
+  --blind-speed 0.8 --blind-run 1 --blind-range 1.5
+    --blind-p 0.5                                  101              58.6 s   0.86  <0.001
+    --blind-p 0.15                                 85               56.9 s   0.23   0.07
+  --remember 4                                     87               54.4 s   0.37   0.98
+  --blind-slow                                     114              65.4 s   0.23  <0.001
+  --clearance 0.2                                  89               53.8 s   0.46   0.59
+Someone just come into sight has a velocity hardly known, and is forecast as if it were. --velocity-sigma has the forecast spread
+as fast as it is unsure, up to so much; that touches more, not less (likely: spread thin, a person is under the 5 % of risk a
+plan may take anywhere). Nor does a lower limit (risk_threshold in nav_brain.rs) mend it:
+  --velocity-sigma 0.3 / 0.6 / 1.0                 148 / 198 / 195  50.8 / 49.4 / 50.9 s   all <0.001 (touched)
+  limit 2 % / 1 %                                  78 / 115         52.7 / 53.5 s          0.10 / 0.18
+  --velocity-sigma 0.3, limit 2 % / 1 %            144 / 127        50.3 / 48.3 s          <0.001 / 0.03
+  --velocity-sigma 0.6, limit 1 %                  201              49.7 s                 <0.001
+On new starts 16000-16383 (rule set before: on to Gazebo if surely fewer, p < 0.025 as two are tried, and at most 5 % slower; no
+further tries), of 1920:
+  the default 278, 55.3 s; limit 2 % 267, p 0.62, 55.0 s; with --clearance 0.2 too 302, p 0.28, 55.4 s: not met. Nothing changed.
