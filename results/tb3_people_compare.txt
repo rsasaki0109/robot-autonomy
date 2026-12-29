@@ -1170,3 +1170,27 @@ plan may take anywhere). Nor does a lower limit (risk_threshold in nav_brain.rs)
 On new starts 16000-16383 (rule set before: on to Gazebo if surely fewer, p < 0.025 as two are tried, and at most 5 % slower; no
 further tries), of 1920:
   the default 278, 55.3 s; limit 2 % 267, p 0.62, 55.0 s; with --clearance 0.2 too 302, p 0.28, 55.4 s: not met. Nothing changed.
+
+The same misjudgement as in the web demo (both legs side by side taken for one round body)? legs.rs mended: a body must be round to
+3 cm and wider than 0.28 m, clusters are cut where the range jumps, 3 points at least. In the node it never showed: in 16 recorded
+runs it did not once go back from legs to bodies. And the tracker's gate: when a second leg comes into sight its person's place
+jumps, at times past 0.5 m, and a new track is born.
+Trial (light simulator, --shins, starts 16000-16095, legs touching a person of 480):
+  as it was 80; legs.rs mended 71; with it --gate 0.8 71; births 0.5 m clear of tracks 68, after 3 scans 62; both 74.
+Deciding run, starts 17000+ (rules set before: legs.rs unless surely worse for either kind of people; --gate 0.8 if surely fewer
+legs touched among people on two legs, at most 5 % slower, and round people not surely more; then Gazebo, unless surely more):
+                          two legs: touched of 1920   there   a run            round: touched of 1280   a run
+  as it was               307                         1918    54.4 s           107                     55.4 s
+  legs.rs mended          291   p 0.41                1914    55.1 s           95   p 0.22             55.1 s
+  and --gate 0.8          249   p 0.004               1920    54.4 s           95   p 0.37             53.9 s
+Gazebo, people on two legs (TB3_SHINS=1), localise:=true, starts 1-32, the two in turn:
+                          there     legs touched     touching   tipped   a round: median   mean     MB (own)   cpu
+  as it was               156/160   23 of 160        143.5 s    1/32     54.6 s            79.1 s   33-48      5-16 %
+  both                    157/160   22 of 160        22.6 s     2/32     56.1 s            79.3 s   22-50      3-7 %
+  p                       1.0       1.0              0.69                                  0.97
+No difference there; met, so both are in the defaults (tb3_brain.launch.py, params.rs). The goals missed are one run each, tipped
+over (start 11 as it was, whose fifth leg was not run and which makes 125 s of the touching; start 10 with both).
+Against Nav2's runs above (same starts, not in turn): touched 22 and 55, p 0.003; really there 157 and 135, p 0.02; mean time
+p 0.37; on the 23 starts where Nav2 was at every goal, medians 56.3 s and 59.2 s.
+The new defaults: no people, 3 runs: 48 48 49 s, none touched. People on two legs who give way 1.5 m, 3 runs: 59 44 57 s, none
+touched. 30/30 goals there. Round people were not run again in Gazebo (their 12 of 160 is from before --find-shins).

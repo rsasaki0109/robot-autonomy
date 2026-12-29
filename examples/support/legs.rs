@@ -17,11 +17,44 @@ const LEG_M: f64 = 0.06;
 const JUMP_M: f64 = 0.1;
 /// Wider than this is both legs side by side, or no leg (m).
 const WIDE_M: f64 = 0.17;
+/// Wider than this is a body (m), if it is as round as one, to so much (m).
+const BODY_WIDE_M: f64 = 0.28;
+const ROUND_M: f64 = 0.03;
 /// The furthest apart someone's legs are (m).
 const STEP_M: f64 = 0.55;
 /// How far off the middle of two legs is, and someone of whom one shows (m).
 const PAIR_SIGMA_M: f64 = 0.04;
 const ALONE_SIGMA_M: f64 = 0.3;
+
+fn width(piece: &[DVec3]) -> f64 {
+    piece[0].distance(piece[piece.len() - 1])
+}
+
+/// The clusters, cut where the range jumps.
+fn pieces(clusters: &[Vec<DVec3>]) -> impl Iterator<Item = &[DVec3]> {
+    clusters
+        .iter()
+        .flat_map(|c| c.chunk_by(|a, b| a.distance(*b) < JUMP_M))
+}
+
+/// The mean of a piece, and which way is away from the laser there.
+fn mean_away(piece: &[DVec3], o: DVec3) -> (DVec3, DVec3) {
+    let mean = piece.iter().copied().sum::<DVec3>() / piece.len() as f64;
+    (mean, (mean - o).truncate().normalize_or_zero().extend(0.0))
+}
+
+/// Whether a piece of a scan is a body's near side. Both legs beside each
+/// other may be as wide, but not as round.
+fn body(laser: &Laser, piece: &[DVec3], o: DVec3, ranges: &[(f64, f64)]) -> bool {
+    if width(piece) <= BODY_WIDE_M {
+        return false;
+    }
+    let (mean, away) = mean_away(piece, o);
+    let start = mean + away * laser.fit_m;
+    let c = fit_gaps(laser, laser.fit_m, piece, start, o, ranges);
+    let off = |p: &DVec3| (p.distance(c) - laser.fit_m).powi(2);
+    piece.iter().map(off).sum::<f64>() < ROUND_M * ROUND_M * piece.len() as f64
+}
 
 /// People, and how far off each is taken to be (m, standard deviation), from
 /// the scan's foreground `clusters`.
@@ -33,13 +66,9 @@ pub(crate) fn people(
 ) -> Vec<(DVec3, f64)> {
     let mut found = Vec::new();
     let mut legs: Vec<DVec3> = Vec::new();
-    for piece in clusters
-        .iter()
-        .flat_map(|c| c.chunk_by(|a, b| a.distance(*b) < JUMP_M))
-    {
-        let mean = piece.iter().copied().sum::<DVec3>() / piece.len() as f64;
-        let away = (mean - o).truncate().normalize_or_zero().extend(0.0);
-        if piece[0].distance(piece[piece.len() - 1]) > WIDE_M {
+    for piece in pieces(clusters) {
+        let (mean, away) = mean_away(piece, o);
+        if width(piece) > WIDE_M {
             found.push((mean + away * LEG_M, PAIR_SIGMA_M));
         } else {
             let start = mean + away * LEG_M * 0.8;
@@ -74,11 +103,11 @@ pub(crate) struct Kind {
 
 impl Kind {
     /// How far ahead one must be to be taken for it, and may ever be.
-    const SURE: i32 = 6;
+    const SURE: i32 = 3;
     const MOST: i32 = 30;
 
     /// Counts the pieces of a scan that show whole, near enough to tell:
-    /// a leg is narrow, a body is not. True: legs.
+    /// a leg is narrow, a body wide and round. True: legs.
     pub(crate) fn told(
         &mut self,
         laser: &Laser,
@@ -87,21 +116,20 @@ impl Kind {
         ranges: &[(f64, f64)],
     ) -> bool {
         let n = ranges.len();
-        for c in clusters.iter().filter(|c| c.len() >= 4) {
+        for c in pieces(clusters).filter(|c| c.len() >= 3) {
             let (first, last) = (c[0], c[c.len() - 1]);
             // The beams to either side go on behind it: nothing hides it.
             let beam = |p: DVec3| {
                 let a = (p - o).y.atan2((p - o).x);
                 ((a - laser.angle(0)) / (laser.angle(1) - laser.angle(0))).round() as usize % n
             };
-            let far = |k: usize, p: DVec3| ranges[k].0 > p.distance(o) + 0.3;
+            let far = |k: usize, p: DVec3| ranges[k].0 > p.distance(o) + JUMP_M;
             if !far((beam(first) + n - 1) % n, first) || !far((beam(last) + 1) % n, last) {
                 continue;
             }
-            let width = first.distance(last);
-            if width < WIDE_M {
+            if width(c) < WIDE_M {
                 self.lead += 1;
-            } else if width > 0.28 {
+            } else if body(laser, c, o, ranges) {
                 self.lead -= 1;
             }
         }
@@ -159,6 +187,25 @@ mod tests {
         let found = &senses.detections;
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(found[0].distance(DVec3::new(1.55, 0.0, 0.0)) < 0.03);
+    }
+
+    #[test]
+    fn legs_side_by_side_are_no_body() {
+        let round = |circles: &[(f64, f64, f64)]| {
+            let (laser, ranges) = (laser(), scan(&laser(), circles));
+            let near = |k: &usize| ranges[*k].0 < 6.0;
+            let point = |k: usize| {
+                let (s, c) = laser.angle(k).sin_cos();
+                DVec3::new(ranges[k].0 * c, ranges[k].0 * s, 0.0)
+            };
+            let piece: Vec<_> = (0..laser.beams).filter(near).map(point).collect();
+            assert!(width(&piece) > BODY_WIDE_M);
+            body(&laser, &piece, DVec3::ZERO, &ranges)
+        };
+        assert!(round(&[(1.5, 0.0, 0.2)]));
+        // Two people's, one behind the other two.
+        let legs = [(1.45, 0.11, 0.06), (1.51, 0.0, 0.06), (1.45, -0.11, 0.06)];
+        assert!(!round(&legs));
     }
 
     #[test]

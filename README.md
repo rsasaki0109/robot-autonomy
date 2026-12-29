@@ -1212,21 +1212,32 @@ with people on two legs (`TB3_SHINS=1`), 32 starts in turn:
 |---|---:|---:|---:|---:|
 | Nav2 (as it ships) | 135/160 | 4 | 55 of 160 (274.3 s) | 62 s |
 | this brain without | 158/160 | 5 | 51 of 160 (45.5 s) | 69 s |
-| **this brain now** (`--find-shins`) | 159/160 | 3 | **24 of 160 (19.4 s)** | **55 s** |
+| with `--find-shins` | 159/160 | 3 | 24 of 160 (19.4 s) | 55 s |
+| **this brain now** (tracks held further) | 157/160 | 2 | **22 of 160 (22.6 s)** | **56 s** |
 
-Fewer legs touched for sure (p = 0.002); the mean time, 64 s against 83 s,
-is not (p = 0.37: a few long runs make most of it). In the light simulator,
+With `--find-shins`, fewer legs touched for sure (p = 0.002); the mean time,
+64 s against 83 s, is not (p = 0.37: a few long runs make most of it). In the light simulator,
 on 192 starts, 147 of 960 against 337 (p < 0.001) and 55 s against 62 s
 (p < 0.001); with round people no difference (80 and 82). People on two legs
 are still touched more often than round ones. The legs are a simple model of
 walking, not recorded people.
 
-Nav2 was run on the same starts afterwards, not in turn. Against it: fewer
-legs touched (p = 0.002), more goals really reached (p = 0.006), and the time
-not surely shorter (means 64 s and 113 s, p = 0.09). Where Nav2 did reach
-every goal, 23 of the 32 starts, it took 59 s and this brain 57 s. Nav2 said
+When someone's second leg comes into view, where they seem to be jumps, and
+the tracker at times took them for someone new. It now holds on to a track up
+to 0.8 m off, not 0.5 m (`--gate 0.8`), and both legs side by side are no
+longer taken for a round body. In the light simulator, on 384 new starts,
+249 of 1920 legs touched against 307 (p = 0.004), in the same 54 s; round
+people no more often (95 and 107 of 1280, p = 0.37). In Gazebo, 32 starts in
+turn with the brain before it, no difference: 22 of 160 against 23 (p = 1.0),
+157 goals against 156. Its three goals missed are one run, tipped over.
+Round people were not run again in Gazebo.
+
+Nav2 was run on the same starts, but not in turn. Against it, this brain now:
+fewer legs touched (p = 0.003), more goals really reached (p = 0.02), and the
+time not surely shorter (means 79 s and 113 s, p = 0.37). Where Nav2 did reach
+every goal, 23 of the 32 starts, it took 59 s and this brain 56 s. Nav2 said
 it had arrived at 141 goals; at 6 of those it was over 0.35 m off. All of
-navigation and localisation held 221-243 MB with Nav2, 35-53 MB with this
+navigation and localisation held 221-243 MB with Nav2, 22-50 MB with this
 brain.
 
 **The same for less processor time.** That cost processor time, so the

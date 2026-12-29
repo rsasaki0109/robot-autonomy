@@ -173,7 +173,7 @@ fn usual_args(radius: f64, how: &Follow, accel: f64) -> String {
     let (v, w) = (how.max_speed, how.max_turn);
     let back = if how.reverse { v } else { 0.0 };
     format!(
-        "--radius {radius} --speed {v} --cell 0.1 --gate 0.5 --accel {accel} --confirm 1 --wall-margin 0.25 \
+        "--radius {radius} --speed {v} --cell 0.1 --gate 0.8 --accel {accel} --confirm 1 --wall-margin 0.25 \
          --plan-budget-ms 100 --expansions 400000 --sigma-growth 0.05 --response 0.3 \
          --limits {v},0,{back},{w} --turn-at-walls --horizon 20 --blind-lanes \
          --fit-radius 0.2 --fit-gaps --find-shins --det-sigma 0.03 --turn-spread 0.3"
