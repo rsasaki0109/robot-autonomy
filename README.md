@@ -1200,8 +1200,25 @@ simulator, on 384 new starts, 135 of 1920 legs touched against 233
 of 160 against 26 (p = 0.02) and quicker (p = 0.02). With people who give way
 or no one, none touched, as before; in the corridor no difference (24 runs
 each: 96 and 97 of 120 legs, p = 1.0; time p = 0.85). The people there are
-round, as the fit takes them to be; seen as two legs they are no better
-placed for it, and often taken for two people.
+round, as the fit takes them to be; for people on two legs, see next.
+
+**People on two legs.** A laser as low as the TurtleBot3's meets shins, not
+bodies, and two legs were often taken for two people. `--find-shins`, now a
+default, takes legs in pairs for one person, and finds out by itself, from
+the width of what it sees whole, whether it meets legs or bodies. In Gazebo
+with people on two legs (`TB3_SHINS=1`), 32 starts in turn:
+
+| people on two legs, 32 starts, 5 goals each | goals really reached | tipped over | legs touching (time) | median time |
+|---|---:|---:|---:|---:|
+| without | 158/160 | 5 | 51 of 160 (45.5 s) | 69 s |
+| **`--find-shins`** | 159/160 | 3 | **24 of 160 (19.4 s)** | **55 s** |
+
+Fewer legs touched for sure (p = 0.002); the mean time, 64 s against 83 s,
+is not (p = 0.37: a few long runs make most of it). In the light simulator,
+on 192 starts, 147 of 960 against 337 (p < 0.001) and 55 s against 62 s
+(p < 0.001); with round people no difference (80 and 82). People on two legs
+are still touched more often than round ones. The legs are a simple model of
+walking, not recorded people, and Nav2 has not been run among them.
 
 **The same for less processor time.** That cost processor time, so the
 planner now drops a move that cannot better what it has before working out

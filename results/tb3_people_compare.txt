@@ -1112,3 +1112,12 @@ Light simulator, starts 13000-13191 (rule set before: default if surely fewer le
              --find-shins      147  p <0.001    0.56 s   54.5 s  p <0.001     met
   round      as it was         82               0.24 s   52.5 s
              --find-shins      80   p 0.89      0.23 s   53.4 s  p 0.46       met
+
+--find-shins in Gazebo, people on two legs (TB3_SHINS=1), localise:=true, starts 1-32, the two in turn (rule set before: not
+surely more legs touched). Met, and better: the default from here on (tb3_brain.launch.py, params.rs).
+                  there     legs touched        touching   tipped (over 60 degrees)   a round: median   mean     MB (own)   cpu
+  without         158/160   51 of 160           45.5 s     5/32                       68.6 s            83.1 s   33-59      7-12 %
+  --find-shins    159/160   24 of 160           19.4 s     3/32                       55.1 s            64.1 s   35-53      5-9 %
+  p                         0.002               0.007                                                   0.37
+The goals not reached (start 14 without, 19 with) were in runs where the robot had tipped over.
+Nav2 among people on two legs has not been measured.
