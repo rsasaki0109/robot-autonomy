@@ -1058,3 +1058,18 @@ Start 9 at 5 a second: a person tipped the robot onto its back on the first leg;
 given up at 240 s each and the run then stopped at its 600 s, three legs not driven. Tipped = tilted over 20 degrees.
 Start 10 at 5 a second did not come up (that stop was still clearing away) and was run again.
 The defaults' own 32 starts came out at 24 and 27 legs earlier (above), at 15 here: that is how much 32 starts vary.
+
+--fit-gaps (nav_brain, support/sense.rs): the circle through a person's points also keeps out of the beams that went by. Someone
+half out from behind a pillar was put where the part in sight is, and as that part grew their speed came out low. Untracked
+or over 0.4 m/s wrong, on 16 recorded runs, by scan since they came into sight (3 beams or more on them):
+                                         1st    2nd    3rd    4-5th   later
+  without                                86     64     40     23      19 %
+  --fit-gaps                             55     32     24     15      11 %
+    with the radius 0.15 / 0.25 for 0.2  61/54  37/33  25/24  16/16   11/12 %
+  --fit-gaps --wall-margin 0.15          51     28     19     11      7 %
+Light simulator, starts 11000-11383 (rule set before: default if fewer legs p < 0.05 and at most 5 % slower; the narrower
+wall margin only if surely fewer still), legs touching a person of 1920:
+  without                                233               0.40 s   55.5 s
+  --fit-gaps                             135   p <0.001    0.23 s   53.4 s  p 0.013      met
+  --fit-gaps --wall-margin 0.15          109   p 0.08 against --fit-gaps, and slower (56.0 s, p 0.011)   not taken
+People here are discs of just the radius fitted; people with legs are not tried.
