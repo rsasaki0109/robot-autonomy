@@ -1210,15 +1210,24 @@ with people on two legs (`TB3_SHINS=1`), 32 starts in turn:
 
 | people on two legs, 32 starts, 5 goals each | goals really reached | tipped over | legs touching (time) | median time |
 |---|---:|---:|---:|---:|
-| without | 158/160 | 5 | 51 of 160 (45.5 s) | 69 s |
-| **`--find-shins`** | 159/160 | 3 | **24 of 160 (19.4 s)** | **55 s** |
+| Nav2 (as it ships) | 135/160 | 4 | 55 of 160 (274.3 s) | 62 s |
+| this brain without | 158/160 | 5 | 51 of 160 (45.5 s) | 69 s |
+| **this brain now** (`--find-shins`) | 159/160 | 3 | **24 of 160 (19.4 s)** | **55 s** |
 
 Fewer legs touched for sure (p = 0.002); the mean time, 64 s against 83 s,
 is not (p = 0.37: a few long runs make most of it). In the light simulator,
 on 192 starts, 147 of 960 against 337 (p < 0.001) and 55 s against 62 s
 (p < 0.001); with round people no difference (80 and 82). People on two legs
 are still touched more often than round ones. The legs are a simple model of
-walking, not recorded people, and Nav2 has not been run among them.
+walking, not recorded people.
+
+Nav2 was run on the same starts afterwards, not in turn. Against it: fewer
+legs touched (p = 0.002), more goals really reached (p = 0.006), and the time
+not surely shorter (means 64 s and 113 s, p = 0.09). Where Nav2 did reach
+every goal, 23 of the 32 starts, it took 59 s and this brain 57 s. Nav2 said
+it had arrived at 141 goals; at 6 of those it was over 0.35 m off. All of
+navigation and localisation held 221-243 MB with Nav2, 35-53 MB with this
+brain.
 
 **The same for less processor time.** That cost processor time, so the
 planner now drops a move that cannot better what it has before working out

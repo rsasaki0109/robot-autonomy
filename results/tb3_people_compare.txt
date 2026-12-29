@@ -1120,6 +1120,12 @@ surely more legs touched). Met, and better: the default from here on (tb3_brain.
   --find-shins    159/160   24 of 160           19.4 s     3/32                       55.1 s            64.1 s   35-53      5-9 %
   p                         0.002               0.007                                                   0.37
 The goals not reached (start 14 without, 19 with) were in runs where the robot had tipped over.
-Nav2 among people on two legs has not been measured.
 The new defaults: no people, 3 runs: 47 47 49 s, none touched. People on two legs who give way 1.5 m, 3 runs: 53 54 55 s, none
 touched. 30/30 goals there.
+
+Nav2 as it ships among the same people on two legs, the same starts 1-32 (run after the two above, not in turn with them):
+                  there (really within 0.35 m)  legs touched   touching   tipped   a round: median  mean     MB (own)   cpu
+  Nav2            135/160 (says 141)            55 of 160      274.3 s    4/32     61.5 s           112.7 s  221-243    61-82 %
+  --find-shins    159/160                       24 of 160      19.4 s     3/32     55.1 s           64.1 s   35-53      5-9 %
+  p               0.006                           0.002          <0.001                               0.09
+Starts where Nav2 was not at every goal: 4 6 7 14 15 17 21 23 32. On the 23 others, medians 59.2 s (Nav2) and 56.7 s.
