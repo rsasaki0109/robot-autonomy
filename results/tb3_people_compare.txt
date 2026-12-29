@@ -1129,3 +1129,24 @@ Nav2 as it ships among the same people on two legs, the same starts 1-32 (run af
   --find-shins    159/160                       24 of 160      19.4 s     3/32     55.1 s           64.1 s   35-53      5-9 %
   p               0.006                           0.002          <0.001                               0.09
 Starts where Nav2 was not at every goal: 4 6 7 14 15 17 21 23 32. On the 23 others, medians 59.2 s (Nav2) and 56.7 s.
+
+What is left among people on two legs (light simulator, --shins, starts 14000-14063, legs touching a person of 320). The brain
+given its own tracks as plain places and velocities ("as is": without how sure they are, so worse than its usual 51), with the
+true ones put in for some people only:
+  as is                                            80        true for people out of sight only                25
+  true for the first 5 scans in sight only         22        true places, tracked velocities                  71
+  true from the 6th on only                        53        tracked places, true velocities                  25
+  true for all in sight                             6
+So it is the velocity of who has just come into sight. Tried for it, none kept:
+                                                   touched   velocity wrong or untracked, by scan in sight (recorded runs)
+                                                   of 320    1st   2nd   3rd   4-5th  later
+  the default                                      48        73    61    52    28     15 %
+  a lone leg's other one is where no beam went by  60        73    58    44    28     17 %
+  and starts walking out of the shadow it left     57        69    55    41    27     17 %
+  --learn-ways 3 alone                             42        69    56    45    34     26 %
+  all three                                        44        61    49    39    26     17 %
+All three on new starts 15000-15191 (rule set before: kept if surely fewer, p < 0.05, and at most 5 % slower; no further tries):
+  the default 151 of 960, 54.8 s; all three 143, p 0.63, 55.6 s, p 0.44: not met, left out. (The first run of all three hung,
+  why is not known; run again in parts of 16 starts it went through.)
+A walking leg stands still or goes at twice the walk, so two or three scans 0.2 s apart hardly say how fast its person goes; a
+fit of walks at 0.6-1.2 m/s to the same scans did no better (63 % and 46 % at the 2nd and 3rd).
