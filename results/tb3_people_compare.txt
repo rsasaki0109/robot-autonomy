@@ -1093,3 +1093,22 @@ than the 91 s of earlier runs, so run without it too and both on to 24):
   without         119/120   1/24    3/24      97 of 120 (109.4 s)    92 s     108 s
   --fit-gaps      120/120   0/24    1/24      96 of 120 (104.8 s)    114 s    105 s
   p                                 0.61      1.0  (0.81)                     0.85
+
+People on two legs. A laser as low as the TurtleBot3's meets shins, not the 0.2 m cylinders of the runs above. tb3_light.py
+--shins: legs of 0.06 m radius, 0.1 m to either side, each a step of up to 0.2 m before and behind (a model of walking, not
+recorded). nav_brain --find-shins (support/legs.rs): legs in pairs are people, one alone is about where someone is (0.3 m);
+whether it meets legs or bodies it finds out from the width of what shows whole. --shins: told so.
+Untracked or over 0.4 m/s wrong, 16 recorded runs of each kind, by scan since they came into sight:
+                               1st   2nd   3rd   4-5th   later
+  two legs   as it was         90    83    84    79      75 %
+             --shins           73    60    51    26      14 %
+             --find-shins      73    61    52    28      15 %
+  round      as it was         55    32    24    15      11 %
+             --shins           76    65    50    31      18 %
+             --find-shins      55    32    24    15      11 %
+Light simulator, starts 13000-13191 (rule set before: default if surely fewer legs touched of people on two legs and at most
+5 % slower, and round people not surely more), legs touching a person of 960:
+  two legs   as it was         337              1.70 s   61.5 s
+             --find-shins      147  p <0.001    0.56 s   54.5 s  p <0.001     met
+  round      as it was         82               0.24 s   52.5 s
+             --find-shins      80   p 0.89      0.23 s   53.4 s  p 0.46       met

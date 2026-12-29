@@ -11,6 +11,10 @@ has it, `tb3_robot.py`) is within that distance in front of them (within
 70 degrees of the way they walk), and walks on once it is not: people
 who make room, as on THÖR and CrowdBot, though only by waiting.
 
+With TB3_SHINS=1 they are two legs each instead (0.06 m in radius, walking),
+which is what a laser this low meets of people; touching them is scored as
+before, by the 0.2 m round them.
+
 They stand still until a message on `/people_start` (std_msgs/Empty), and
 then walk by the sim clock from that moment. Publishes where they are on
 `/people_truth` (PoseArray, map frame; the
@@ -62,6 +66,11 @@ if tb3_scene.name() == "corridor":
     LANES = [tb3_scene.CORRIDOR_LANE]
     PHASES = [0.0]
     PAUSE_S = tb3_scene.CORRIDOR_PAUSE_S
+# TB3_SHINS=1: a leg's radius, how far to a side of the person, how far a step
+# takes it before and behind them, and what two steps cover (m), as
+# `tb3_light.py --shins`.
+SHINS = os.environ.get("TB3_SHINS", "0") != "0"
+SHIN_M, APART_M, STEP_M, STRIDE_M = 0.06, 0.1, 0.2, 1.1
 SDF = """<?xml version="1.0"?><sdf version="1.9"><model name="{name}"><static>true</static>
 <link name="body"><pose>0 0 0.85 0 0 0</pose>
 <collision name="c"><geometry><cylinder><radius>{r}</radius><length>1.7</length></cylinder></geometry></collision>
@@ -92,6 +101,18 @@ def along(k, walked_m):
     else:
         f, sign = 0.0, 1.0
     return ax + (bx - ax) * f, ay + (by - ay) * f, (sign * (bx - ax) / length, sign * (by - ay) / length)
+
+
+def models(k, walked_m):
+    """What stands in Gazebo for person k: (name, x, y, radius)."""
+    x, y, (ux, uy) = along(k, walked_m)
+    if not SHINS:
+        return [(f"person{k}", x, y, RADIUS_M)]
+    # By how far along the lane they are, so that who stands stands still.
+    gone = math.hypot(x - LANES[k][0][0], y - LANES[k][0][1])
+    swing = STEP_M * math.sin(2 * math.pi * gone / STRIDE_M)
+    return [(f"person{k}_{name}", x + side * (swing * ux - APART_M * uy), y + side * (swing * uy + APART_M * ux), SHIN_M)
+            for name, side in (("left", 1), ("right", -1))]
 
 
 class People(Node):
@@ -142,11 +163,13 @@ class People(Node):
             p.position.x, p.position.y = x, y
             p.orientation.w = 1.0
             msg.poses.append(p)
-            if self.client.service_is_ready() and self.pending < 3 * len(LANES):
+            for name, mx, my, _ in models(k, self.walked[k]):
+                if not self.client.service_is_ready() or self.pending >= 3 * len(LANES) * (1 + SHINS):
+                    break
                 req = SetEntityPose.Request()
-                req.entity.name = f"person{k}"
+                req.entity.name = name
                 req.entity.type = req.entity.MODEL
-                req.pose.position.x, req.pose.position.y = x, y
+                req.pose.position.x, req.pose.position.y = mx, my
                 req.pose.orientation.w = 1.0
                 self.pending += 1
                 self.client.call_async(req).add_done_callback(self.done)
@@ -160,11 +183,10 @@ def main():
     world = "default"
     procs = []
     tb3_scene.spawn_walls(world)
-    for k in range(len(LANES)):
-        x, y = where(k, 0.0)
+    for name, x, y, radius in [m for k in range(len(LANES)) for m in models(k, 0.0)]:
         subprocess.run(
-            ["/opt/ros/jazzy/lib/ros_gz_sim/create", "-world", world, "-name", f"person{k}",
-             "-string", SDF.format(name=f"person{k}", r=RADIUS_M), "-x", str(x), "-y", str(y), "-z", "0.0"],
+            ["/opt/ros/jazzy/lib/ros_gz_sim/create", "-world", world, "-name", name,
+             "-string", SDF.format(name=name, r=radius), "-x", str(x), "-y", str(y), "-z", "0.0"],
             check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
     procs.append(subprocess.Popen(
