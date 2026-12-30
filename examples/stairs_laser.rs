@@ -429,6 +429,7 @@ fn run(
         heuristic_weight: 1.2,
         max_expansions: 120_000,
         fallback_risk_weight_s: 50.0,
+        true_distance: false,
     };
     let config = TrackForecastConfig {
         radius_m: PERSON_R,
