@@ -16967,7 +16967,7 @@ The 3D laser where a Go2 has it, 30 December 2026
 --------------------------------------------------------------------------------
 Above, the 3D laser is on the back, looking up. A Go2 carries its own under the chin, 0.29 m ahead of the middle, facing down and 15 degrees
 ahead: pitch 2.8782 rad in its URDF's radar_joint (as quoted at https://blog.csdn.net/hcx25909/article/details/147757722), and measured on a robot as roll, pitch, yaw 3.1416,
-0.2616, -3.1416, the same way round (https://github.com/HenryDong-AI/SLAM_navigation_go2). So it sees 15 degrees above the level ahead, up to
+0.2616, -3.1416, the same way round (https://github.com/spdng-ai/go2_slam_localization). So it sees 15 degrees above the level ahead, up to
 the level at its sides, and 15 degrees below it behind. Its legs hide some.
 
 First, on the 200 starts below, 64 touched. The detector took points on legs for points on a body, and people to be 0.2 m further off than they
