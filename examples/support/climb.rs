@@ -1,0 +1,387 @@
+//! `--ground FILE` for `nav_brain.rs`: ground that is not flat (stairs,
+//! ramps, a loft), for a robot that can climb it and has a 3D lidar.
+//!
+//! FILE is the top of what stands in each cell, in the map's frame:
+//! `# origin: X Y` (m, the first cell's corner; else 0 0), then
+//! `nx ny resolution`, then ny lines of nx heights (m), southernmost first
+//! (`HeightField::from_text`). One height a place: no floor above another.
+//!
+//! - **Where it can go:** where a plane laid on the tops under its body is
+//!   no steeper than 31 degrees and nothing sticks out of it by 0.2 m: up
+//!   stairs, not off their side, over an edge or through a rail.
+//! - **People:** points over 0.15 m above the tops round them. How high the
+//!   robot's body is, which odometry drifts in, is what puts most points
+//!   on the ground.
+//! - **Plan:** `TerrainSpaceTimeAstar` among the people's forecasts,
+//!   on the ground; again on a narrower forecast when no way is safe, before
+//!   the least risky one. As `examples/stairs_laser.rs`, where it is
+//!   measured, and as the live demo.
+
+use std::sync::Arc;
+
+use glam::{DVec2, DVec3};
+use robot_stack::foresight::{ForecastSet, ForesightError, TimedState, WorldForecast};
+use robot_stack::navigation::{
+    forecast_on_ground, HeightField, TerrainSpaceTimeAstar, TerrainVehicle, TimedTerrainPath,
+    TimedTerrainProblem,
+};
+
+/// A person, upright (m).
+const TALL_M: f64 = 1.7;
+const BODY_M: f64 = 0.25;
+/// The steepest it walks (m a metre), and what may stick out of a slope (m).
+const STEEP: f64 = 0.6;
+const ROUGH_M: f64 = 0.2;
+/// Where it cannot stand, the planner's ground is this high (m).
+const NOT_THERE_M: f64 = 1e3;
+/// What stands higher than this over the ground beside it is a wall (m).
+const WALL_M: f64 = 1.2;
+/// The planner's cells (m).
+const CELL_M: f64 = 0.2;
+/// How high over the ground a robot's body frame may be (m).
+const BODY_HEIGHT_M: (f64, f64) = (0.05, 0.8);
+
+/// What risk costs (s), and how much better a new plan is than the last (s).
+const RISK_S: f64 = 50.0;
+const GAIN_S: f64 = 1.0;
+/// How far ahead to look at people when all of it is too much (s).
+const SOON_S: f64 = 5.0;
+
+const PLANNER: TerrainSpaceTimeAstar = TerrainSpaceTimeAstar {
+    wait_s: 0.5,
+    time_bucket_s: 0.25,
+    heuristic_weight: 1.2,
+    // A plan that is late is worse than one a little longer.
+    max_expansions: 20_000,
+    fallback_risk_weight_s: RISK_S,
+    true_distance: true,
+};
+
+/// The way: a safe one, else one safe on a narrower forecast (left in
+/// `problem`), else the least risky; too much to look at, the same with
+/// people for the next few seconds only.
+fn search(problem: &mut TimedTerrainProblem) -> Result<TimedTerrainPath, ForesightError> {
+    let strict = TerrainSpaceTimeAstar {
+        fallback_risk_weight_s: 0.0,
+        max_expansions: 7_500,
+        ..PLANNER
+    };
+    let safe = strict.plan(problem);
+    if safe.is_ok() {
+        return safe;
+    }
+    let mut people = (*problem.forecast).clone();
+    for a in &mut people.agents {
+        a.sigma0_m = a.sigma0_m.min(0.1);
+        a.sigma_growth_mps = a.sigma_growth_mps.min(0.1);
+    }
+    problem.forecast = Arc::new(people.clone());
+    let found = strict
+        .plan(problem)
+        .or_else(|_| PLANNER.plan_least_risk(problem, RISK_S));
+    if found.is_ok() {
+        return found;
+    }
+    let until = problem.start_t_s + SOON_S;
+    for m in people.agents.iter_mut().flat_map(|a| &mut a.modes) {
+        m.states.retain(|s| s.t_s <= until);
+        if let Some(last) = m.states.last().copied() {
+            m.states.push(TimedState {
+                t_s: until,
+                position_m: last.position_m + DVec3::Z * 1e6,
+                velocity_mps: DVec3::ZERO,
+            });
+        }
+    }
+    problem.forecast = Arc::new(people);
+    PLANNER.plan(problem)
+}
+
+/// Whether the last plan still goes where it is to go.
+fn kept_there(kept: &TimedTerrainPath, problem: &TimedTerrainProblem) -> bool {
+    let near = |e: &DVec3| e.truncate().distance(problem.goal_m) <= problem.field.resolution_m();
+    kept.points.last().is_some_and(near)
+}
+
+pub(crate) struct Climb {
+    origin: DVec2,
+    res: f64,
+    size: [usize; 2],
+    top: Vec<f64>,
+    /// The ground as walked, steps as slopes.
+    walked: HeightField,
+    /// The same for the robot's middle, [`NOT_THERE_M`] where it cannot be.
+    field: Arc<HeightField>,
+    radius: f64,
+    last: TimedTerrainPath,
+}
+
+impl Climb {
+    /// From FILE's text, for a robot of `radius` (m).
+    pub(crate) fn new(text: &str, radius: f64) -> Result<Self, String> {
+        let tops = HeightField::from_text(text).map_err(|e| e.to_string())?;
+        let origin = text.lines().find_map(|l| l.strip_prefix("# origin:"));
+        let origin: Vec<f64> = origin
+            .unwrap_or("0 0")
+            .split_whitespace()
+            .map(|v| v.parse().map_err(|_| format!("origin: {v}")))
+            .collect::<Result<_, _>>()?;
+        let &[x, y] = &origin[..] else {
+            return Err("# origin: X Y".into());
+        };
+        let (nx, ny) = tops.dims();
+        let mut climb = Self {
+            origin: DVec2::new(x, y),
+            res: tops.resolution_m(),
+            size: [nx, ny],
+            top: (0..nx * ny)
+                .map(|k| tops.node_height(k % nx, k / nx))
+                .collect(),
+            walked: tops.clone(),
+            field: Arc::new(tops),
+            radius,
+            last: TimedTerrainPath::default(),
+        };
+        let first = climb.origin + climb.res / 2.0;
+        let walked = HeightField::from_fn(first, climb.res, nx, ny, |p| climb.walk(p));
+        let across = |n: usize| (n as f64 * climb.res / CELL_M).round() as usize;
+        let field = HeightField::from_fn(
+            climb.origin + CELL_M / 2.0,
+            CELL_M,
+            across(nx),
+            across(ny),
+            |p| climb.stand(p).unwrap_or(NOT_THERE_M),
+        );
+        climb.walked = walked.map_err(|e| e.to_string())?;
+        climb.field = Arc::new(field.map_err(|e| e.to_string())?);
+        Ok(climb)
+    }
+
+    fn top(&self, p: DVec2) -> Option<f64> {
+        let q = ((p - self.origin) / self.res).floor();
+        let [nx, ny] = self.size;
+        (q.x >= 0.0 && q.y >= 0.0 && q.x < nx as f64 && q.y < ny as f64)
+            .then(|| self.top[q.y as usize * nx + q.x as usize])
+    }
+
+    /// The cells' middles within `r` of `p`, from it, and their tops.
+    fn round(&self, p: DVec2, r: f64) -> impl Iterator<Item = (DVec2, Option<f64>)> + '_ {
+        let n = (r / self.res).ceil() as i64 + 1;
+        let c = ((p - self.origin) / self.res).floor();
+        (-n..=n)
+            .flat_map(move |j| (-n..=n).map(move |i| DVec2::new(i as f64, j as f64)))
+            .map(move |d| self.origin + (c + d + 0.5) * self.res)
+            .filter(move |q| q.distance(p) <= r)
+            .map(move |q| (q - p, self.top(q)))
+    }
+
+    /// The ground at `p`: the tops round it no more than a step off its own.
+    fn walk(&self, p: DVec2) -> f64 {
+        let own = self.top(p).unwrap_or(0.0);
+        let (mut sum, mut n) = (own, 1.0);
+        for (_, top) in self.round(p, 0.3) {
+            if let Some(z) = top.filter(|z| (z - own).abs() <= 0.35) {
+                (sum, n) = (sum + z, n + 1.0);
+            }
+        }
+        sum / n
+    }
+
+    /// How high the ground is under the robot at `p`; `None` where it
+    /// cannot stand.
+    fn stand(&self, p: DVec2) -> Option<f64> {
+        let mut under = Vec::new();
+        for (d, top) in self.round(p, self.radius + self.res / 2.0) {
+            under.push((d, top?));
+        }
+        // The plane nearest to them (least squares).
+        let n = under.len() as f64;
+        let mid = under.iter().map(|u| u.0).sum::<DVec2>() / n;
+        let z = under.iter().map(|u| u.1).sum::<f64>() / n;
+        let (mut xx, mut xy, mut yy, mut dz) = (0.0, 0.0, 0.0, DVec2::ZERO);
+        for (d, top) in &under {
+            let d = *d - mid;
+            (xx, xy, yy) = (xx + d.x * d.x, xy + d.x * d.y, yy + d.y * d.y);
+            dz += d * (top - z);
+        }
+        let det = xx * yy - xy * xy;
+        if det <= 0.0 {
+            return None;
+        }
+        let slope = DVec2::new(yy * dz.x - xy * dz.y, xx * dz.y - xy * dz.x) / det;
+        let rough = under
+            .iter()
+            .any(|(d, top)| (top - z - slope.dot(*d - mid)).abs() > ROUGH_M);
+        (slope.length() <= STEEP && !rough).then(|| z - slope.dot(mid))
+    }
+
+    /// A frame's `points` (the robot's frame, held level) on the map, but for
+    /// those of the building.
+    pub(crate) fn off_ground(&self, v: &serde_json::Value, o: DVec3, yaw: f64) -> Vec<DVec3> {
+        let on = DVec2::from_angle(yaw);
+        let n = |p: &serde_json::Value, k: usize| p[k].as_f64().unwrap_or(f64::NAN);
+        let mut pts: Vec<(DVec3, f64)> = Vec::new();
+        for p in v["points"].as_array().into_iter().flatten() {
+            let at = o.truncate() + on.rotate(DVec2::new(n(p, 0), n(p, 1)));
+            if let Some(top) = self.top(at).filter(|_| !n(p, 2).is_nan()) {
+                pts.push((at.extend(n(p, 2)), top));
+            }
+        }
+        // The body's height that puts the most points on the ground.
+        let here = self.walk(o.truncate());
+        let steps = ((BODY_HEIGHT_M.1 - BODY_HEIGHT_M.0) / 0.02) as i32;
+        let body = (0..=steps)
+            .map(|k| here + BODY_HEIGHT_M.0 + 0.02 * f64::from(k))
+            .map(|z| {
+                let on = |q: &&(DVec3, f64)| (q.0.z + z - q.1).abs() < 0.04;
+                (pts.iter().filter(on).count(), z)
+            })
+            // Of as many, the first: `max_by_key` gives the last.
+            .rev()
+            .max_by_key(|b| b.0)
+            .map_or(here, |b| b.1);
+        pts.into_iter()
+            .map(|(p, _)| p + DVec3::Z * body)
+            .filter(|p| {
+                let q = p.truncate();
+                let round = self.round(q, 1.5 * self.res);
+                let top = round.filter_map(|r| r.1).fold(f64::MIN, f64::max);
+                let near = self.round(q, 0.5).filter_map(|r| r.1);
+                let floor = near.fold(f64::INFINITY, f64::min);
+                // No one is in a wall, or on it.
+                top < floor + WALL_M && p.z > top + 0.15 && p.z < self.walk(q) + 2.2
+            })
+            .collect()
+    }
+
+    /// People as upright bodies on the ground, as the planner asks for them:
+    /// the robot's middle is on the ground to it, so they are its radius lower.
+    fn standing(&self, mut set: ForecastSet) -> ForecastSet {
+        let ground = |p: DVec3| self.walk(p.truncate());
+        for a in &mut set.agents {
+            a.half_height_m = TALL_M / 2.0 - BODY_M;
+            for m in &mut a.modes {
+                m.states.truncate(1);
+                for s in &mut m.states {
+                    s.position_m.z = ground(s.position_m) + TALL_M / 2.0;
+                    s.velocity_mps.z = 0.0;
+                }
+            }
+        }
+        let mut set = forecast_on_ground(&set, &self.walked, 0.25);
+        for a in &mut set.agents {
+            for s in a.modes.iter_mut().flat_map(|m| &mut m.states) {
+                s.position_m.z -= self.radius;
+            }
+        }
+        set
+    }
+
+    /// `p`, or the nearest place within 1 m where the robot can stand.
+    fn near(&self, p: DVec2) -> DVec2 {
+        let (nx, ny) = self.field.dims();
+        let free = |q: DVec2| {
+            let at = self.field.nearest_node(q);
+            at.is_some_and(|(i, j)| self.field.node_height(i, j) < NOT_THERE_M)
+        };
+        if free(p) {
+            return p;
+        }
+        (0..nx * ny)
+            .map(|k| self.field.node_position(k % nx, k / nx))
+            .filter(|q| q.distance(p) <= 1.0 && free(*q))
+            .min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)))
+            .unwrap_or(p)
+    }
+
+    /// Into `reply`, the way from `from` to `to` among `forecast` from `t` on,
+    /// at up to `speed`: as `plan`, 3 s of it every 0.1 s, holding to the last
+    /// one unless a new one is better; or with `whole` all of it as `path`.
+    pub(crate) fn plan(
+        &mut self,
+        reply: &mut serde_json::Value,
+        forecast: ForecastSet,
+        (from, to): (DVec3, DVec3),
+        (t, speed): (f64, f64),
+        whole: bool,
+    ) {
+        let started = std::time::Instant::now();
+        let (from, to) = (self.near(from.truncate()), self.near(to.truncate()));
+        let mut problem = TimedTerrainProblem {
+            field: self.field.clone(),
+            forecast: Arc::new(self.standing(forecast)),
+            start_m: from,
+            start_t_s: t,
+            goal_m: to,
+            vehicle: TerrainVehicle {
+                max_climb_rad: 35f64.to_radians(),
+                max_descent_rad: 35f64.to_radians(),
+                flat_speed_mps: speed,
+                grade_decay: 1.0,
+                ..TerrainVehicle::legged()
+            },
+            robot_radius_m: self.radius,
+            risk_threshold: 0.05,
+            max_duration_s: 60.0,
+        };
+        let mut kept = TimedTerrainPath::default();
+        let was = self.last.position_at(t).map(DVec3::truncate);
+        if !whole && was.is_some_and(|q| q.distance(from) < 0.3) {
+            kept.points.push(from.extend(self.walk(from)));
+            kept.times_s.push(t);
+            for (p, &s) in self.last.points.iter().zip(&self.last.times_s) {
+                if s > t {
+                    kept.points.push(*p);
+                    kept.times_s.push(s);
+                }
+            }
+        }
+        let new = search(&mut problem);
+        let found = if kept_there(&kept, &problem) {
+            let cost = |way| TerrainSpaceTimeAstar::cost_s(&problem, way, RISK_S);
+            match new {
+                Ok(new) if cost(&new) + GAIN_S < cost(&kept) => Ok(new),
+                _ => Ok(kept),
+            }
+        } else {
+            new
+        };
+        let name = if whole { "path" } else { "plan" };
+        match &found {
+            Ok(way) => {
+                let end = way.end_t_s();
+                let steps = if whole {
+                    ((end - t) / 0.1).ceil()
+                } else {
+                    30.0
+                } as i32;
+                let points: Vec<[f64; 3]> = (0..=steps)
+                    .filter_map(|k| {
+                        let s = t + 0.1 * f64::from(k);
+                        way.position_at(s.min(end)).map(|q| [s, q.x, q.y])
+                    })
+                    .collect();
+                if !whole {
+                    let risk = |p: &[f64; 3]| {
+                        let at = DVec2::new(p[1], p[2]);
+                        let at = at.extend(self.walk(at));
+                        problem
+                            .forecast
+                            .collision_probability(at, self.radius, p[0])
+                    };
+                    reply["plan_risk"] =
+                        serde_json::json!(points.iter().map(risk).fold(0.0, f64::max));
+                }
+                reply[name] = serde_json::json!(points);
+            }
+            Err(e) => {
+                reply[name] = serde_json::json!([]);
+                reply[format!("{name}_error")] = serde_json::json!(e.to_string());
+            }
+        }
+        if !whole {
+            self.last = found.unwrap_or_default();
+        }
+        reply[format!("{name}_ms")] = serde_json::json!(started.elapsed().as_secs_f64() * 1e3);
+    }
+}

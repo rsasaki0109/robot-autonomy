@@ -44,6 +44,9 @@
 //!   probability along those 3 s on its own forecast; with a footprint,
 //!   `facing`: the heading the outline was checked at for each point, so
 //!   the follower can go forward or back as the plan does).
+//! - **Stairs:** with `--ground FILE`, the height of the ground, it climbs
+//!   (`support/climb.rs`); it plans round people there with `--radius`,
+//!   `--speed` and `--restart`, and none of the other flags for how to.
 //! - **Flags:** `--radius M` (0.35), `--speed M/S` (1), `--response S`
 //!   (the body's velocity time constant), `--limits F,S,B,T` (forward,
 //!   sideways, backward m/s and turn rad/s from its heading; `1,0,0,1.5`
@@ -151,6 +154,8 @@
 
 #[path = "support/blind.rs"]
 mod blind;
+#[path = "support/climb.rs"]
+mod climb;
 #[path = "support/commit.rs"]
 mod commit;
 #[path = "support/flow.rs"]
@@ -428,6 +433,7 @@ struct Options {
     give_way_memory: Option<std::path::PathBuf>,
     blind: Blind,
     detect: Detect,
+    ground: Option<climb::Climb>,
 }
 
 /// `--step-aside [A,R,B,K,V,O]`: how people make room for the robot,
@@ -570,6 +576,10 @@ impl Options {
                 split: args.iter().any(|a| a == "--split"),
                 split_link_m: flag("--split-link", 0.075),
             },
+            ground: value("--ground").map(|file| {
+                let text = std::fs::read_to_string(file).expect("--ground FILE");
+                climb::Climb::new(&text, flag("--radius", 0.35)).expect("--ground FILE")
+            }),
         }
     }
 }
@@ -717,6 +727,14 @@ fn detect_points(v: &serde_json::Value, map: &Map, o: DVec3, yaw: f64, d: &Detec
         })
         .filter(|p| !map.on_wall(*p))
         .collect();
+    people_of(pts, d)
+        .iter()
+        .map(|g| flat(g.iter().copied().sum::<DVec3>() / g.len() as f64))
+        .collect()
+}
+
+/// The groups of `pts` that are people (see `detect_points`).
+fn people_of(pts: Vec<DVec3>, d: &Detect) -> Vec<Vec<DVec3>> {
     let mut people = Vec::new();
     // Groups too wide for one person are people standing close: with
     // `split`, joined again at half the distance, down to `split_link_m`.
@@ -731,7 +749,7 @@ fn detect_points(v: &serde_json::Value, map: &Map, o: DVec3, yaw: f64, d: &Detec
             if wide && d.split && link / 2.0 >= d.split_link_m - 1e-9 {
                 todo.push((g, link / 2.0));
             } else if g.len() >= d.min_points && !wide && tall {
-                people.push(flat(g.iter().copied().sum::<DVec3>() / g.len() as f64));
+                people.push(g);
             }
         }
     }
@@ -875,8 +893,18 @@ fn sense(
     (o, yaw, t): (DVec3, f64, f64),
     (eye, look): (DVec3, f64),
     laser: &Laser,
-    detect: &Detect,
+    (detect, ground): (&Detect, Option<&climb::Climb>),
 ) -> Vec<f64> {
+    if let (Some(ground), true) = (ground, v.get("points").is_some()) {
+        // Of a body the lidar has the near side: its middle is further on.
+        let middle = |g: Vec<DVec3>| {
+            let near = flat(g.iter().copied().sum::<DVec3>() / g.len() as f64);
+            near + (near - eye).normalize_or_zero() * 0.8 * PED_RADIUS_M
+        };
+        let people = people_of(ground.off_ground(v, o, yaw), detect);
+        senses.track(people.into_iter().map(middle).collect(), t);
+        return Vec::new();
+    }
     if v.get("points").is_some() {
         senses.track(detect_points(v, map, o, yaw, detect), t);
         return Vec::new();
@@ -1148,6 +1176,7 @@ fn nav_problem(
     }
 }
 
+#[allow(clippy::too_many_lines)]
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let options = Options::parse(&args);
@@ -1182,6 +1211,7 @@ fn main() {
         give_way_memory,
         blind,
         detect,
+        mut ground,
         ..
     } = options;
     let mut senses = Senses::with_tracker(laser, tracker_config(gate, accel, confirm, lost_s));
@@ -1208,7 +1238,15 @@ fn main() {
         let (t, o, yaw) = (f("t"), DVec3::new(f("x"), f("y"), 0.0), f("yaw"));
         let vel = velocity(&v);
         let eye = laser_at(&v, o, yaw);
-        let ranges = sense(&mut senses, &v, map, (o, yaw, t), eye, &laser, &detect);
+        let ranges = sense(
+            &mut senses,
+            &v,
+            map,
+            (o, yaw, t),
+            eye,
+            &laser,
+            (&detect, ground.as_ref()),
+        );
         // The tracks the forecast is made of (not tentative ones).
         let people = map.off_walls(&senses.snapshots);
         let mut seen = tracks(&people);
@@ -1234,6 +1272,21 @@ fn main() {
         let planner = capped_planner(&planner, speed, search_m);
         let path_to = v.get("path_to").and_then(point);
         let want_plan = v["plan"].as_bool().unwrap_or(false) && goal.is_some();
+        if let Some(ground) = &mut ground {
+            let mut ahead = forecast_from_tracks(&people, t, 20.0, &config);
+            past.0.split(&mut ahead);
+            let goal = goal.filter(|_| want_plan).map(|g| g.0);
+            reply_climb(
+                &mut reply,
+                ground,
+                ahead,
+                (&v, o, goal, path_to),
+                (t, speed),
+            );
+            writeln!(out, "{reply}").expect("stdout");
+            out.flush().expect("flush");
+            continue;
+        }
         let forecast = (want_plan || path_to.is_some()).then(|| {
             Arc::new(match v.get("people") {
                 Some(people) => {
@@ -1295,6 +1348,24 @@ fn main() {
         }
         writeln!(out, "{reply}").expect("stdout");
         out.flush().expect("flush");
+    }
+}
+
+/// With `--ground`: the plan to `goal` and the path to `path_to`, of those
+/// that are asked for, into `reply`.
+fn reply_climb(
+    reply: &mut serde_json::Value,
+    ground: &mut climb::Climb,
+    ahead: ForecastSet,
+    (v, o, goal, path_to): (&serde_json::Value, DVec3, Option<DVec3>, Option<DVec3>),
+    when: (f64, f64),
+) {
+    if let Some(to) = path_to {
+        let from = v.get("path_from").and_then(point).unwrap_or(o);
+        ground.plan(reply, ahead.clone(), (from, to), when, true);
+    }
+    if let Some(goal) = goal {
+        ground.plan(reply, ahead, (o, goal), when, false);
     }
 }
 

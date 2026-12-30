@@ -1019,12 +1019,18 @@ impl Node {
         limits.chain(st.top[0]).reduce(f64::min)
     }
 
-    /// The cloud in `base_frame`, in the height band, one point per
-    /// `cloud_cell` cell; None without its transform.
+    /// The cloud in `base_frame`, held level (a legged robot leans, on stairs
+    /// for one), in the height band, one point per `cloud_cell` cell; None
+    /// without its transform.
     pub fn points(&self, cloud: &PointCloud2) -> Option<Vec<[f64; 3]>> {
-        let tf = lock(&self.tf)
-            .lookup(&self.p.base_frame, &cloud.header.frame_id, None)?
-            .0;
+        let tf = {
+            let all = lock(&self.tf);
+            let base = &self.p.base_frame;
+            let on_map = |at| all.lookup(&self.p.map_frame, base, at);
+            let stands = on_map(Some(nanos(&cloud.header.stamp))).or_else(|| on_map(None));
+            let level = stands.map_or(Transform::IDENTITY, |(t, _)| t.leaning());
+            level.after(&all.lookup(base, &cloud.header.frame_id, None)?.0)
+        };
         let field = |name: &str| {
             let f = cloud.fields.iter().find(|f| f.name == name)?;
             Some((f.offset as usize, f.datatype))

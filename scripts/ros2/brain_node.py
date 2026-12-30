@@ -284,6 +284,18 @@ def brain_flag(args, name, default):
     return float(words[words.index(name) + 1]) if name in words[:-1] else default
 
 
+def turned(q):
+    """A quaternion's rotation matrix."""
+    x, y, z, w = q.x, q.y, q.z, q.w
+    return np.array(
+        [
+            [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+        ]
+    )
+
+
 class Brain(LifecycleNode):
     def __init__(self):
         super().__init__("space_time_brain")
@@ -592,23 +604,28 @@ class Brain(LifecycleNode):
             self.slip_until = now + 1.0
 
     def points(self, cloud):
-        """The cloud in `base_frame`, in the height band, one point per
-        `cloud_cell` cell; None without its transform."""
+        """The cloud in `base_frame`, held level (a legged robot leans, on
+        stairs for one), in the height band, one point per `cloud_cell` cell;
+        None without its transform."""
         try:
             tf = self.tf.lookup_transform(self.base_frame, cloud.header.frame_id, Time())
         except Exception:  # noqa: BLE001 (no TF yet)
             return None
+        level = np.eye(3)
+        for at in (Time.from_msg(cloud.header.stamp), Time()):
+            try:
+                stands = self.tf.lookup_transform(self.map_frame, self.base_frame, at)
+            except Exception:  # noqa: BLE001 (not yet, or no map)
+                continue
+            level = turned(stands.transform.rotation)
+            yaw = math.atan2(level[1, 0], level[0, 0])
+            c, s = math.cos(yaw), math.sin(yaw)
+            level = np.array([[c, s, 0], [-s, c, 0], [0, 0, 1]]) @ level
+            break
         xyz = point_cloud2.read_points_numpy(cloud, field_names=("x", "y", "z"), skip_nans=True)
-        q, o = tf.transform.rotation, tf.transform.translation
-        x, y, z, w = q.x, q.y, q.z, q.w
-        rot = np.array(
-            [
-                [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-                [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-                [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
-            ]
-        )
-        pts = xyz.astype(np.float64) @ rot.T + np.array([o.x, o.y, o.z])
+        o = tf.transform.translation
+        pts = xyz.astype(np.float64) @ turned(tf.transform.rotation).T + np.array([o.x, o.y, o.z])
+        pts = pts @ level.T
         pts = pts[(pts[:, 2] >= self.cloud_z[0]) & (pts[:, 2] <= self.cloud_z[1])]
         _, keep = np.unique(np.floor(pts / self.cloud_cell).astype(np.int64), axis=0, return_index=True)
         return np.round(pts[np.sort(keep)], 3).tolist()

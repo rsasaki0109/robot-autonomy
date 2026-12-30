@@ -46,6 +46,15 @@ impl Transform {
         [self.t[0], self.t[1], yaw_of(self.q)]
     }
 
+    /// Its roll and pitch alone.
+    pub fn leaning(&self) -> Self {
+        let (z, w) = (-0.5 * yaw_of(self.q)).sin_cos();
+        Self {
+            t: [0.0; 3],
+            q: times([0.0, 0.0, z, w], self.q),
+        }
+    }
+
     fn between(&self, to: &Self, u: f64) -> Self {
         let t = std::array::from_fn(|i| self.t[i] + u * (to.t[i] - self.t[i]));
         let dot: f64 = (0..4).map(|i| self.q[i] * to.q[i]).sum();
@@ -226,6 +235,19 @@ mod tests {
         b.insert("odom", "base", 80, turned(4.0, 0.0, 1.6), false);
         b.insert("base", "laser", 0, turned(-0.1, 0.0, 0.0), true);
         b
+    }
+
+    #[test]
+    fn leans_as_it_stands() {
+        // Turned by 2 rad, nose down by 0.3: what is ahead is lower.
+        let pitch = [0.0, 0.15f64.sin(), 0.0, 0.15f64.cos()];
+        let on = Transform {
+            t: [3.0, 4.0, 1.0],
+            q: times(turned(0.0, 0.0, 2.0).q, pitch),
+        };
+        let p = on.leaning().apply([1.0, 2.0, 0.0]);
+        let want = [0.3f64.cos(), 2.0, -0.3f64.sin()];
+        assert!(p.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-9));
     }
 
     #[test]

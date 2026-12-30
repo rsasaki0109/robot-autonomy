@@ -16,6 +16,11 @@ MAP is what Nav2 is told of the room:
     seen    what the laser sees from the floor: the stairs and the loft walls
     drawn   by hand: stairs and loft free, their edges and rails walls
 Start k has the people 1.7 k s further on their ways than the demo's start.
+STAIRS_LIDAR=mid360 (with NAV2_CLOUD=1) has a Livox Mid-360 on its back in
+place of the level laser: a cloud on utlidar/cloud, 4000 points ten times a
+second (of its 20,000), 360 by -7 to 52 degrees, nose down by 13, the body
+tilting with the slope in TF too, half a degree off. STAIRS_GROUND=FILE writes
+the ground's height for nav_brain's --ground, and that is all.
 STAIRS_TRACE=DIR keeps each run's way; STAIRS_NOBODY=1 leaves the people out.
 """
 
@@ -24,14 +29,18 @@ import math
 import os
 import sys
 import threading
+import time
 
 import numpy as np
 import rclpy
 from action_msgs.msg import GoalStatus
 from nav2_msgs.action import NavigateToPose
 from nav2_msgs.srv import ClearEntireCostmap
+from geometry_msgs.msg import TransformStamped
 from nav_msgs.msg import OccupancyGrid
 from rclpy.executors import MultiThreadedExecutor
+from sensor_msgs.msg import PointCloud2, PointField
+from tf2_ros import StaticTransformBroadcaster
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import nav2_thor as base  # noqa: E402
@@ -75,6 +84,46 @@ def heights():
 
 
 TOP = heights()
+MID360 = os.environ.get("STAIRS_LIDAR") == "mid360"
+# STAIRS_POINTS=20000: every one of its points, to see what they cost.
+MOUNT, NOSE_DOWN = np.array([0.161, 0.0, 0.123]), math.radians(13)
+POINTS, FAR, BODY = int(os.environ.get("STAIRS_POINTS", "4000")), 10.0, 0.3
+
+
+def turn_y(a):
+    c, s = math.cos(a), math.sin(a)
+    return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+
+
+def stance(yaw, gx, gy=0.0):
+    """How the body is turned (its axes as columns) on ground rising gx, gy."""
+    up = np.array([-gx, -gy, 1.0])
+    up /= np.linalg.norm(up)
+    left = np.cross(up, [math.cos(yaw), math.sin(yaw), 0.0])
+    left /= np.linalg.norm(left)
+    return np.stack([np.cross(left, up), left, up], axis=1)
+
+
+def quaternion(r):
+    """Of a turn by less than half a circle about any axis but the upright."""
+    w = math.sqrt(max(0.0, 1 + np.trace(r))) / 2
+    if w < 1e-3:  # facing back
+        x, y = math.sqrt(max(0, 1 + r[0, 0] - r[1, 1] - r[2, 2])) / 2, math.sqrt(max(0, 1 - r[0, 0] + r[1, 1] - r[2, 2])) / 2
+        z = math.sqrt(max(0, 1 - r[0, 0] - r[1, 1] + r[2, 2])) / 2
+        return math.copysign(x, r[0, 2] + r[2, 0]), math.copysign(y, r[1, 2] + r[2, 1]), z, 0.0
+    return (r[2, 1] - r[1, 2]) / (4 * w), (r[0, 2] - r[2, 0]) / (4 * w), (r[1, 0] - r[0, 1]) / (4 * w), w
+
+
+def inside_any(q, people):
+    """Whether each point is in the building (or out of it), or in someone."""
+    i, j = np.floor(q[..., 0] / CELL).astype(int), np.floor(q[..., 1] / CELL).astype(int)
+    ok = (i >= 0) & (j >= 0) & (i < TOP.shape[1]) & (j < TOP.shape[0])
+    hit = ~ok | (q[..., 2] <= 0)
+    hit[ok] |= TOP[j[ok], i[ok]] > q[..., 2][ok]
+    for p in people:
+        g = ground(*p)
+        hit |= (np.hypot(q[..., 0] - p[0], q[..., 1] - p[1]) < PERSON_R) & (q[..., 2] > g) & (q[..., 2] < g + PERSON_TALL)
+    return hit
 
 
 def told(how):
@@ -129,10 +178,100 @@ def gap(x, y, p):
     return math.hypot(p[0] - x, p[1] - y) - RADIUS - PERSON_R
 
 
+class Pace:
+    """`time` for `nav2_thor`: sleeps till a step is over, however long it took
+    to work out, so that the brain gets no more time than it would have."""
+
+    due = 0.0
+
+    def sleep(self, s):
+        now = time.monotonic()
+        self.due = max(self.due + s, now - 0.2)
+        time.sleep(max(0.0, self.due - now))
+
+
+class Leaning:
+    """What tells TF where the body is: on the ground under it, on its slope."""
+
+    def __init__(self, sim, to):
+        self.sim, self.to = sim, to
+
+    def sendTransform(self, tf):
+        x, y, yaw = self.sim.pose
+        gx, gy = self.sim.slope()
+        r = stance(yaw, gx, gy)
+        tf.transform.translation.z = ground(x, y) + BODY
+        q = tf.transform.rotation
+        q.x, q.y, q.z, q.w = (float(v) for v in quaternion(r))
+        self.to.sendTransform(tf)
+
+
 class Stairs(Sim):
     bumps = 0
+    scans = 0
+
+    def __init__(self):
+        super().__init__()
+        if not MID360:
+            return
+        base.time = Pace()
+        self.rng = np.random.default_rng(1)
+        self.tf = Leaning(self, self.tf)
+        self.mount = StaticTransformBroadcaster(self)
+        tf = TransformStamped()
+        tf.header.frame_id, tf.child_frame_id = "base_link", "livox_frame"
+        t, q = tf.transform.translation, tf.transform.rotation
+        t.x, t.y, t.z = MOUNT.tolist()
+        q.x, q.y, q.z, q.w = (float(v) for v in quaternion(turn_y(NOSE_DOWN)))
+        self.mount.sendTransform(tf)
+
+    def slope(self):
+        x, y, _ = self.pose
+        gx = (ground(x + 0.3, y) - ground(x - 0.3, y)) / 0.6
+        return (gx if abs(gx) < 0.5 else 0.0), 0.0
+
+    def cloud(self, ranges, t):
+        if not MID360:
+            return super().cloud(ranges, t)
+        x, y, yaw = self.pose
+        k = np.arange(POINTS) + self.scans * POINTS
+        self.scans += 1
+        turn = 2 * math.pi * (k * 0.7548776662466927 % 1)
+        up = np.radians(-7 + 59 * (k * 0.5698402909980533 % 1))
+        beams = np.stack([np.cos(up) * np.cos(turn), np.cos(up) * np.sin(turn), np.sin(up)], axis=1)
+        gx, gy = self.slope()
+        off = self.rng.normal(0, 0.009, 2)
+        body = stance(yaw, gx + off[0], gy + off[1])
+        d = beams @ (body @ turn_y(NOSE_DOWN)).T
+        eye = np.array([x, y, ground(x, y) + BODY]) + body @ MOUNT
+        # Along each to within 5 cm, then to 1 cm.
+        rough = np.arange(0.1, FAR, 0.05)
+        hit = inside_any(eye + d[:, None] * rough[None, :, None], self.people)
+        some = hit.any(axis=1)
+        beams, d, r = beams[some], d[some], rough[hit[some].argmax(axis=1)]
+        fine = np.arange(-0.04, 0.001, 0.01)
+        hit = inside_any(eye + d[:, None] * (r[:, None] + fine)[..., None], self.people)
+        r = r + fine[hit.argmax(axis=1)] + self.rng.normal(0, 0.02, len(r))
+        pts = (beams * r[:, None]).astype(np.float32)
+        c = PointCloud2()
+        c.header.stamp, c.header.frame_id = stamp(t), "livox_frame"
+        c.height, c.width = 1, len(pts)
+        c.fields = [PointField(name=n, offset=4 * i, datatype=PointField.FLOAT32, count=1) for i, n in enumerate("xyz")]
+        c.is_bigendian, c.point_step, c.row_step, c.is_dense = False, 12, 12 * len(pts), True
+        c.data = pts.tobytes()
+        return c
+
+    def publish(self, people):
+        self.people = people
+        # A cloud every other step: ten a second.
+        self.steps = getattr(self, "steps", 0) + 1
+        walls, self.walls = self.walls, None if MID360 and self.steps % 2 else self.walls
+        super().publish(people)
+        self.walls = walls
 
     def scan(self, people):
+        if MID360:
+            return None
         x, y, yaw = self.pose
         n = base.BEAMS
         a = yaw + np.linspace(-math.pi, math.pi, n, endpoint=False)
@@ -228,6 +367,11 @@ def run(sim, k, ways):
 def main():
     how, out, n = sys.argv[1], sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 20
     first = int(sys.argv[4]) if len(sys.argv) > 4 else 0
+    if path := os.environ.get("STAIRS_GROUND"):
+        with open(path, "w") as f:
+            f.write(f"# origin: 0 0\n{TOP.shape[1]} {TOP.shape[0]} {CELL}\n")
+            f.writelines(" ".join(f"{z:g}" for z in row) + "\n" for row in TOP)
+        return
     rclpy.init()
     sim = Stairs()
     ex = MultiThreadedExecutor(num_threads=4)

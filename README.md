@@ -93,7 +93,10 @@ here has run on a real robot yet.
   `cargo run --release --example stairs_laser --features navigation,perception`)
   ([output](results/stairs_nav2.txt), `scripts/ros2/stairs_nav2.py`,
   [video](https://rsasaki0109.github.io/robot-navigation/#stairs)).
-  With `look` for `laser` it leans its body back to look up the stairs, and
+  The ROS 2 node does it too, on a Mid-360's point cloud: up there in 100 of
+  100 starts, touching someone in 4, in simulation
+  ([how](#stairs-with-the-ros-2-node), [every run](results/stairs_mid360_ros2.txt)).
+  With `look` for `laser` that example leans its body back to look up the stairs, and
   looks twice for a safe way: someone touched in 2 of 100 other starts, not
   12 ([video](https://rsasaki0109.github.io/robot-navigation/#look)).
   A quadruped up stairs to a loft and crouching
@@ -1451,6 +1454,30 @@ had 3.6 % collisions on the cloud
 against 1, p = 1). Against Nav2 DWB, that is 2 against 49 (p = 1e-12) on
 the cloud. In a crowd, add `--gate 0.5 --accel 0.3 --confirm 3` to
 `brain_args`.
+
+#### Stairs, with the ROS 2 node
+
+Give `nav_brain` the height of the ground and it plans up and down it, and
+finds people on it, in the same clouds:
+
+```bash
+brain_node --ros-args -p points:=true -p cloud:=livox/points \
+  -p cloud_min_z:=-1.6 -p cloud_max_z:=3.2 -p holonomic:=true \
+  -p brain_args:="--ground heights.txt --radius 0.3 --restart 4"
+```
+
+`heights.txt` is a grid in the map's frame: `# origin: X Y`, then `nx ny
+cell`, then `ny` rows of heights in metres, southernmost first, walls and rails
+as high as they are. You have to supply it; nothing here makes one from a
+robot's own clouds yet. TF needs the lidar's place on the body and the body's
+lean (map to `base_link` with roll and pitch): the node holds each cloud level
+by it. `cloud` has to be a `PointCloud2` (not Livox's own message). In
+simulation, with a Mid-360 nose down by 13 degrees, it got up to the loft in
+100 of 100 starts and touched someone in 4; on a base that cannot step
+sideways in 20 of 20, touching someone in 5
+([every run](results/stairs_mid360_ros2.txt)). All 20,000 points of a cloud
+cost 42 % of one core and 54 MB, a fifth of them 15 % and 46 MB. It has not
+been on a real robot.
 
 Scored against the simulator's true people (`/sim/people`; the brain
 publishes its tracks on `/people`), within 7 m, over 12 crossings:

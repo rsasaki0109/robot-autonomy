@@ -1,0 +1,253 @@
+The ROS 2 node up the stairs on a Mid-360's points, 30 December 2026.
+
+The real node (ros2/brain_node, with nav_brain --ground) in the simulation of stairs_nav2.txt: the same building, people and starts. In place
+of the level laser a Livox Mid-360 on the robot's back, as a PointCloud2 ten times a second: 360 by -7 to 52 degrees, nose down by 13, 10 m,
+2 cm noise, 4000 points a cloud of its 20,000. The body leans with the slope, and TF has its lean half a degree off. The node holds each cloud
+level by TF; the brain knows the height of the ground (a file; the scene's own, exact) and takes as people what stands above it and is no wall.
+Simulated all of it: no real sensor or robot, people as upright cylinders, the robot's own body does not hide anything.
+
+                                                              starts  up there  touched someone  median s  mean s
+the 20 of stairs_nav2.txt                                        20        20                2      17.1    17.9
+the 100                                                         100       100                4      18.2    19.1
+the 20, a base that only goes ahead and turns, as Nav2's did     20        20                5      18.9    19.5
+
+Nav2 on the 20 (stairs_nav2.txt, its laser level): 0 up there; 0 with the stairs drawn free on its map; 20 with its laser ignored as well,
+touching someone in all 20. Not like for like: Nav2 was not tried with a Mid-360 (or a slope-aware layer from outside Nav2), and has no map of heights. Its base could
+not walk sideways; on such a base this touches someone in 5.
+
+On the way, 30 other starts (100 to 129), which it was put right on:
+
+first, planning as long as it took (up to 1.2 s)                 30        30               15      23.5    24.1
+a bounded search, as the live demo's (up to 0.16 s)              30        30                7      20.4    20.7
+the same, and the base steps sideways as it is told to           30        30                0      19.5    20.7
+
+The first two were by mistake with a base that does not step sideways though the node told it to.
+Before walls were left out it also took the tops of the walls for people: 2.81 a cloud that are not there, 0.04 since (one recorded run).
+
+Cost, node and brain together, over whole runs: 4000 points a cloud 15 % of one core and 46 MB; all 20,000 42 % and 54 MB.
+
+NAV2_CLOUD=1 STAIRS_LIDAR=mid360 NAV2_HOLONOMIC=1 python3 scripts/ros2/stairs_nav2.py drawn OUT 100
+STAIRS_GROUND=loft.txt python3 scripts/ros2/stairs_nav2.py drawn /dev/null   # writes the heights
+brain_node --ros-args -p use_sim_time:=true -p points:=true -p cloud_min_z:=-1.6 -p cloud_max_z:=3.2 -p holonomic:=true -p radius:=0.3
+  -p max_speed:=1.0 -p replan_s:=0.3 -p brain_args:="--ground loft.txt --radius 0.3 --speed 1.0 --restart 4 --person-radius 0.25 --sigma-growth 0.2"
+
+
+the 100: start, times touched, nearest (m), s
+   0   0    0.498   15.8
+   1   0    0.573   15.4
+   2   0    0.271   18.2
+   3   0    0.246   16.4
+   4   0    0.462   15.3
+   5   0    0.270   17.0
+   6   0    0.648   15.0
+   7   0    0.756   15.5
+   8   1   -0.119   25.1
+   9   0    0.256   23.4
+  10   0    0.244   22.8
+  11   0    0.365   21.1
+  12   0    0.298   18.2
+  13   0    0.381   16.4
+  14   0    0.365   15.0
+  15   0    1.017   14.2
+  16   1   -0.027   19.0
+  17   0    0.136   19.7
+  18   0    0.185   18.1
+  19   0    0.161   17.3
+  20   0    0.507   28.1
+  21   0    0.222   17.0
+  22   0    0.415   24.6
+  23   0    0.406   23.4
+  24   0    0.591   20.9
+  25   0    0.613   19.9
+  26   0    0.814   18.5
+  27   0    0.816   17.0
+  28   0    0.408   16.0
+  29   0    0.274   19.1
+  30   0    0.373   17.4
+  31   0    0.253   16.0
+  32   0    0.726   14.7
+  33   0    0.364   16.2
+  34   0    0.283   18.1
+  35   0    0.166   24.2
+  36   0    0.410   21.7
+  37   0    0.671   20.2
+  38   0    0.423   18.4
+  39   0    0.493   16.6
+  40   0    0.282   16.4
+  41   0    0.402   15.9
+  42   0    0.273   19.7
+  43   0    0.313   17.8
+  44   1   -0.066   21.2
+  45   0    0.436   18.7
+  46   0    0.115   17.4
+  47   0    0.400   15.5
+  48   0    0.542   25.0
+  49   0    0.306   24.4
+  50   0    0.304   23.7
+  51   0    0.271   21.1
+  52   0    0.250   21.1
+  53   0    0.216   19.9
+  54   0    0.269   16.1
+  55   0    0.392   20.0
+  56   0    0.322   16.8
+  57   0    0.323   15.7
+  58   0    0.666   14.7
+  59   0    0.262   16.2
+  60   0    0.301   16.8
+  61   0    0.304   24.8
+  62   0    0.325   22.7
+  63   0    0.199   21.1
+  64   0    0.431   20.4
+  65   0    0.302   17.9
+  66   0    0.358   15.6
+  67   0    0.405   15.3
+  68   0    0.521   16.5
+  69   0    0.163   20.1
+  70   0    0.454   18.6
+  71   0    0.268   16.7
+  72   0    0.538   16.4
+  73   0    0.194   15.4
+  74   0    0.296   25.7
+  75   0    0.299   24.6
+  76   0    0.389   22.6
+  77   0    0.465   21.7
+  78   0    0.452   21.4
+  79   0    0.246   19.5
+  80   0    0.664   17.3
+  81   0    0.772   15.8
+  82   0    0.185   22.9
+  83   0    0.039   20.7
+  84   0    0.152   19.6
+  85   0    0.088   16.9
+  86   0    0.105   16.9
+  87   0    0.273   27.5
+  88   0    0.487   26.3
+  89   0    0.784   24.6
+  90   0    0.559   22.3
+  91   0    0.423   20.1
+  92   0    0.427   19.1
+  93   0    0.689   17.4
+  94   0    0.666   16.6
+  95   1   -0.086   19.4
+  96   0    0.337   17.6
+  97   0    0.717   16.7
+  98   0    0.862   16.1
+  99   0    0.610   15.1
+
+ahead and turning only: start, times touched, nearest (m), s
+   0   0    0.502   17.6
+   1   0    0.445   18.2
+   2   0    0.017   19.0
+   3   0    0.251   16.8
+   4   0    0.201   16.0
+   5   0    0.237   16.8
+   6   0    0.600   15.1
+   7   0    0.311   29.0
+   8   0    0.398   26.4
+   9   0    0.313   23.8
+  10   1   -0.177   22.7
+  11   0    0.442   20.8
+  12   0    0.047   18.9
+  13   0    0.413   16.9
+  14   0    0.478   15.5
+  15   0    0.127   19.0
+  16   1   -0.451   19.4
+  17   1   -0.231   20.9
+  18   1   -0.399   19.6
+  19   1   -0.039   17.7
+
+first: start, times touched, nearest (m), s
+ 100   0    0.243   19.8
+ 101   1   -0.209   38.4
+ 102   0    0.554   24.2
+ 103   1   -0.016   35.4
+ 104   0    0.540   21.0
+ 105   1   -0.429   29.8
+ 106   1   -0.351   24.9
+ 107   1   -0.135   25.8
+ 108   1   -0.193   22.1
+ 109   1   -0.026   24.1
+ 110   0    0.119   18.5
+ 111   1   -0.239   18.8
+ 112   1   -0.336   19.1
+ 113   0    0.604   18.6
+ 114   0    0.208   14.9
+ 115   1   -0.243   28.1
+ 116   1   -0.507   27.4
+ 117   0    0.329   22.3
+ 118   0    0.431   23.1
+ 119   0    0.167   21.8
+ 120   0    0.173   21.2
+ 121   2   -0.447   25.5
+ 122   1   -0.144   23.9
+ 123   1   -0.021   19.0
+ 124   0    0.231   17.0
+ 125   1   -0.337   32.2
+ 126   0    0.083   20.0
+ 127   0    0.052   30.1
+ 128   0    0.162   28.3
+ 129   0    0.092   27.1
+
+bounded search: start, times touched, nearest (m), s
+ 100   1   -0.473   18.9
+ 101   0    0.542   26.2
+ 102   0    0.002   24.4
+ 103   0    0.584   23.4
+ 104   0    0.613   20.9
+ 105   0    0.429   20.8
+ 106   0    0.130   25.1
+ 107   0    0.173   22.8
+ 108   0    0.571   20.8
+ 109   1   -0.002   20.3
+ 110   0    0.180   17.7
+ 111   0    0.354   15.9
+ 112   0    0.016   15.7
+ 113   2   -0.027   17.1
+ 114   1   -0.029   15.7
+ 115   0    0.284   25.1
+ 116   0    0.214   23.9
+ 117   0    0.243   24.6
+ 118   1   -0.129   22.8
+ 119   0    0.271   18.5
+ 120   0    0.280   16.9
+ 121   0    0.572   18.2
+ 122   0    0.100   20.0
+ 123   0    0.528   18.0
+ 124   0    0.468   17.1
+ 125   2   -0.044   20.4
+ 126   0    0.226   18.3
+ 127   1   -0.014   17.1
+ 128   0    0.597   28.6
+ 129   0    0.403   26.5
+
+bounded search, sideways: start, times touched, nearest (m), s
+ 100   0    0.406   18.9
+ 101   0    0.386   24.5
+ 102   0    0.319   30.5
+ 103   0    0.619   21.4
+ 104   0    0.659   20.0
+ 105   0    0.452   18.3
+ 106   0    0.247   23.5
+ 107   0    0.397   22.6
+ 108   0    0.457   16.4
+ 109   0    0.377   19.3
+ 110   0    0.300   17.8
+ 111   0    0.279   16.1
+ 112   0    0.265   14.9
+ 113   0    0.499   16.2
+ 114   0    0.387   26.5
+ 115   0    0.214   24.5
+ 116   0    0.493   23.0
+ 117   0    0.378   21.5
+ 118   0    0.418   19.7
+ 119   0    0.495   17.8
+ 120   0    0.361   19.4
+ 121   0    0.524   17.6
+ 122   0    0.263   19.0
+ 123   0    0.353   16.8
+ 124   0    0.331   16.5
+ 125   0    0.196   20.1
+ 126   0    0.227   18.8
+ 127   0    0.442   26.6
+ 128   0    0.519   27.7
+ 129   0    0.563   23.9
