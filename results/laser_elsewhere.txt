@@ -15946,13 +15946,14 @@ told, now, 417.8: start, touches, nearest (m), s
   24   0    0.317   18.1
 
 ====================================================================================================
-Who turns back on the floor by the stairs (30 December 2026): put right already by the faster planner above; nothing more was changed.
+Who turns back on the floor by the stairs (30 December 2026): not seen again with the faster planner above; nothing more was changed.
 
 Of the 5 touched in 200 starts looking up with the faster planner, 1 was the one who stops on the floor where there is no wall and turns back, 2 the one
 who does so up on the loft, 2 someone on the stairs. Too few to try anything on, so starts were timed: the one on the floor stops 7.5-11 s after the
 robot sets off (people on by 3622.25 + 15.4 k - 7.5 - 3.5 frac(0.618 k) s, k 0-119). That the time is right was checked on 4; the robot is often 1.5 m or
-more away even so. Looking up, plans 0.1 s late. 7 of 120 before the faster planner, none now (p 0.016; no rule was set before, and whom the 7
-touched was not looked at). The one up on the loft was not timed so.
+more away even so. Looking up, plans 0.1 s late. 7 of 120 before the faster planner, none now (p 0.016; no rule was set before). Of
+those 7, played again, 3 touched the one who turns back, 2 the one on the stairs, and 2 no one (their times differ by rounding): too few to say surely that
+the one who turns back is touched less. The one up on the loft was not timed so.
 Other mendings on the first 40 of them: none touches fewer, the more room the slower. None taken.
 
                                               starts  there touched  deepest m  median s   mean s
