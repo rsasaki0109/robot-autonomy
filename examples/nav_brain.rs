@@ -55,7 +55,8 @@
 //!   where the odometry carried it from the last: it finds its place by the
 //!   walls (`support/place.rs`), and says where, `"at": [x, y, yaw]`. With
 //!   `--ground`, `"lost": true` when that is not what it sees there: it has
-//!   no plan then, and looks for itself all over the map (`support/lost.rs`).
+//!   no plan to its goal then, but looks for itself all over the map
+//!   (`support/lost.rs`), and plans to where it can tell (`support/seek.rs`).
 //! - **Flags:** `--radius M` (0.35), `--speed M/S` (1), `--response S`
 //!   (the body's velocity time constant), `--limits F,S,B,T` (forward,
 //!   sideways, backward m/s and turn rad/s from its heading; `1,0,0,1.5`
