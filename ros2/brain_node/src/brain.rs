@@ -255,8 +255,8 @@ impl Thinking {
             let _ = write!(line, r#", "max_speed": {}"#, Json(cap));
         }
         match (&seen, cloud) {
-            (_, Some(pts)) => {
-                line.push_str(r#", "points": ["#);
+            (_, Some((pts, [ahead, left]))) => {
+                let _ = write!(line, r#", "lean": [{ahead:.4}, {left:.4}], "points": ["#);
                 for (k, p) in pts.iter().enumerate() {
                     let [x, y, z] = p.map(|v| Json((v * 1e3).round_ties_even() / 1e3));
                     let _ = write!(line, "{}[{x}, {y}, {z}]", if k > 0 { ", " } else { "" });

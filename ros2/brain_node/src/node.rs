@@ -1020,16 +1020,20 @@ impl Node {
     }
 
     /// The cloud in `base_frame`, held level (a legged robot leans, on stairs
-    /// for one), in the height band, one point per `cloud_cell` cell; None
+    /// for one), in the height band, one point per `cloud_cell` cell; and
+    /// how the body leaned (rise a metre, ahead and to the left). None
     /// without its transform.
-    pub fn points(&self, cloud: &PointCloud2) -> Option<Vec<[f64; 3]>> {
-        let tf = {
+    #[allow(clippy::type_complexity)]
+    pub fn points(&self, cloud: &PointCloud2) -> Option<(Vec<[f64; 3]>, [f64; 2])> {
+        let (tf, lean) = {
             let all = lock(&self.tf);
             let base = &self.p.base_frame;
             let on_map = |at| all.lookup(&self.p.map_frame, base, at);
             let stands = on_map(Some(nanos(&cloud.header.stamp))).or_else(|| on_map(None));
             let level = stands.map_or(Transform::IDENTITY, |(t, _)| t.leaning());
-            level.after(&all.lookup(base, &cloud.header.frame_id, None)?.0)
+            let up = level.apply([0.0, 0.0, 1.0]);
+            let on_it = all.lookup(base, &cloud.header.frame_id, None)?.0;
+            (level.after(&on_it), [-up[0] / up[2], -up[1] / up[2]])
         };
         let field = |name: &str| {
             let f = cloud.fields.iter().find(|f| f.name == name)?;
@@ -1068,7 +1072,7 @@ impl Node {
                 }
             }
         }
-        Some(out)
+        Some((out, lean))
     }
 
     // --- where the robot is, and where it goes ----------------------------

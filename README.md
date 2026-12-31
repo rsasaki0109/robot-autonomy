@@ -94,7 +94,8 @@ here has run on a real robot yet.
   ([output](results/stairs_nav2.txt), `scripts/ros2/stairs_nav2.py`,
   [video](https://rsasaki0109.github.io/robot-navigation/#stairs)).
   The ROS 2 node does it too, on a Mid-360's point cloud: up there in 100 of
-  100 starts, touching someone in 4, in simulation
+  100 starts, touching someone in 4, in simulation; in 2 on a map of heights it made
+  itself when driven round once
   ([how](#stairs-with-the-ros-2-node), [every run](results/stairs_mid360_ros2.txt)).
   With `look` for `laser` that example leans its body back to look up the stairs, and
   looks twice for a safe way: someone touched in 2 of 100 other starts, not
@@ -1466,18 +1467,38 @@ brain_node --ros-args -p points:=true -p cloud:=livox/points \
   -p brain_args:="--ground heights.txt --radius 0.3 --restart 4"
 ```
 
-`heights.txt` is a grid in the map's frame: `# origin: X Y`, then `nx ny
-cell`, then `ny` rows of heights in metres, southernmost first, walls and rails
-as high as they are. You have to supply it; nothing here makes one from a
-robot's own clouds yet. TF needs the lidar's place on the body and the body's
-lean (map to `base_link` with roll and pitch): the node holds each cloud level
-by it. `cloud` has to be a `PointCloud2` (not Livox's own message). In
-simulation, with a Mid-360 nose down by 13 degrees, it got up to the loft in
-100 of 100 starts and touched someone in 4; on a base that cannot step
-sideways in 20 of 20, touching someone in 5
-([every run](results/stairs_mid360_ros2.txt)). All 20,000 points of a cloud
-cost 42 % of one core and 54 MB, a fifth of them 15 % and 46 MB. It has not
-been on a real robot.
+The robot makes `heights.txt` itself, driven round by hand once, up and down
+the stairs too, with its place on the map known as ever:
+
+```bash
+brain_node --ros-args -p points:=true -p cloud:=livox/points \
+  -p cloud_min_z:=-1.6 -p cloud_max_z:=3.2 -r cmd_vel:=not_used \
+  -p brain_args:="--survey heights.txt --lidar 0.161,0,0.123"
+```
+
+(`cmd_vel` is put aside so that the node does not hold the robot still while
+you drive; `--lidar` is where the lidar is on the body.) How high the body is
+it works out from the ground so far, and from the body's lean where that is
+out of sight. People walking by are left out; someone who stands there the
+whole time is not. What was not seen is as good as a wall, but for gaps up to
+0.4 m across, which take after what is round them: look the file over where
+there is a drop.
+Up to the loft on files made like this, one drive of 100 s each: 100 of 100
+starts, touching someone in 2, against 4 on the exact heights
+([every run](results/stairs_mid360_ros2.txt)). It takes a third of one core
+and 84 MB while you drive.
+
+The file is a grid in the map's frame: `# origin: X Y`, then `nx ny cell`,
+then `ny` rows of heights in metres, southernmost first, walls and rails as
+high as they are; one height a place, no floor above another. TF needs the
+lidar's place on the body and the body's lean (map to `base_link` with roll
+and pitch): the node holds each cloud level by it. `cloud` has to be a
+`PointCloud2` (not Livox's own message). On exact heights, in simulation, with
+a Mid-360 nose down by 13 degrees, it got up to the loft in 100 of 100 starts
+and touched someone in 4; on a base that cannot step sideways in 20 of 20,
+touching someone in 5 ([every run](results/stairs_mid360_ros2.txt)). All
+20,000 points of a cloud cost 42 % of one core and 54 MB, a fifth of them 15 %
+and 46 MB. It has not been on a real robot.
 
 Scored against the simulator's true people (`/sim/people`; the brain
 publishes its tracks on `/people`), within 7 m, over 12 crossings:

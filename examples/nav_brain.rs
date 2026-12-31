@@ -47,6 +47,10 @@
 //! - **Stairs:** with `--ground FILE`, the height of the ground, it climbs
 //!   (`support/climb.rs`); it plans round people there with `--radius`,
 //!   `--speed` and `--restart`, and none of the other flags for how to.
+//! - **The ground's height:** `--survey FILE` writes that file from `points`
+//!   while the robot is driven round by hand (`support/survey.rs`); with
+//!   `"lean": [ahead, left]`, how its body slopes (m a metre), better;
+//!   `--lidar X,Y,Z` (0,0,0.1) is where the lidar is on the body.
 //! - **Flags:** `--radius M` (0.35), `--speed M/S` (1), `--response S`
 //!   (the body's velocity time constant), `--limits F,S,B,T` (forward,
 //!   sideways, backward m/s and turn rad/s from its heading; `1,0,0,1.5`
@@ -172,6 +176,8 @@ mod nav2;
 mod restart;
 #[path = "support/sense.rs"]
 mod sense;
+#[path = "support/survey.rs"]
+mod survey;
 #[path = "support/thor.rs"]
 mod thor;
 #[path = "support/turn.rs"]
@@ -434,6 +440,7 @@ struct Options {
     blind: Blind,
     detect: Detect,
     ground: Option<climb::Climb>,
+    survey: Option<survey::Survey>,
 }
 
 /// `--step-aside [A,R,B,K,V,O]`: how people make room for the robot,
@@ -576,6 +583,13 @@ impl Options {
                 split: args.iter().any(|a| a == "--split"),
                 split_link_m: flag("--split-link", 0.075),
             },
+            survey: value("--survey").map(|file| {
+                let at = value("--lidar")
+                    .map_or("0,0,0.1", String::as_str)
+                    .split(',');
+                let at: Vec<f64> = at.map(|x| x.parse().expect("--lidar X,Y,Z")).collect();
+                survey::Survey::new(file, DVec3::from_slice(&at))
+            }),
             ground: value("--ground").map(|file| {
                 let text = std::fs::read_to_string(file).expect("--ground FILE");
                 climb::Climb::new(&text, flag("--radius", 0.35)).expect("--ground FILE")
@@ -1212,6 +1226,7 @@ fn main() {
         blind,
         detect,
         mut ground,
+        mut survey,
         ..
     } = options;
     let mut senses = Senses::with_tracker(laser, tracker_config(gate, accel, confirm, lost_s));
@@ -1228,6 +1243,10 @@ fn main() {
         let held = (&mut map, &mut goal, &mut footprint);
         if setting(&v, held, (wall_margin, unknown_is_wall, cell)) {
             continue;
+        }
+        if let (Some(survey), true) = (&mut survey, v.get("points").is_some()) {
+            let f = |k: &str| v[k].as_f64().expect("number");
+            survey.see(&v, DVec3::new(f("x"), f("y"), 0.0), f("yaw"), f("t"));
         }
         let Some(map) = &map else {
             writeln!(out, "{{\"tracks\": [], \"plan\": []}}").expect("stdout");
@@ -1348,6 +1367,9 @@ fn main() {
         }
         writeln!(out, "{reply}").expect("stdout");
         out.flush().expect("flush");
+    }
+    if let Some(survey) = survey {
+        survey.write();
     }
 }
 

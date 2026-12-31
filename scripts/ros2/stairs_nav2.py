@@ -21,6 +21,9 @@ place of the level laser: a cloud on utlidar/cloud, 4000 points ten times a
 second (of its 20,000), 360 by -7 to 52 degrees, nose down by 13, the body
 tilting with the slope in TF too, half a degree off. STAIRS_GROUND=FILE writes
 the ground's height for nav_brain's --ground, and that is all.
+STAIRS_DRIVE=1 has it driven by hand once round both floors among the people,
+for the brain's --survey (with N for 1, the people N - 1 s further on); STAIRS_LOST=1 has it take itself to be 2 cm and half
+a degree off, anew each time.
 STAIRS_TRACE=DIR keeps each run's way; STAIRS_NOBODY=1 leaves the people out.
 """
 
@@ -202,6 +205,11 @@ class Leaning:
         r = stance(yaw, gx, gy)
         tf.transform.translation.z = ground(x, y) + BODY
         q = tf.transform.rotation
+        if os.environ.get("STAIRS_LOST"):
+            dx, dy, turn = self.sim.rng.normal(0, 1, 3) * (0.02, 0.02, math.radians(0.5))
+            tf.transform.translation.x += dx
+            tf.transform.translation.y += dy
+            r = stance(yaw + turn, gx, gy)
         q.x, q.y, q.z, q.w = (float(v) for v in quaternion(r))
         self.to.sendTransform(tf)
 
@@ -364,6 +372,32 @@ def run(sim, k, ways):
     return r
 
 
+ROUTE = [START[:2], (5.5, 1.5), (12.5, 1.5), (12.5, 3.2), (6.0, 3.2), (1.5, 6.5), (5.0, 7.0), (5.5, 5.7), (9.8, 5.7),
+         (12.8, 5.3), (12.8, 7.2), (10.0, 7.2), (9.8, 5.7), (5.5, 5.7)]
+
+
+def drive(sim, ways):
+    """Along ROUTE at 0.6 m/s, waiting for who is in the way."""
+    late = float(os.environ["STAIRS_DRIVE"]) - 1
+    sim.rng = np.random.default_rng(round(late) + 1)
+    t0, (x, y, yaw) = sim.t, START
+    for bx, by in ROUTE[1:]:
+        while math.hypot(bx - x, by - y) > 0.02:
+            people = ways[min(len(ways) - 1, round((sim.t - t0 + late) * 30))]
+            way = math.atan2(by - y, bx - x)
+            off = (way - yaw + math.pi) % (2 * math.pi) - math.pi
+            yaw += max(-1.0 * DT, min(1.0 * DT, off))
+            ahead = (x + 0.4 * math.cos(way), y + 0.4 * math.sin(way))
+            if abs(off) < 0.3 and all(math.dist(ahead, p) > 0.7 for p in people):
+                go = min(0.6 * DT, math.hypot(bx - x, by - y))
+                x, y = x + go * math.cos(way), y + go * math.sin(way)
+            sim.step(people)
+            sim.pose = [x, y, yaw]
+            if sim.t - t0 > 200:
+                raise SystemExit("the way stays shut")
+    print(json.dumps({"driven_s": round(sim.t - t0, 1)}), flush=True)
+
+
 def main():
     how, out, n = sys.argv[1], sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 20
     first = int(sys.argv[4]) if len(sys.argv) > 4 else 0
@@ -384,6 +418,10 @@ def main():
     for _ in range(60):
         sim.step([])
     ways = [()] if os.environ.get("STAIRS_NOBODY") else people_at()
+    if os.environ.get("STAIRS_DRIVE"):
+        drive(sim, ways)
+        rclpy.shutdown()
+        return
     with open(out, "w") as f:
         for k in range(first, n):
             r = run(sim, k, ways)

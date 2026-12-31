@@ -606,7 +606,8 @@ class Brain(LifecycleNode):
     def points(self, cloud):
         """The cloud in `base_frame`, held level (a legged robot leans, on
         stairs for one), in the height band, one point per `cloud_cell` cell;
-        None without its transform."""
+        and how the body leaned (rise a metre, ahead and to the left). None
+        without its transform."""
         try:
             tf = self.tf.lookup_transform(self.base_frame, cloud.header.frame_id, Time())
         except Exception:  # noqa: BLE001 (no TF yet)
@@ -628,7 +629,8 @@ class Brain(LifecycleNode):
         pts = pts @ level.T
         pts = pts[(pts[:, 2] >= self.cloud_z[0]) & (pts[:, 2] <= self.cloud_z[1])]
         _, keep = np.unique(np.floor(pts / self.cloud_cell).astype(np.int64), axis=0, return_index=True)
-        return np.round(pts[np.sort(keep)], 3).tolist()
+        lean = [round(float(-level[k, 2] / level[2, 2]), 4) for k in (0, 1)]
+        return np.round(pts[np.sort(keep)], 3).tolist(), lean
 
     def on_odom(self, msg):
         with self.lock:
@@ -974,7 +976,7 @@ class Brain(LifecycleNode):
                         with self.lock:
                             self.path_requests.insert(0, request)
                     continue
-                frame["points"] = pts
+                frame["points"], frame["lean"] = pts
             else:
                 frame.update(
                     {
