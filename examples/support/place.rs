@@ -94,8 +94,9 @@ pub(crate) fn from_text(text: &str, origin: DVec2, res: f64) -> Option<Faces> {
             return None;
         }
         let cells = faces.entry((level, way)).or_default();
-        for p in at.chunks_exact(2) {
-            let p = DVec2::new(p[0], p[1]) - origin;
+        let (xs, ys) = (at.iter().step_by(2), at.iter().skip(1).step_by(2));
+        for (&x, &y) in xs.zip(ys) {
+            let p = DVec2::new(x, y) - origin;
             let c = (p / res).floor();
             cells.insert([c.x as i32, c.y as i32], p);
         }

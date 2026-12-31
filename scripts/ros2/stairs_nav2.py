@@ -104,6 +104,11 @@ def turn_y(a):
     return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
 
 
+def turn_z(a):
+    c, s = math.cos(a), math.sin(a)
+    return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+
+
 def stance(yaw, gx, gy=0.0):
     """How the body is turned (its axes as columns) on ground rising gx, gy."""
     up = np.array([-gx, -gy, 1.0])
@@ -244,9 +249,10 @@ class Leaning:
         tf.transform.translation.z = ground(x, y) + BODY
         q = tf.transform.rotation
         if self.sim.odometer:
-            x, y, yaw = self.sim.odometer.moved(x, y, yaw)
+            # The body leans as it does: only its place and heading drift.
+            x, y, drifted = self.sim.odometer.moved(x, y, yaw)
             tf.transform.translation.x, tf.transform.translation.y = x, y
-            r = stance(yaw, gx, gy)
+            r = turn_z(drifted - yaw) @ r
         if os.environ.get("STAIRS_LOST"):
             dx, dy, turn = self.sim.rng.normal(0, 1, 3) * (0.02, 0.02, math.radians(0.5))
             tf.transform.translation.x += dx
@@ -270,7 +276,7 @@ class Stairs(Sim):
         if os.environ.get("STAIRS_ODOM"):
             self.odometer = Odometer(self.rng)
             # Where the node says it is, against where it was then.
-            self.were, self.off = {}, []
+            self.were, self.off, self.ways_off = {}, [], []
             self.create_subscription(PoseWithCovarianceStamped, "amcl_pose", self.on_place, 100)
         self.tf = Leaning(self, self.tf)
         self.mount = StaticTransformBroadcaster(self)
@@ -287,6 +293,7 @@ class Stairs(Sim):
             p, q = m.pose.pose.position, m.pose.pose.orientation
             turn = (2 * math.atan2(q.z, q.w) - yaw + math.pi) % (2 * math.pi) - math.pi
             self.off.append((math.hypot(p.x - x, p.y - y), abs(math.degrees(turn))))
+            self.ways_off.append((round(self.t, 2), x, y, yaw, p.x - x, p.y - y, math.degrees(turn)))
 
     def lost(self):
         """How far off its place was, m and degrees: median and most."""
@@ -343,7 +350,9 @@ class Stairs(Sim):
     def publish(self, people):
         self.people = people
         if self.odometer:
-            self.were[round(self.t * 1000)] = tuple(self.pose)
+            # Its heading as seen from above, as TF's is: on a slope not quite the way it goes.
+            ahead = stance(self.pose[2], *self.slope())[:, 0]
+            self.were[round(self.t * 1000)] = (*self.pose[:2], math.atan2(ahead[1], ahead[0]))
         # A cloud every other step: ten a second.
         self.steps = getattr(self, "steps", 0) + 1
         walls, self.walls = self.walls, None if MID360 and self.steps % 2 else self.walls
@@ -448,7 +457,7 @@ def run(sim, k, ways):
         r |= sim.lost()
     if os.environ.get("STAIRS_TRACE"):
         with open(os.path.join(os.environ["STAIRS_TRACE"], f"{os.path.basename(sys.argv[2])}.{k}"), "w") as f:
-            json.dump({**r, "trace": trace}, f)
+            json.dump({**r, "trace": trace, "t0": t0, "place": getattr(sim, "ways_off", [])}, f)
     return r
 
 
