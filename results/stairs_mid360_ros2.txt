@@ -990,7 +990,7 @@ It notices that it is lost, stands, and looks for itself (nav_brain --ground wit
 Lost is when for half a second more than a quarter of the points hang where the map has empty air (5 % where the place is right, 60 % where it
 is wrong), or more than 3 % of the beams go through a wall. The reply has no plan then and the node stands. The brain looks all over the map for a
 place that fits; it takes one that is unlike all the others and that it finds twice in a row. A goal is given up after 5 s without a plan
-(failure_tolerance). It does this on a finished file of heights, not while the map is made.
+(failure_tolerance). It does this on a finished file of heights; while the map is made, see the section after this.
 
 The climbs as above, on the files of drives 74, 95 and 116, but 2 to 8 s on its way the odometry leaps once, by 0.5 to 4 m and any turn, as if
 the robot had been carried or had slipped (STAIRS_LEAP=1).
@@ -1458,3 +1458,243 @@ no leap, before: start, times touched, nearest (m), s, * not up there
   97   0    0.615   17.6
   98   0    0.218   17.3
   99   0    0.599   16.0
+
+====================================================================================================================================
+It notices that it is lost while it makes the map, too (nav_brain --survey with --place), 31 December 2026.
+
+While it is lost the map stays as it is; a cloud that looks wrong waits till that is clear (half a second), and is thrown away if it was. What was
+never seen counts neither for nor against a place. It is back once it has found its place twice in a row, unlike any other by a wider margin
+than on a finished map, with half of the points of walls on walls it knows. It can only find itself where it has been: whoever drives has to go
+back the way they came when the node says "lost". The driver of these tests does.
+
+1. Through ROS 2: drives 74, 95 and 116 with the odometry that drifts, which leaps every 25 s of the way by 0.5 to 4 m and any turn
+(STAIRS_DRIVE with STAIRS_LEAP=1), 4 leaps a drive.
+
+                               leaps  noticed  back  off at the end (m)     cells of the map too low / too high by over 0.15 m (drives 74, 95, 116)
+as it is now                      12       12    12  0.02, 0.01, 0.04       0/15, 0/22, 2/47
+before                            12        0     0  11.1, 5.9, 1.4         1827/1734, 3442/965, 1141/2173
+before, no leap                    0        -     -  -                      0/35, 1/43, 0/29
+
+2. Up to the loft on those files, each on its own clouds, as in the sections above.
+
+                               starts  up there  touched someone  median s
+files made as it is now           100       100                9      18.0
+files made before                  33         0                0         -   (it finds no way, and gives up after 5 s)
+
+3. Six recorded drives, three times each, exact odometry but for the leaps: 57 leaps. 54 were noticed and all 54 found again, median 1.7 s, most
+9.8 s; the other 3 are the last leap of drive 32, whose recording ends before half a second is over. It never settled on a wrong place, and
+the maps were as good as without leaps (0 to 4 cells too low). No false alarm in the six drives without leaps. These starts had no part in
+setting the numbers, but the recordings did, all in the one room.
+On the way there, with other starts: it took itself for back where it was not in 6 of 88 leaps when the driver went on into places not on the
+map; and once wrote a floor 1.1 m under the floor, as clouds of some 50 points had cleared a doubt. Such clouds say nothing now.
+
+4. That last rule holds on a finished map as well, so the climbs with a leap once more, starts 0 to 99: 91 of 100 up there (93 before), 0 said
+it was there and was not, the other 9 stood and gave up; touching someone in 10 (6 before on the same starts, 1 on 100 others). Back after
+1.4 s (median), 5.3 s at most.
+
+Simulated all of it, and the driver turns back at once. Being carried somewhere the map does not show is not told from being on it until the
+driver brings it back. It still closes no loops.
+
+files made as it is now: start, times touched, nearest (m), s, * not up there
+   0   0    0.385   15.6
+   1   0    0.383   17.1
+   2   0    0.378   18.6
+   3   0    0.108   19.3
+   4   0    0.516   14.9
+   5   0    0.297   15.9
+   6   0    0.624   16.9
+   7   0    0.325   15.4
+   8   1   -0.040   25.3
+   9   0    0.333   23.2
+  10   0    0.303   21.5
+  11   0    0.390   20.1
+  12   0    0.261   19.3
+  13   0    0.333   17.3
+  14   0    0.324   14.6
+  15   0    1.004   14.7
+  16   0    0.291   17.3
+  17   1   -0.483   18.7
+  18   0    0.103   18.0
+  19   0    0.079   17.5
+  20   0    0.075   15.8
+  21   0    0.376   25.6
+  22   0    0.365   25.0
+  23   0    0.455   23.3
+  24   0    0.641   21.6
+  25   0    0.102   20.4
+  26   0    0.856   18.5
+  27   0    0.512   16.3
+  28   0    0.297   19.4
+  29   0    0.298   19.0
+  30   0    0.327   16.8
+  31   0    0.347   15.5
+  32   0    0.550   15.6
+  33   0    0.404   15.8
+  34   0    0.510   25.9
+  35   0    0.357   23.2
+  36   0    0.538   22.2
+  37   0    0.370   20.2
+  38   0    0.422   18.6
+  39   0    0.428   17.1
+  40   0    0.188   16.4
+  41   0    0.756   15.2
+  42   0    0.409   19.5
+  43   0    0.362   17.7
+  44   0    0.135   18.2
+  45   0    0.332   15.8
+  46   1   -0.005   16.9
+  47   0    0.341   27.6
+  48   0    0.242   28.3
+  49   0    0.545   23.0
+  50   0    0.424   22.3
+  51   0    0.202   23.1
+  52   0    0.337   20.9
+  53   0    0.348   17.4
+  54   0    0.283   16.7
+  55   1   -0.013   19.9
+  56   0    0.311   17.2
+  57   0    0.323   15.5
+  58   0    0.816   14.7
+  59   0    0.225   15.9
+  60   0    0.181   16.7
+  61   0    0.371   24.3
+  62   0    0.466   22.8
+  63   0    0.323   22.1
+  64   0    0.384   19.7
+  65   0    0.385   17.4
+  66   0    0.402   16.2
+  67   0    0.448   17.8
+  68   0    0.504   16.7
+  69   0    0.410   18.0
+  70   0    0.114   20.0
+  71   0    0.363   17.0
+  72   0    0.701   16.7
+  73   0    0.215   15.8
+  74   0    0.406   15.1
+  75   0    0.393   24.2
+  76   0    0.089   46.7
+  77   1   -0.022   32.1
+  78   1   -0.062   21.4
+  79   0    0.255   19.6
+  80   0    0.605   17.3
+  81   0    1.225   15.6
+  82   0    0.818   14.7
+  83   1   -0.001   20.7
+  84   1   -0.010   19.0
+  85   0    0.162   19.0
+  86   1   -0.136   17.3
+  87   0    0.309   27.0
+  88   0    0.434   26.3
+  89   0    0.554   24.0
+  90   0    0.465   22.0
+  91   0    0.590   20.4
+  92   0    0.669   19.2
+  93   0    0.693   17.9
+  94   0    0.813   16.6
+  95   0    0.945   15.4
+  96   0    0.351   17.7
+  97   0    0.658   16.7
+  98   0    0.381   17.6
+  99   0    0.554   15.7
+
+leap on a finished map: start, times touched, nearest (m), s, * not up there
+   0   0    0.532   21.4
+   1   0    0.495   17.5
+   2   0    0.238   22.5
+   3   0    0.228   20.6
+   4   0    0.332   17.8
+   5   0    0.710   16.6
+   6   0    0.368   28.3
+   7   0    0.354   26.7
+   8   0    0.273   25.4
+   9   0    0.253   24.6
+  10   0    0.301   22.5
+  11   0    0.254   20.1
+  12   0    0.228   20.1
+  13   0    0.244   22.7
+  14   0    0.412   20.7
+  15   0    0.105   22.7
+  16   1   -0.136   21.2
+  17   0    0.068   20.0
+  18   0    0.089   19.8
+  19   0    0.451   29.9
+  20   0    0.282   28.4
+  21   0    0.387   27.1
+  22   0    0.056   25.8
+  23   0    0.575   23.7
+  24   0    0.220   22.3
+  25   0    0.954   20.5
+  26   0    0.662   18.9
+  27   0    0.345   21.4
+  28   1   -0.067   19.9
+  29   0    0.363   18.0
+  30   0    0.731   17.4
+  31   0    0.292   18.5
+  32   0    0.350   21.7
+  33   0    0.490   27.3
+  34   0    0.335   25.4
+  35   0    0.411   24.5
+  36   0    0.412   21.7
+  37   0    0.491   20.5
+  38   0    0.449   20.1
+  39   2   -0.046   19.5
+  40   1   -0.459   16.8
+  41   0    0.325   21.4
+  42   0    0.333   19.8
+  43   0    0.330   18.9
+  44   0    0.303   17.7
+  45   0    0.196   19.1
+  46   1   -0.327   28.8
+  47   0    0.227   30.4
+  48   0    0.412   24.6
+  49   0    0.682    8.2 *
+  50   0    0.253   24.3
+  51   0    0.351   22.8
+  52   1   -0.385   21.5
+  53   0    0.604   19.4
+  54   0    0.367   18.1
+  55   1   -0.208   18.6
+  56   0    0.478   17.0
+  57   0    0.647   16.3
+  58   0    0.263   18.0
+  59   0    0.259   27.6
+  60   0    0.436   26.0
+  61   0    0.415   24.3
+  62   0    0.489   23.5
+  63   0    0.485   21.0
+  64   0    0.425   19.5
+  65   0    0.451   21.4
+  66   0    0.537   19.8
+  67   0    0.243   13.6 *
+  68   0    0.430    9.7 *
+  69   0    0.371   18.1
+  70   0    1.279    7.6 *
+  71   0    0.201   18.8
+  72   0    1.428   12.7 *
+  73   0    0.228   29.7
+  74   2   -0.042   36.9
+  75   0    0.377   24.2
+  76   1   -0.018   21.0
+  77   0    0.462   20.9
+  78   0    0.418    7.3 *
+  79   0    0.625   18.3
+  80   0    1.189   17.7
+  81   0    0.033   24.7
+  82   0    0.031   22.7
+  83   2   -0.019   40.0
+  84   0    0.391   32.4
+  85   0    0.400   31.2
+  86   0    0.349   29.3
+  87   0    0.297   27.9
+  88   0    0.491    7.9 *
+  89   0    1.606    9.1 *
+  90   0    0.601   22.5
+  91   0    0.351   20.5
+  92   0    0.501   19.8
+  93   0    0.841   18.6
+  94   0    0.694   17.1
+  95   0    0.277   19.8
+  96   0    0.371   18.0
+  97   0    0.556   19.5
+  98   0    0.358   18.7
+  99   0    1.909    7.6 *

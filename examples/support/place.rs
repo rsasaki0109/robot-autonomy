@@ -27,6 +27,8 @@ const MOST: usize = 1500;
 const FEWEST: usize = 60;
 /// The share of the points of walls that has to be on them.
 const FITS: f64 = 0.4;
+/// So near a wall's line, a point is on it (m).
+const ON_M: f64 = 0.06;
 
 /// The ways a beam goes: +x, -x, +y, -y, and the cell it came from there.
 const WAYS: [[i32; 2]; 4] = [[-1, 0], [1, 0], [0, -1], [0, 1]];
@@ -188,6 +190,17 @@ impl Walls {
         };
         let found = ways(beam).into_iter().filter_map(of);
         found.min_by(|a, b| a.0.abs().total_cmp(&b.0.abs()))
+    }
+
+    /// The share of the points of walls among `pts`, seen from `eye`, that are
+    /// on one of its walls.
+    pub(crate) fn share(&self, pts: &[DVec3], eye: DVec2) -> f64 {
+        let high = || pts.iter().filter(|p| level(p.z).is_some());
+        let on = |p: &&DVec3| {
+            let off = self.off(**p, p.truncate() - eye);
+            off.is_some_and(|(far, _)| far.abs() < ON_M)
+        };
+        high().filter(on).count() as f64 / high().count().max(1) as f64
     }
 
     /// How to move `pts` (on the map, by the place told) about the robot at

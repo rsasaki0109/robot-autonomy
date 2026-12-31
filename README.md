@@ -1511,10 +1511,17 @@ On a finished `heights.txt` it notices when it is lost (carried, or its feet
 slipped): what it sees hangs in what should be empty air, or lies behind
 walls. It stands then, looks for itself all over the map, and goes on; if it
 is not sure where it is within 5 s, it gives the goal up. With its place
-thrown off by 0.5 to 4 m on the way, it got up in 186 of 200 climbs and stood
-and gave up in the other 14; without this, in 0 of 33
+thrown off by 0.5 to 4 m on the way, it got up in 91 of 100 climbs and stood
+and gave up in the other 9; without this, in 0 of 33
 ([every run](results/stairs_mid360_ros2.txt)). It walked some 0.9 m before it
 had its place again.
+
+It notices while it makes the map, too, and leaves the map as it is until it
+is back. It can only find itself where it has been, so when the node warns
+`lost`, drive back the way you came until it says `back on the map`. In
+simulation, thrown off four times in each of three drives, it was back all 12
+times and got up in 100 of 100 starts on those maps, touching someone in 9;
+on maps made without this, in 0 of 33.
 
 The file is a grid in the map's frame: `# origin: X Y`, then `nx ny cell`,
 then `ny` rows of heights in metres, southernmost first, walls and rails as

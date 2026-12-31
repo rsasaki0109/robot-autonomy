@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use glam::{DVec2, DVec3};
 
-use crate::lost::{every, from, look, Air, Shares, Stand, Watch};
+use crate::lost::{every, from, look, Air, Shares, Stand, Watch, WHOLE};
 use crate::place::{from_text, of_tops, Walls};
 use robot_stack::foresight::{ForecastSet, ForesightError, TimedState, WorldForecast};
 use robot_stack::navigation::{
@@ -213,14 +213,14 @@ impl Climb {
             air: 1.0 - on + on * self.air.shares(pts.iter().copied()).0,
             through: self.air.through(from(here, eye), &pts),
         };
-        if !self.watch.see(shares, all.len(), t) {
-            if shares.few() {
+        if !self.watch.see(shares, all.len(), t, &WHOLE) {
+            if shares.few(&WHOLE) {
                 self.body += 0.1 * (body - self.body);
             }
             return at;
         }
         // It may be back already, and only has to stay so.
-        if shares.few() || !self.watch.looks(t) {
+        if shares.few(&WHOLE) || !self.watch.looks(t) {
             return at;
         }
         let fit = |(o, yaw): Stand| {
@@ -228,7 +228,7 @@ impl Climb {
             let (q, yaw) = self.onto_walls(&seen, (o, yaw));
             (q.truncate().extend(self.walk(q.truncate())), yaw)
         };
-        let found = look(&self.air, (eye, &all), &self.stands, fit);
+        let found = look(&self.air, (eye, &all), &self.stands, &WHOLE, fit);
         match self.watch.again(found) {
             Some((q, yaw)) => (q.truncate().extend(o.z), yaw),
             None => at,

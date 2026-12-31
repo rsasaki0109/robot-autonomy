@@ -29,7 +29,9 @@ legged robot's (`Odometer`; 2: twice as much): where it is on the map is the
 node's to say. It is told where it starts, 5 cm and 2 degrees off (exactly
 when it is driven: there its own map begins).
 STAIRS_LEAP=1 has the odometry leap once in each climb, 2 to 8 s on its way: 0.5
-to 4 m and any turn, as if it had been carried, or slipped.
+to 4 m and any turn, as if it had been carried, or slipped. With STAIRS_DRIVE it
+leaps every 25 s; told that it is lost, who drives it goes back the way it came
+until it is not.
 STAIRS_TRACE=DIR keeps each run's way; STAIRS_NOBODY=1 leaves the people out.
 """
 
@@ -237,6 +239,9 @@ class Odometer:
         self.was = (x, y, yaw)
         return self.at
 
+    def leap(self, far, way, turn):
+        self.at = [self.at[0] + far * math.cos(way), self.at[1] + far * math.sin(way), self.at[2] + turn]
+
 
 class Leaning:
     """What tells TF where the body is: on the ground under it, on its slope."""
@@ -278,7 +283,7 @@ class Stairs(Sim):
         if os.environ.get("STAIRS_ODOM"):
             self.odometer = Odometer(self.rng)
             # Where the node says it is, against where it was then.
-            self.were, self.off, self.ways_off = {}, [], []
+            self.were, self.off, self.ways_off, self.is_lost = {}, [], [], False
             self.create_subscription(PoseWithCovarianceStamped, "amcl_pose", self.on_place, 100)
         self.tf = Leaning(self, self.tf)
         self.mount = StaticTransformBroadcaster(self)
@@ -295,6 +300,8 @@ class Stairs(Sim):
             p, q = m.pose.pose.position, m.pose.pose.orientation
             turn = (2 * math.atan2(q.z, q.w) - yaw + math.pi) % (2 * math.pi) - math.pi
             self.off.append((math.hypot(p.x - x, p.y - y), abs(math.degrees(turn))))
+            # As unsure as the node says it is when it is lost.
+            self.is_lost = m.pose.covariance[0] > 1.0
             self.ways_off.append((round(self.t, 2), x, y, yaw, p.x - x, p.y - y, math.degrees(turn)))
 
     def lost(self):
@@ -444,8 +451,7 @@ def run(sim, k, ways):
         t = sim.t - t0
         if os.environ.get("STAIRS_LEAP") and leapt is None and t >= leap_s:
             leapt = sim.t
-            at = sim.odometer.at
-            sim.odometer.at = [at[0] + leap_m * math.cos(way), at[1] + leap_m * math.sin(way), at[2] + turn]
+            sim.odometer.leap(leap_m, way, turn)
         people = who(t)
         x, y, yaw = sim.pose
         g = min((gap(x, y, p) for p in people), default=math.inf)
@@ -492,6 +498,21 @@ def drive(sim, ways):
         sim.odometer.rng = sim.rng
         sim.put()
     t0, (x, y, yaw) = sim.t, START
+    chance = np.random.default_rng(7000 + round(late))
+    leaps, been, back, lost_s = [], [], 0, 0.0
+    next_leap = 15.0 if os.environ.get("STAIRS_LEAP") else math.inf
+
+    def go_back():
+        """Told that it is lost, the way it came, till it is back on its map, and on from where it turned."""
+        nonlocal back, lost_s
+        while sim.is_lost or back:
+            lost_s += DT * sim.is_lost
+            back = min(back + 1, len(been) - 1) if sim.is_lost else back - 1
+            sim.pose = list(been[-1 - back])
+            sim.step(ways[min(len(ways) - 1, round((sim.t - t0 + late) * 30))])
+            if sim.t - t0 > 400:
+                raise SystemExit("it stays lost")
+
     for bx, by in ROUTE[1:]:
         while math.hypot(bx - x, by - y) > 0.02:
             people = ways[min(len(ways) - 1, round((sim.t - t0 + late) * 30))]
@@ -504,9 +525,19 @@ def drive(sim, ways):
                 x, y = x + go * math.cos(way), y + go * math.sin(way)
             sim.step(people)
             sim.pose = [x, y, yaw]
-            if sim.t - t0 > 200:
+            been.append((x, y, yaw))
+            if len(been) * DT > next_leap:
+                next_leap += 25
+                leap_m, way, turn = chance.uniform((0.5, -math.pi, -math.pi), (4, math.pi, math.pi))
+                sim.odometer.leap(leap_m, way, turn)
+                leaps.append([round(sim.t, 2), round(leap_m, 1), round(math.degrees(turn))])
+            if leaps:
+                go_back()
+            if sim.t - t0 > 400:
                 raise SystemExit("the way stays shut")
     lost = sim.lost() if sim.odometer else {}
+    if leaps:
+        lost |= {"leaps": leaps, "lost_s": round(lost_s, 1), "end_off_m": round(math.hypot(*sim.ways_off[-1][4:6]), 3)}
     print(json.dumps({"driven_s": round(sim.t - t0, 1), **lost}), flush=True)
 
 

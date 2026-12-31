@@ -1,36 +1,70 @@
-//! With `--ground` and `--place`: whether the robot is lost, and where it is
-//! then.
+//! With `--place`: whether the robot is lost, and where it is then.
 //!
 //! Where it thinks it is right, a lidar's points lie on the heights it knows,
 //! but for people: some 5 % of them hang in what should be empty air, and
 //! some 60 % where it is wrong. And no beam goes through a wall, where in a
-//! corner that is much like the right one some 5 % do. More than [`LOST`] of
-//! either for [`FOR_S`] and it is lost: the reply says `"lost": true` and has no plan. It looks for itself
-//! all over the map then: a place that is unlike the others, found twice in a
-//! row. It is back once that has fitted for [`FOR_S`].
+//! corner that is much like the right one some 5 % do. More than its
+//! [`Limits`] of either for [`FOR_S`] and it is lost: the reply says
+//! `"lost": true`, and has no plan. It looks for itself all over the map
+//! then: a place that is unlike the others, found twice in a row. It is back
+//! once that has fitted for [`FOR_S`].
 
 use glam::{DVec2, DVec3};
 
 /// The shares of points in the air and of beams through walls that are too
-/// many, and few enough again.
-const LOST: Shares = Shares {
-    air: 0.25,
-    through: 0.03,
+/// many, and few enough again; and what one place must fit better by than
+/// any more than `apart` (m) or 30 degrees off, a point on something counting
+/// `on`.
+pub(crate) struct Limits {
+    lost: Shares,
+    back: Shares,
+    on: f64,
+    alike: f64,
+    apart: f64,
+    /// Whether it has to have found itself to be back: where little is
+    /// known, nothing speaks against any place.
+    to_find: bool,
+}
+
+/// On a map that is whole. People hide what stands there, and what was never
+/// seen is not on it: a point on something says little.
+pub(crate) const WHOLE: Limits = Limits {
+    lost: Shares {
+        air: 0.25,
+        through: 0.03,
+    },
+    back: Shares {
+        air: 0.15,
+        through: 0.015,
+    },
+    on: 0.3,
+    alike: 0.15,
+    apart: 1.0,
+    to_find: false,
 };
-const BACK: Shares = Shares {
-    air: 0.15,
-    through: 0.015,
+/// On one that is just being made: much of what it sees is not there yet.
+pub(crate) const PART: Limits = Limits {
+    lost: Shares {
+        air: 0.3,
+        through: 0.01,
+    },
+    back: Shares {
+        air: 0.25,
+        through: 0.006,
+    },
+    on: 1.0,
+    alike: 0.25,
+    // Along a wall whose ends are not known yet it may be anywhere.
+    apart: 0.4,
+    to_find: true,
 };
-/// A beam through a wall says as much as so many points in the air, and one
-/// on something as so many out of it: people hide what stands there, and
-/// what was never seen is not on the map.
+/// A beam through a wall says as much as so many points in the air.
 const THROUGH: f64 = 5.0;
-const ON: f64 = 0.3;
 const FOR_S: f64 = 0.5;
 /// How far over all that is round it a point hangs in the air (m).
 const OVER_M: f64 = 0.1;
 /// Fewer points say nothing.
-const FEWEST: usize = 200;
+pub(crate) const FEWEST: usize = 200;
 
 /// The places looked at: so far apart (m), so many ways.
 const APART_M: f64 = 0.4;
@@ -39,8 +73,6 @@ const WAYS: usize = 36;
 const GLANCE: usize = 150;
 const WELL: usize = 24;
 const BEAMS: usize = 500;
-/// Another place, more than 1 m or 30 degrees off, must do worse by this.
-const ALIKE: f64 = 0.15;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Shares {
@@ -50,17 +82,25 @@ pub(crate) struct Shares {
 
 impl Shares {
     /// Whether it is as few as when it is not lost.
-    pub(crate) fn few(self) -> bool {
-        self.air < BACK.air && self.through < BACK.through
+    pub(crate) fn few(self, limits: &Limits) -> bool {
+        self.air < limits.back.air && self.through < limits.back.through
+    }
+
+    /// Whether it is as many as when it is lost.
+    pub(crate) fn many(self, limits: &Limits) -> bool {
+        self.air > limits.lost.air || self.through > limits.lost.through
     }
 }
 
-/// The lowest and the highest of what stands round each cell of a map.
+/// The lowest and the highest of what stands round each cell of a map;
+/// anything, where a top is not known (NaN).
 pub(crate) struct Air {
     origin: DVec2,
     res: f64,
     size: [usize; 2],
     round: Vec<[f32; 2]>,
+    /// Whether nothing is off the map; else it is only not known.
+    whole: bool,
 }
 
 impl Air {
@@ -71,9 +111,13 @@ impl Air {
             let rows = j.saturating_sub(1)..(j + 2).min(ny);
             let tops =
                 rows.flat_map(|j| (i.saturating_sub(1)..(i + 2).min(nx)).map(move |i| (i, j)));
-            tops.fold([f32::INFINITY, f32::MIN], |[lo, up], (i, j)| {
+            tops.fold([f32::INFINITY, f32::NEG_INFINITY], |[lo, up], (i, j)| {
                 let z = top[j * nx + i] as f32;
-                [lo.min(z), up.max(z)]
+                if z.is_nan() {
+                    [f32::NEG_INFINITY, f32::INFINITY]
+                } else {
+                    [lo.min(z), up.max(z)]
+                }
             })
         };
         Self {
@@ -81,43 +125,46 @@ impl Air {
             res,
             size,
             round: (0..nx * ny).map(of).collect(),
+            whole: !top.iter().any(|z| z.is_nan()),
         }
     }
 
-    /// The shares of `pts` (on the map) that hang in the air, or are off the
-    /// map, and that are on something.
+    /// The shares of `pts` (on the map) that hang in the air, or are off a
+    /// whole map, and that are on something.
     pub(crate) fn shares(&self, pts: impl Iterator<Item = DVec3>) -> (f64, f64) {
         let (mut air, mut on, mut all) = (0, 0, 0);
         for p in pts {
             all += 1;
-            let q = ((p.truncate() - self.origin) / self.res).floor();
-            let [nx, ny] = self.size;
-            if q.x < 0.0 || q.y < 0.0 || q.x >= nx as f64 || q.y >= ny as f64 {
-                air += 1;
+            let Some([lo, up]) = self.round(p) else {
+                air += i32::from(self.whole);
                 continue;
-            }
-            let [lo, up] = self.round[q.y as usize * nx + q.x as usize].map(f64::from);
+            };
+            let [lo, up] = [lo, up].map(f64::from);
             if p.z >= up + OVER_M {
                 air += 1;
-            } else if p.z > lo - OVER_M {
+            } else if p.z > lo - OVER_M && up < f64::INFINITY {
                 on += 1;
             }
         }
         let all = f64::from(all.max(1));
         (f64::from(air) / all, f64::from(on) / all)
     }
-}
 
-impl Air {
+    /// The lowest and the highest round where `p` is; `None` off the map.
+    fn round(&self, p: DVec3) -> Option<[f32; 2]> {
+        let q = ((p.truncate() - self.origin) / self.res).floor();
+        let [nx, ny] = self.size;
+        let on = q.x >= 0.0 && q.y >= 0.0 && q.x < nx as f64 && q.y < ny as f64;
+        on.then(|| self.round[q.y as usize * nx + q.x as usize])
+    }
+
     /// The share of the beams from `eye` to `pts` (on the map) that go
     /// through what stands there.
     pub(crate) fn through(&self, eye: DVec3, pts: &[DVec3]) -> f64 {
         let (mut through, mut all) = (0, 0);
-        let [nx, ny] = self.size;
         let solid = |p: DVec3| {
-            let q = ((p.truncate() - self.origin) / self.res).floor();
-            let on = q.x >= 0.0 && q.y >= 0.0 && q.x < nx as f64 && q.y < ny as f64;
-            on && p.z < f64::from(self.round[q.y as usize * nx + q.x as usize][0]) - OVER_M
+            let lo = self.round(p).map(|r| f64::from(r[0]));
+            lo.is_some_and(|lo| p.z < lo - OVER_M)
         };
         for &p in pts.iter().step_by(pts.len().div_ceil(BEAMS).max(1)) {
             all += 1;
@@ -136,22 +183,29 @@ pub(crate) struct Watch {
     /// When it last looked for itself, and what it found.
     looked: Option<f64>,
     found: Option<Stand>,
+    /// Whether it has found itself since it was lost.
+    pub(crate) sure: bool,
     /// Since when it has been otherwise.
     since: Option<f64>,
 }
 
 impl Watch {
     /// Such `shares` of so many `points` at `t`. Whether it is lost now.
-    pub(crate) fn see(&mut self, shares: Shares, points: usize, t: f64) -> bool {
+    pub(crate) fn see(&mut self, shares: Shares, points: usize, t: f64, limits: &Limits) -> bool {
         let otherwise = if self.lost {
-            shares.few()
+            shares.few(limits) && (self.sure || !limits.to_find)
         } else {
-            shares.air > LOST.air || shares.through > LOST.through
+            shares.many(limits)
         };
-        if points < FEWEST || !otherwise {
+        if points < FEWEST {
+            // So few say nothing, not that all is well either.
+            return self.lost;
+        }
+        if !otherwise {
             self.since = None;
         } else if t - *self.since.get_or_insert(t) >= FOR_S - 1e-6 {
-            (self.lost, self.since) = (!self.lost, None);
+            (self.lost, self.since, self.sure) = (!self.lost, None, false);
+            self.found = None;
         }
         self.lost
     }
@@ -159,7 +213,9 @@ impl Watch {
     /// What it `found` now, if it is what it found the last time.
     pub(crate) fn again(&mut self, found: Option<Stand>) -> Option<Stand> {
         let last = std::mem::replace(&mut self.found, found);
-        found.filter(|f| last.is_some_and(|l| same(&l, f, 0.3, 0.1)))
+        let twice = found.filter(|f| last.is_some_and(|l| same(&l, f, 0.3, 0.1)));
+        self.sure |= twice.is_some();
+        twice
     }
 
     /// Whether to look for itself again: it takes a while.
@@ -193,6 +249,7 @@ pub(crate) fn look(
     air: &Air,
     (eye, pts): (DVec3, &[DVec3]),
     stands: &[DVec3],
+    limits: &Limits,
     fit: impl Fn(Stand) -> Stand,
 ) -> Option<Stand> {
     if pts.len() < FEWEST {
@@ -230,7 +287,7 @@ pub(crate) fn look(
             let through = air.through(from(at, eye), &seen);
             (
                 (
-                    ON * on - off - THROUGH * through,
+                    limits.on * on - off - THROUGH * through,
                     Shares { air: off, through },
                 ),
                 at,
@@ -239,8 +296,10 @@ pub(crate) fn look(
         .collect();
     well.sort_by(|a, b| b.0 .0.total_cmp(&a.0 .0));
     let ((best, shares), at) = *well.first()?;
-    let alike = |w: &&((f64, Shares), Stand)| w.0 .0 > best - ALIKE && !same(&w.1, &at, 1.0, 0.5);
-    (shares.few() && well.iter().find(alike).is_none()).then_some(at)
+    let alike = |w: &&((f64, Shares), Stand)| {
+        w.0 .0 > best - limits.alike && !same(&w.1, &at, limits.apart, 0.5)
+    };
+    (shares.few(limits) && well.iter().find(alike).is_none()).then_some(at)
 }
 
 /// How far apart to stand to look, in cells of `res`.
@@ -255,8 +314,14 @@ mod tests {
     #[test]
     fn lost_after_half_a_second_of_points_in_the_air_and_back_as_long_after() {
         let mut watch = Watch::default();
-        let mut see =
-            |air: f64, k: i32| watch.see(Shares { air, through: 0.0 }, 1000, 0.1 * f64::from(k));
+        let mut see = |air: f64, k: i32| {
+            watch.see(
+                Shares { air, through: 0.0 },
+                1000,
+                0.1 * f64::from(k),
+                &WHOLE,
+            )
+        };
         assert!(!(0..10).any(|k| see(0.1, k)));
         // Someone right in front, for a moment.
         assert!(!(10..14).any(|k| see(0.5, k)) && !see(0.1, 14));
@@ -268,8 +333,8 @@ mod tests {
             air: 0.0,
             through: 0.05,
         };
-        assert!(!watch.see(through, 10, 9.0) && !watch.see(through, 10, 10.0));
-        assert!(!watch.see(through, 1000, 11.0) && watch.see(through, 1000, 12.0));
+        assert!(!watch.see(through, 10, 9.0, &WHOLE) && !watch.see(through, 10, 10.0, &WHOLE));
+        assert!(!watch.see(through, 1000, 11.0, &WHOLE) && watch.see(through, 1000, 12.0, &WHOLE));
     }
 
     /// A room of 6 by 4 m, seen from (1.4, 1.4) facing 40 degrees; with a
@@ -312,7 +377,7 @@ mod tests {
                 .filter(|k| k % 60 % 4 == 2 && k / 60 % 4 == 2 && top[*k] == 0.0)
                 .map(|k| DVec3::new((k % 60) as f64 / 10.0, (k / 60) as f64 / 10.0, 0.0))
                 .collect();
-            let found = look(&air, (DVec3::Z * 0.4, &pts), &stands, |at| at);
+            let found = look(&air, (DVec3::Z * 0.4, &pts), &stands, &WHOLE, |at| at);
             assert_eq!(found.is_some(), block, "{found:?}");
             if let Some((o, yaw)) = found {
                 assert!(o.distance(true_one.0) < 0.5 && (yaw - true_one.1).abs() < 0.2);

@@ -626,7 +626,8 @@ impl Node {
         if lost && !was {
             log_warn!(
                 &self.log,
-                "lost: what it sees is not on the map here: stands and looks for itself"
+                "lost: what it sees is not on the map here: stands and looks for itself (while it \
+                 makes the map: leaves it as it is; drive it back to where it has been)"
             );
         } else if was && !lost {
             log_info!(

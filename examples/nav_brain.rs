@@ -1262,20 +1262,22 @@ fn main() {
         if setting(&v, held, (wall_margin, unknown_is_wall, cell)) {
             continue;
         }
-        let mut found = None;
+        let (mut found, mut lost) = (None, false);
         if let (Some(survey), true) = (&mut survey, v.get("points").is_some()) {
             let f = |k: &str| v[k].as_f64().expect("number");
             let at = survey.see(&v, DVec3::new(f("x"), f("y"), 0.0), f("yaw"), f("t"));
             found = find_place.then_some(at);
+            lost = survey.lost();
         } else if let (Some(ground), true) = (&mut ground, find_place && v.get("points").is_some())
         {
             let f = |k: &str| v[k].as_f64().expect("number");
             let at = DVec3::new(f("x"), f("y"), 0.0);
             found = Some(ground.place(&v, at, f("yaw"), f("t")));
+            lost = ground.lost();
         }
         let Some(map) = &map else {
             let mut reply = serde_json::json!({ "tracks": [], "plan": [] });
-            tell_place(&mut reply, found);
+            tell_place(&mut reply, found, lost);
             writeln!(out, "{reply}").expect("stdout");
             out.flush().expect("flush");
             continue;
@@ -1312,10 +1314,7 @@ fn main() {
         let give_way_m =
             learnt_give_way(&mut yielding, learn_give_way, &people, (o, t), give_way_m);
         let mut reply = serde_json::json!({ "tracks": seen, "give_way_m": give_way_m });
-        tell_place(&mut reply, found);
-        if let (Some(ground), Some(_)) = (&ground, found) {
-            reply["lost"] = serde_json::json!(ground.lost());
-        }
+        tell_place(&mut reply, found, lost);
         let speed = zone_speed(&v, speed);
         let at = (o, eye.0, goal);
         let speed = slowed_near_hidden(&mut reply, &blind, map, &people, at, &ranges, speed);
@@ -1405,10 +1404,11 @@ fn main() {
     }
 }
 
-/// With `--place`: where the robot is, into `reply`.
-fn tell_place(reply: &mut serde_json::Value, found: Option<(DVec3, f64)>) {
+/// With `--place`: where the robot is, and whether it is lost, into `reply`.
+fn tell_place(reply: &mut serde_json::Value, found: Option<(DVec3, f64)>, lost: bool) {
     if let Some((o, yaw)) = found {
         reply["at"] = serde_json::json!([o.x, o.y, yaw]);
+        reply["lost"] = serde_json::json!(lost);
     }
 }
 
