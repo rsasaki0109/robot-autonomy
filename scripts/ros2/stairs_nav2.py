@@ -23,7 +23,11 @@ tilting with the slope in TF too, half a degree off. STAIRS_GROUND=FILE writes
 the ground's height for nav_brain's --ground, and that is all.
 STAIRS_DRIVE=1 has it driven by hand once round both floors among the people,
 for the brain's --survey (with N for 1, the people N - 1 s further on); STAIRS_LOST=1 has it take itself to be 2 cm and half
-a degree off, anew each time.
+a degree off, anew each time. STAIRS_SPEED=1.0 drives it faster than 0.6 m/s.
+STAIRS_ODOM=1 gives no place on the map, only an odometry that drifts as a
+legged robot's (`Odometer`; 2: twice as much): where it is on the map is the
+node's to say. It is told where it starts, 5 cm and 2 degrees off (exactly
+when it is driven: there its own map begins).
 STAIRS_TRACE=DIR keeps each run's way; STAIRS_NOBODY=1 leaves the people out.
 """
 
@@ -39,13 +43,15 @@ import rclpy
 from action_msgs.msg import GoalStatus
 from nav2_msgs.action import NavigateToPose
 from nav2_msgs.srv import ClearEntireCostmap
-from geometry_msgs.msg import TransformStamped
+from geometry_msgs.msg import PoseWithCovarianceStamped, TransformStamped
 from nav_msgs.msg import OccupancyGrid
 from rclpy.executors import MultiThreadedExecutor
 from sensor_msgs.msg import PointCloud2, PointField
 from tf2_ros import StaticTransformBroadcaster
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+if os.environ.get("STAIRS_ODOM"):
+    os.environ["NAV2_NO_MAP"] = "1"  # no map -> odom
 import nav2_thor as base  # noqa: E402
 from nav2_thor import DT, Sim, stamp  # noqa: E402
 
@@ -193,6 +199,38 @@ class Pace:
         time.sleep(max(0.0, self.due - now))
 
 
+class Odometer:
+    """What the robot's legs and gyro make of its way: each run too long or
+    short by some 3 %, sideways by 2 %, turns by 1 %, a gyro 1 degree a minute
+    off, and as much at random; all times STAIRS_ODOM."""
+
+    def __init__(self, rng):
+        self.rng, self.much = rng, float(os.environ["STAIRS_ODOM"])
+        self.at, self.was = [0.0, 0.0, 0.0], None
+        self.off = np.zeros(4)
+
+    def start(self):
+        """Another run, from wherever it has been put."""
+        self.was = None
+        self.off = self.rng.normal(0, 1, 4) * (0.03, 0.02, 0.01, math.radians(1) / 60) * self.much
+
+    def moved(self, x, y, yaw):
+        if self.was:
+            wx, wy, wyaw = self.was
+            c, s = math.cos(wyaw), math.sin(wyaw)
+            dx, dy = c * (x - wx) + s * (y - wy), -s * (x - wx) + c * (y - wy)
+            turn = (yaw - wyaw + math.pi) % (2 * math.pi) - math.pi
+            far = math.hypot(dx, dy)
+            some = self.rng.normal(0, 1, 3) * math.sqrt(far) * self.much
+            dx, dy = dx * (1 + self.off[0]) + 0.02 * some[0], dy + self.off[1] * dx + 0.02 * some[1]
+            turn = turn * (1 + self.off[2]) + self.off[3] * DT + math.radians(0.5) * some[2]
+            ox, oy, oyaw = self.at
+            c, s = math.cos(oyaw), math.sin(oyaw)
+            self.at = [ox + c * dx - s * dy, oy + s * dx + c * dy, oyaw + turn]
+        self.was = (x, y, yaw)
+        return self.at
+
+
 class Leaning:
     """What tells TF where the body is: on the ground under it, on its slope."""
 
@@ -205,6 +243,10 @@ class Leaning:
         r = stance(yaw, gx, gy)
         tf.transform.translation.z = ground(x, y) + BODY
         q = tf.transform.rotation
+        if self.sim.odometer:
+            x, y, yaw = self.sim.odometer.moved(x, y, yaw)
+            tf.transform.translation.x, tf.transform.translation.y = x, y
+            r = stance(yaw, gx, gy)
         if os.environ.get("STAIRS_LOST"):
             dx, dy, turn = self.sim.rng.normal(0, 1, 3) * (0.02, 0.02, math.radians(0.5))
             tf.transform.translation.x += dx
@@ -217,6 +259,7 @@ class Leaning:
 class Stairs(Sim):
     bumps = 0
     scans = 0
+    odometer = None
 
     def __init__(self):
         super().__init__()
@@ -224,6 +267,11 @@ class Stairs(Sim):
             return
         base.time = Pace()
         self.rng = np.random.default_rng(1)
+        if os.environ.get("STAIRS_ODOM"):
+            self.odometer = Odometer(self.rng)
+            # Where the node says it is, against where it was then.
+            self.were, self.off = {}, []
+            self.create_subscription(PoseWithCovarianceStamped, "amcl_pose", self.on_place, 100)
         self.tf = Leaning(self, self.tf)
         self.mount = StaticTransformBroadcaster(self)
         tf = TransformStamped()
@@ -232,6 +280,29 @@ class Stairs(Sim):
         t.x, t.y, t.z = MOUNT.tolist()
         q.x, q.y, q.z, q.w = (float(v) for v in quaternion(turn_y(NOSE_DOWN)))
         self.mount.sendTransform(tf)
+
+    def on_place(self, m):
+        x, y, yaw = self.were.get(m.header.stamp.sec * 1000 + round(m.header.stamp.nanosec * 1e-6), (None,) * 3)
+        if x is not None:
+            p, q = m.pose.pose.position, m.pose.pose.orientation
+            turn = (2 * math.atan2(q.z, q.w) - yaw + math.pi) % (2 * math.pi) - math.pi
+            self.off.append((math.hypot(p.x - x, p.y - y), abs(math.degrees(turn))))
+
+    def lost(self):
+        """How far off its place was, m and degrees: median and most."""
+        off = np.array(self.off or [(math.nan, math.nan)])
+        return {"off_m": np.round(np.median(off, axis=0), 3).tolist(), "most_off_m": np.round(off.max(axis=0), 3).tolist()}
+
+    def put(self, off=(0.0, 0.0, 0.0)):
+        """At the start, and told so, by as much off."""
+        self.pose = list(START)
+        if self.odometer:
+            self.odometer.start()
+            self.step([])
+            self.step([])
+            self.pose = [a + b for a, b in zip(START, off)]
+            self.initial_pose()
+            self.pose = list(START)
 
     def slope(self):
         x, y, _ = self.pose
@@ -271,6 +342,8 @@ class Stairs(Sim):
 
     def publish(self, people):
         self.people = people
+        if self.odometer:
+            self.were[round(self.t * 1000)] = tuple(self.pose)
         # A cloud every other step: ten a second.
         self.steps = getattr(self, "steps", 0) + 1
         walls, self.walls = self.walls, None if MID360 and self.steps % 2 else self.walls
@@ -321,10 +394,13 @@ class Stairs(Sim):
 
 def run(sim, k, ways):
     who = lambda t: ways[min(len(ways) - 1, round((k * APART_S + t) * 30))]  # noqa: E731
-    sim.pose = list(START)
     with sim.lock:
         sim.cmd = (0.0, 0.0)
         sim.plan = []
+    if sim.odometer:
+        sim.rng = sim.odometer.rng = np.random.default_rng(1000 + k)
+        sim.put(sim.rng.normal(0, 1, 3) * (0.05, 0.05, math.radians(2)))
+    sim.pose = list(START)
     for cl in sim.clear:
         cl.call_async(ClearEntireCostmap.Request())
     for _ in range(40):
@@ -338,6 +414,8 @@ def run(sim, k, ways):
     while not fut.done():
         sim.step(who(0))
     res = fut.result().get_result_async()
+    if sim.odometer:
+        sim.off = []
     t0, sim.bumps, touching, contacts, closest, trace, status, planned = sim.t, 0, False, 0, math.inf, [], None, False
     top = 0.0
     while sim.t - t0 < MAX_S:
@@ -366,6 +444,8 @@ def run(sim, k, ways):
     r = {"start": k, "there": status == GoalStatus.STATUS_SUCCEEDED and math.dist((x, y), GOAL) < 0.5, "status": status,
          "time_s": round(trace[-1][0], 1), "contacts": contacts, "closest_m": round(closest, 3) if closest < 99 else None, "planned": planned,
          "end": [round(x, 2), round(y, 2)], "highest_m": round(top, 2), "held_by_walls_s": round(sim.bumps * DT, 1)}
+    if sim.odometer:
+        r |= sim.lost()
     if os.environ.get("STAIRS_TRACE"):
         with open(os.path.join(os.environ["STAIRS_TRACE"], f"{os.path.basename(sys.argv[2])}.{k}"), "w") as f:
             json.dump({**r, "trace": trace}, f)
@@ -377,9 +457,12 @@ ROUTE = [START[:2], (5.5, 1.5), (12.5, 1.5), (12.5, 3.2), (6.0, 3.2), (1.5, 6.5)
 
 
 def drive(sim, ways):
-    """Along ROUTE at 0.6 m/s, waiting for who is in the way."""
-    late = float(os.environ["STAIRS_DRIVE"]) - 1
+    """Along ROUTE, waiting for who is in the way."""
+    late, speed = float(os.environ["STAIRS_DRIVE"]) - 1, float(os.environ.get("STAIRS_SPEED", "0.6"))
     sim.rng = np.random.default_rng(round(late) + 1)
+    if sim.odometer:
+        sim.odometer.rng = sim.rng
+        sim.put()
     t0, (x, y, yaw) = sim.t, START
     for bx, by in ROUTE[1:]:
         while math.hypot(bx - x, by - y) > 0.02:
@@ -389,13 +472,14 @@ def drive(sim, ways):
             yaw += max(-1.0 * DT, min(1.0 * DT, off))
             ahead = (x + 0.4 * math.cos(way), y + 0.4 * math.sin(way))
             if abs(off) < 0.3 and all(math.dist(ahead, p) > 0.7 for p in people):
-                go = min(0.6 * DT, math.hypot(bx - x, by - y))
+                go = min(speed * DT, math.hypot(bx - x, by - y))
                 x, y = x + go * math.cos(way), y + go * math.sin(way)
             sim.step(people)
             sim.pose = [x, y, yaw]
             if sim.t - t0 > 200:
                 raise SystemExit("the way stays shut")
-    print(json.dumps({"driven_s": round(sim.t - t0, 1)}), flush=True)
+    lost = sim.lost() if sim.odometer else {}
+    print(json.dumps({"driven_s": round(sim.t - t0, 1), **lost}), flush=True)
 
 
 def main():

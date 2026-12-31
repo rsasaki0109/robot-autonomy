@@ -295,6 +295,9 @@ impl Thinking {
             return Err(Error::other("it closed its output"));
         }
         let mut reply: Value = serde_json::from_str(&answer)?;
+        if let (true, Ok(here)) = (node.p.localise, serde_json::from_value(reply["at"].take())) {
+            node.found_at(here, &stamp);
+        }
         self.publish_people(&reply["tracks"], &stamp);
         if node.p.foresee {
             let at = reply["tracks"].as_array().into_iter().flatten();

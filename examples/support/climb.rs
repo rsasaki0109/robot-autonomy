@@ -20,6 +20,8 @@
 use std::sync::Arc;
 
 use glam::{DVec2, DVec3};
+
+use crate::place::{from_text, of_tops, Walls};
 use robot_stack::foresight::{ForecastSet, ForesightError, TimedState, WorldForecast};
 use robot_stack::navigation::{
     forecast_on_ground, HeightField, TerrainSpaceTimeAstar, TerrainVehicle, TimedTerrainPath,
@@ -114,11 +116,16 @@ pub(crate) struct Climb {
     field: Arc<HeightField>,
     radius: f64,
     last: TimedTerrainPath,
+    /// Its walls, to find its place by.
+    walls: Option<Walls>,
+    /// Where the lidar is on the body.
+    lidar: DVec2,
 }
 
 impl Climb {
-    /// From FILE's text, for a robot of `radius` (m).
-    pub(crate) fn new(text: &str, radius: f64) -> Result<Self, String> {
+    /// From FILE's text, for a robot of `radius` (m) with its lidar at
+    /// `lidar` on the body.
+    pub(crate) fn new(text: &str, radius: f64, lidar: DVec2) -> Result<Self, String> {
         let tops = HeightField::from_text(text).map_err(|e| e.to_string())?;
         let origin = text.lines().find_map(|l| l.strip_prefix("# origin:"));
         let origin: Vec<f64> = origin
@@ -141,6 +148,8 @@ impl Climb {
             field: Arc::new(tops),
             radius,
             last: TimedTerrainPath::default(),
+            walls: None,
+            lidar,
         };
         let first = climb.origin + climb.res / 2.0;
         let walked = HeightField::from_fn(first, climb.res, nx, ny, |p| climb.walk(p));
@@ -154,7 +163,26 @@ impl Climb {
         );
         climb.walked = walked.map_err(|e| e.to_string())?;
         climb.field = Arc::new(field.map_err(|e| e.to_string())?);
+        let cells = (0..nx * ny).map(|k| ([(k % nx) as i32, (k / nx) as i32], climb.top[k]));
+        let faces = from_text(text, climb.origin, climb.res);
+        let faces = faces.unwrap_or_else(|| of_tops(&cells.collect(), climb.res));
+        climb.walls = Walls::new(&faces, climb.res);
         Ok(climb)
+    }
+
+    /// Where the robot is, told that it is at `o` facing `yaw`, from a
+    /// frame's `points` on the walls.
+    pub(crate) fn place(&self, v: &serde_json::Value, o: DVec3, yaw: f64) -> (DVec3, f64) {
+        let origin = self.origin.extend(0.0);
+        let at = (o - origin).truncate();
+        let eye = at + DVec2::from_angle(yaw).rotate(self.lidar);
+        let pts: Vec<DVec3> = (self.on_ground(v, o, yaw).into_iter())
+            .map(|p| p - origin)
+            .collect();
+        match self.walls.as_ref().and_then(|w| w.fit(&pts, at, eye)) {
+            Some(by) => (o + by.truncate().extend(0.0), yaw + by.z),
+            None => (o, yaw),
+        }
     }
 
     fn top(&self, p: DVec2) -> Option<f64> {
@@ -215,9 +243,8 @@ impl Climb {
         (slope.length() <= STEEP && !rough).then(|| z - slope.dot(mid))
     }
 
-    /// A frame's `points` (the robot's frame, held level) on the map, but for
-    /// those of the building.
-    pub(crate) fn off_ground(&self, v: &serde_json::Value, o: DVec3, yaw: f64) -> Vec<DVec3> {
+    /// A frame's `points` (the robot's frame, held level) on the map.
+    fn on_ground(&self, v: &serde_json::Value, o: DVec3, yaw: f64) -> Vec<DVec3> {
         let on = DVec2::from_angle(yaw);
         let n = |p: &serde_json::Value, k: usize| p[k].as_f64().unwrap_or(f64::NAN);
         let mut pts: Vec<(DVec3, f64)> = Vec::new();
@@ -240,8 +267,13 @@ impl Climb {
             .rev()
             .max_by_key(|b| b.0)
             .map_or(here, |b| b.1);
-        pts.into_iter()
-            .map(|(p, _)| p + DVec3::Z * body)
+        pts.into_iter().map(|(p, _)| p + DVec3::Z * body).collect()
+    }
+
+    /// The same, but for those of the building.
+    pub(crate) fn off_ground(&self, v: &serde_json::Value, o: DVec3, yaw: f64) -> Vec<DVec3> {
+        self.on_ground(v, o, yaw)
+            .into_iter()
             .filter(|p| {
                 let q = p.truncate();
                 let round = self.round(q, 1.5 * self.res);

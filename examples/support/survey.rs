@@ -20,6 +20,8 @@ use std::fmt::Write as _;
 
 use glam::{DVec2, DVec3, Mat3, Vec3};
 
+use crate::place::{level, moved, to_text, ways, Faces, Walls};
+
 const RES_M: f64 = 0.1;
 const LAYER_M: f64 = 0.05;
 /// Points further off say too little of heights: half a degree is 5 cm.
@@ -39,6 +41,8 @@ const STAYS_S: f64 = 1.5;
 /// It has room this far round its middle where it walks (m).
 const UNDER_BODY_M: f64 = 0.3;
 const EVERY_S: f64 = 5.0;
+/// How often it takes the walls it finds its place by from the map (s).
+const WALLS_S: f64 = 0.5;
 
 #[derive(Clone, Copy, Default)]
 struct Cell {
@@ -59,6 +63,18 @@ impl Cell {
     }
 }
 
+/// The points in a place at a level, seen going a way, when the first and last came.
+#[derive(Clone, Copy, Default)]
+struct Face {
+    sum: DVec2,
+    n: u32,
+    first: f64,
+    last: f64,
+}
+
+/// By cell, level and way.
+type Seen = HashMap<([i32; 2], usize, usize), Face>;
+
 pub(crate) struct Survey {
     file: String,
     lidar: DVec3,
@@ -74,6 +90,22 @@ pub(crate) struct Survey {
     /// Whether a cloud has been fitted to the ground yet.
     fitted: bool,
     written: f64,
+    /// To find its place by, made at a time; `None` where it is told.
+    walls: Option<(f64, Option<Walls>)>,
+    /// The points in each place, by its levels and the ways they were seen.
+    faces: Seen,
+}
+
+/// Where points keep falling: walls.
+fn walls(seen: &Seen) -> Faces {
+    let mut faces = Faces::new();
+    for (&(c, level, way), f) in seen {
+        if f.n >= 6 && f.last - f.first >= STAYS_S {
+            let cells = faces.entry((level, way)).or_default();
+            cells.insert(c, f.sum / f64::from(f.n));
+        }
+    }
+    faces
 }
 
 fn column(p: DVec2) -> [i32; 2] {
@@ -99,11 +131,25 @@ impl Survey {
             walked: Vec::new(),
             fitted: false,
             written: f64::NEG_INFINITY,
+            walls: None,
+            faces: HashMap::new(),
         }
     }
 
-    /// Takes in a frame's `points` from `o`, facing `yaw`, at `t`.
-    pub(crate) fn see(&mut self, v: &serde_json::Value, o: DVec3, yaw: f64, t: f64) {
+    /// It has only an odometry: its place is to be found on the map so far.
+    pub(crate) fn find_place(&mut self) {
+        self.walls = Some((f64::NEG_INFINITY, None));
+    }
+
+    /// Takes in a frame's `points` from `o`, facing `yaw`, at `t`. Where it
+    /// is then: there, or where its place was found.
+    pub(crate) fn see(
+        &mut self,
+        v: &serde_json::Value,
+        mut o: DVec3,
+        mut yaw: f64,
+        t: f64,
+    ) -> (DVec3, f64) {
         let on = DVec2::from_angle(yaw);
         let placed = |p: DVec3| (o.truncate() + on.rotate(p.truncate())).extend(p.z);
         let n = |p: &serde_json::Value, k: usize| p[k].as_f64().unwrap_or(f64::NAN);
@@ -123,13 +169,12 @@ impl Survey {
         if let (Some(z), Some((at, was))) = (&mut self.body, self.last) {
             *z += (o.truncate() - at).dot(slope + was) / 2.0;
         }
-        self.last = Some((o.truncate(), slope));
         let near = |p: &DVec3| p.distance(o) < FAR_M;
         let close: Vec<DVec3> = pts.iter().copied().filter(near).collect();
         let lean = match (self.fit(&close, o.truncate()), self.body) {
             (Some(lean), _) => lean,
             (None, Some(z)) => DVec3::new(0.0, 0.0, z),
-            (None, None) => return,
+            (None, None) => return (o, yaw),
         };
         let raised = |p: DVec3| p + DVec3::Z * lean.dot((p - o).truncate().extend(1.0));
         eye = raised(eye);
@@ -137,6 +182,21 @@ impl Survey {
             *p = raised(*p);
         }
         self.body = Some(lean.z);
+        if let Some((made, known)) = &mut self.walls {
+            if t - *made >= WALLS_S {
+                (*made, *known) = (t, Walls::new(&walls(&self.faces), RES_M));
+            }
+            let at = o.truncate();
+            if let Some(by) = known.as_ref().and_then(|w| w.fit(&pts, at, eye.truncate())) {
+                for p in &mut pts {
+                    *p = moved(*p, at, by);
+                }
+                eye = moved(eye, at, by);
+                o = moved(o, at, by);
+                yaw += by.z;
+            }
+        }
+        self.last = Some((o.truncate(), slope));
         let here = o.truncate().extend(lean.z);
         let last = self.walked.last();
         if last.is_none_or(|w| w.0.truncate().distance(o.truncate()) > 0.05) {
@@ -149,6 +209,7 @@ impl Survey {
             self.written = t;
             self.write();
         }
+        (o, yaw)
     }
 
     /// What to raise a cloud's points by: so much a metre along x and y
@@ -212,6 +273,17 @@ impl Survey {
         let mut hit: HashSet<[i32; 3]> = HashSet::new();
         for p in pts.iter().filter(|p| p.distance(eye) < FAR_M) {
             let at = cell(*p);
+            if let (Some(z), true) = (level(p.z), self.walls.is_some()) {
+                for way in ways((p - eye).truncate()) {
+                    let place = self.faces.entry((column(p.truncate()), z, way));
+                    let face = place.or_insert(Face {
+                        first: t,
+                        ..Face::default()
+                    });
+                    (face.sum, face.n) = (face.sum + p.truncate(), face.n + 1);
+                    face.last = t;
+                }
+            }
             let c = self.cells.entry(at).or_default();
             (c.sum, c.n) = (c.sum + p.z as f32, c.n + 1);
             if hit.insert(at) {
@@ -298,6 +370,7 @@ impl Survey {
             let row: Vec<String> = row.map(|z| format!("{z:.2}")).collect();
             let _ = writeln!(text, "{}", row.join(" "));
         }
+        to_text(&walls(&self.faces), &mut text);
         Some(text)
     }
 

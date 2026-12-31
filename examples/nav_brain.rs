@@ -51,6 +51,9 @@
 //!   while the robot is driven round by hand (`support/survey.rs`); with
 //!   `"lean": [ahead, left]`, how its body slopes (m a metre), better;
 //!   `--lidar X,Y,Z` (0,0,0.1) is where the lidar is on the body.
+//! - **Its place:** with either and `--place`, `x`, `y`, `yaw` need only be
+//!   where the odometry carried it from the last: it finds its place by the
+//!   walls (`support/place.rs`), and says where, `"at": [x, y, yaw]`.
 //! - **Flags:** `--radius M` (0.35), `--speed M/S` (1), `--response S`
 //!   (the body's velocity time constant), `--limits F,S,B,T` (forward,
 //!   sideways, backward m/s and turn rad/s from its heading; `1,0,0,1.5`
@@ -172,6 +175,8 @@ mod lead;
 mod memory;
 #[path = "support/nav2.rs"]
 mod nav2;
+#[path = "support/place.rs"]
+mod place;
 #[path = "support/restart.rs"]
 mod restart;
 #[path = "support/sense.rs"]
@@ -441,6 +446,7 @@ struct Options {
     detect: Detect,
     ground: Option<climb::Climb>,
     survey: Option<survey::Survey>,
+    find_place: bool,
 }
 
 /// `--step-aside [A,R,B,K,V,O]`: how people make room for the robot,
@@ -503,6 +509,12 @@ impl Options {
         };
         let flag =
             |name: &str, default: f64| value(name).and_then(|s| s.parse().ok()).unwrap_or(default);
+        let find_place = args.iter().any(|a| a == "--place");
+        let lidar = value("--lidar").map_or("0,0,0.1", String::as_str);
+        let lidar: Vec<f64> = (lidar.split(','))
+            .map(|x| x.parse().expect("--lidar X,Y,Z"))
+            .collect();
+        let lidar = DVec3::from_slice(&lidar);
         Self {
             radius: flag("--radius", 0.35),
             speed: flag("--speed", 1.0),
@@ -584,15 +596,17 @@ impl Options {
                 split_link_m: flag("--split-link", 0.075),
             },
             survey: value("--survey").map(|file| {
-                let at = value("--lidar")
-                    .map_or("0,0,0.1", String::as_str)
-                    .split(',');
-                let at: Vec<f64> = at.map(|x| x.parse().expect("--lidar X,Y,Z")).collect();
-                survey::Survey::new(file, DVec3::from_slice(&at))
+                let mut survey = survey::Survey::new(file, lidar);
+                if find_place {
+                    survey.find_place();
+                }
+                survey
             }),
+            find_place,
             ground: value("--ground").map(|file| {
                 let text = std::fs::read_to_string(file).expect("--ground FILE");
-                climb::Climb::new(&text, flag("--radius", 0.35)).expect("--ground FILE")
+                climb::Climb::new(&text, flag("--radius", 0.35), lidar.truncate())
+                    .expect("--ground FILE")
             }),
         }
     }
@@ -1227,6 +1241,7 @@ fn main() {
         detect,
         mut ground,
         mut survey,
+        find_place,
         ..
     } = options;
     let mut senses = Senses::with_tracker(laser, tracker_config(gate, accel, confirm, lost_s));
@@ -1244,17 +1259,25 @@ fn main() {
         if setting(&v, held, (wall_margin, unknown_is_wall, cell)) {
             continue;
         }
+        let mut found = None;
         if let (Some(survey), true) = (&mut survey, v.get("points").is_some()) {
             let f = |k: &str| v[k].as_f64().expect("number");
-            survey.see(&v, DVec3::new(f("x"), f("y"), 0.0), f("yaw"), f("t"));
+            let at = survey.see(&v, DVec3::new(f("x"), f("y"), 0.0), f("yaw"), f("t"));
+            found = find_place.then_some(at);
+        } else if let (Some(ground), true) = (&ground, find_place && v.get("points").is_some()) {
+            let f = |k: &str| v[k].as_f64().expect("number");
+            found = Some(ground.place(&v, DVec3::new(f("x"), f("y"), 0.0), f("yaw")));
         }
         let Some(map) = &map else {
-            writeln!(out, "{{\"tracks\": [], \"plan\": []}}").expect("stdout");
+            let mut reply = serde_json::json!({ "tracks": [], "plan": [] });
+            tell_place(&mut reply, found);
+            writeln!(out, "{reply}").expect("stdout");
             out.flush().expect("flush");
             continue;
         };
         let f = |k: &str| v[k].as_f64().expect("number");
-        let (t, o, yaw) = (f("t"), DVec3::new(f("x"), f("y"), 0.0), f("yaw"));
+        let t = f("t");
+        let (o, yaw) = found.unwrap_or_else(|| (DVec3::new(f("x"), f("y"), 0.0), f("yaw")));
         let vel = velocity(&v);
         let eye = laser_at(&v, o, yaw);
         let ranges = sense(
@@ -1284,6 +1307,7 @@ fn main() {
         let give_way_m =
             learnt_give_way(&mut yielding, learn_give_way, &people, (o, t), give_way_m);
         let mut reply = serde_json::json!({ "tracks": seen, "give_way_m": give_way_m });
+        tell_place(&mut reply, found);
         let speed = zone_speed(&v, speed);
         let at = (o, eye.0, goal);
         let speed = slowed_near_hidden(&mut reply, &blind, map, &people, at, &ranges, speed);
@@ -1370,6 +1394,13 @@ fn main() {
     }
     if let Some(survey) = survey {
         survey.write();
+    }
+}
+
+/// With `--place`: where the robot is, into `reply`.
+fn tell_place(reply: &mut serde_json::Value, found: Option<(DVec3, f64)>) {
+    if let Some((o, yaw)) = found {
+        reply["at"] = serde_json::json!([o.x, o.y, yaw]);
     }
 }
 

@@ -275,6 +275,8 @@ struct Localising {
     next: Option<Arc<LaserScan>>,
     /// The last scan fitted (ns).
     fitted_at: i64,
+    /// When it was last put somewhere by hand (ns).
+    put_at: i64,
 }
 
 /// Finding the robot on the map, told nothing.
@@ -604,8 +606,25 @@ impl Node {
         let mut l = lock(&self.localising);
         (l.tracker, l.lost) = (Some(tracker), false);
         l.looking = Looking::default();
+        l.put_at = at;
         drop(l);
         self.tell_place(pose, 0.0, &stamp(at));
+    }
+
+    /// With `points`, the brain fits them to the walls (its `--place`): the
+    /// robot was at `here` when the cloud was taken, at `when`.
+    pub fn found_at(&self, here: Pose, when: &Time) {
+        let at = nanos(when);
+        let odom = lock(&self.tf).lookup(&self.p.odom_frame, &self.p.base_frame, Some(at));
+        let Some((odom, _)) = odom.filter(|_| at > lock(&self.localising).put_at) else {
+            return;
+        };
+        let odom_at = compose(here, inverse(odom.flat()));
+        self.put_on_map(odom_at, at);
+        if self.p.imu_topic.is_none() {
+            self.tell_odom_at(odom_at, at);
+        }
+        self.tell_place(here, 0.0, when);
     }
 
     /// Fits the latest scan to the map, if there is a new one.
@@ -1130,7 +1149,7 @@ impl Node {
     /// instead, it is out by what the robot has turned since.
     pub fn placed(&self, at: &Time) -> bool {
         let (map, base) = (&self.p.map_frame, &self.p.base_frame);
-        if self.p.localise {
+        if self.p.localise && self.p.cloud.is_none() {
             let l = lock(&self.localising);
             if l.tracker.is_some() && l.fitted_at < nanos(at) {
                 return false; // it is being fitted
