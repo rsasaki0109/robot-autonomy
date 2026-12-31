@@ -1505,8 +1505,16 @@ Tell it on `/initialpose` about where it starts. In simulation it was 1 cm off
 up in 100 of 100 starts, touching someone in 7; told its place exactly on the
 same files, in 3, which 100 starts do not tell from chance. On the odometry
 alone it got up in 11 of 33. With three times the drift the map came out bent
-by up to some 20 cm, and it still got up in 100 of 100. It closes no loops and
-does not notice when it is lost.
+by up to some 20 cm, and it still got up in 100 of 100. It closes no loops.
+
+On a finished `heights.txt` it notices when it is lost (carried, or its feet
+slipped): what it sees hangs in what should be empty air, or lies behind
+walls. It stands then, looks for itself all over the map, and goes on; if it
+is not sure where it is within 5 s, it gives the goal up. With its place
+thrown off by 0.5 to 4 m on the way, it got up in 186 of 200 climbs and stood
+and gave up in the other 14; without this, in 0 of 33
+([every run](results/stairs_mid360_ros2.txt)). It walked some 0.9 m before it
+had its place again.
 
 The file is a grid in the map's frame: `# origin: X Y`, then `nx ny cell`,
 then `ny` rows of heights in metres, southernmost first, walls and rails as
