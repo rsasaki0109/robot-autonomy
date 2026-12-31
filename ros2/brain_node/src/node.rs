@@ -622,11 +622,18 @@ impl Node {
         let Some((odom, _)) = odom.filter(|_| at > lock(&self.localising).put_at) else {
             return;
         };
-        let was = std::mem::replace(&mut lock(&self.state).lost, lost);
+        let was = {
+            let mut st = lock(&self.state);
+            if st.lost != lost && !st.following {
+                // It was from where the robot is not.
+                (st.plan, st.facing) = Default::default();
+            }
+            std::mem::replace(&mut st.lost, lost)
+        };
         if lost && !was {
             log_warn!(
                 &self.log,
-                "lost: what it sees is not on the map here: stands and looks for itself (while it \
+                "lost: what it sees is not on the map here: looks for itself (while it \
                  makes the map: leaves it as it is; drive it back to where it has been)"
             );
         } else if was && !lost {
@@ -1434,7 +1441,7 @@ impl Node {
         if !self.is_active() {
             return;
         }
-        let (plan, facing, goal, goal_yaw, footprint, behaviour, slip_until, lost) = {
+        let (plan, facing, goal, goal_yaw, footprint, behaviour, slip_until, lost, following) = {
             let st = lock(&self.state);
             let what = (st.plan.clone(), st.facing.clone(), st.goal, st.goal_yaw);
             (
@@ -1446,6 +1453,7 @@ impl Node {
                 st.behaviour,
                 st.slip_until,
                 st.lost,
+                st.following,
             )
         };
         if let Some(v) = behaviour {
@@ -1455,9 +1463,14 @@ impl Node {
         if now < slip_until {
             return self.command([0.0; 3]); // wheels slipping: stop pushing
         }
-        if lost {
-            return self.command([0.0; 3]); // whatever it is to follow is elsewhere
-        }
+        // Lost, it only follows the brain's plan to where it can tell where it
+        // is; its goal, or a path it was given, is elsewhere.
+        let (goal, goal_yaw) = if lost {
+            let to = plan.last().filter(|_| goal.is_some() && !following);
+            (to.map(|p| [p[1], p[2]]), None)
+        } else {
+            (goal, goal_yaw)
+        };
         let Some(goal) = goal else {
             return self.command([0.0; 3]);
         };
@@ -1474,7 +1487,7 @@ impl Node {
         };
         let cap = self.speed_cap(pose[0], pose[1]);
         let away = (goal[0] - pose[0]).hypot(goal[1] - pose[1]);
-        let looks = self.p.foresee && !self.p.follow.holonomic && footprint.is_none();
+        let looks = self.p.foresee && !lost && !self.p.follow.holonomic && footprint.is_none();
         if looks && !plan.is_empty() && away > self.p.follow.goal_tolerance {
             return self.command(self.foreseen(pose, &plan, now, cap));
         }

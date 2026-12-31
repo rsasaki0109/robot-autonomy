@@ -23,8 +23,11 @@ use std::sync::Arc;
 
 use glam::{DVec2, DVec3};
 
-use crate::lost::{every, from, look, Air, Shares, Stand, Watch, WHOLE};
+use crate::lost::{
+    carried, every, from, likely, same, weigh, Air, Guesses, Shares, Stand, Watch, FEWEST, WHOLE,
+};
 use crate::place::{from_text, of_tops, Walls};
+use crate::seek::seek;
 use robot_stack::foresight::{ForecastSet, ForesightError, TimedState, WorldForecast};
 use robot_stack::navigation::{
     forecast_on_ground, HeightField, TerrainSpaceTimeAstar, TerrainVehicle, TimedTerrainPath,
@@ -108,11 +111,38 @@ fn kept_there(kept: &TimedTerrainPath, problem: &TimedTerrainProblem) -> bool {
     kept.points.last().is_some_and(near)
 }
 
+/// What it does about being lost.
+#[derive(Default)]
+struct Astray {
+    guesses: Guesses,
+    /// Where it last was said to be.
+    said: Option<Stand>,
+    /// Where it was before it was lost, till it has gone on from there: it
+    /// may have been people who hid what is there.
+    own: Option<Stand>,
+    went: f64,
+    /// Since when it is, and since when it was to go somewhere.
+    since: f64,
+    /// When it last found itself.
+    sure_at: f64,
+    asked: Option<[f64; 2]>,
+    /// Where it goes to look, from which of its guesses, and since when.
+    to: Option<(DVec2, f64)>,
+}
+
+/// So long it stands and looks before it goes to look elsewhere, and so long
+/// it does that before it gives up (s); how fast (m/s).
+const STANDS_S: f64 = 1.0;
+const LOOKS_S: f64 = 30.0;
+const LOOKS_MPS: f64 = 0.6;
+
 pub(crate) struct Climb {
     origin: DVec2,
     res: f64,
     size: [usize; 2],
     top: Vec<f64>,
+    /// The same, NaN where it was never seen.
+    known: Vec<f64>,
     /// The ground as walked, steps as slopes.
     walked: HeightField,
     /// The same for the robot's middle, [`NOT_THERE_M`] where it cannot be.
@@ -130,6 +160,7 @@ pub(crate) struct Climb {
     part: bool,
     watch: Watch,
     stands: Vec<DVec3>,
+    astray: Astray,
     /// How high the body was over the ground when it last was not lost (m).
     body: f64,
 }
@@ -156,6 +187,8 @@ impl Climb {
             top: (0..nx * ny)
                 .map(|k| tops.node_height(k % nx, k / nx))
                 .collect(),
+            known: Vec::new(),
+            astray: Astray::default(),
             walked: tops.clone(),
             field: Arc::new(tops),
             radius,
@@ -179,6 +212,7 @@ impl Climb {
         };
         let known: Vec<f64> = climb.top.iter().map(known).collect();
         climb.air = Air::new(climb.origin, climb.res, climb.size, &known);
+        climb.known = known;
         let first = climb.origin + climb.res / 2.0;
         let walked = HeightField::from_fn(first, climb.res, nx, ny, |p| climb.walk(p));
         let across = |n: usize| (n as f64 * climb.res / CELL_M).round() as usize;
@@ -210,6 +244,18 @@ impl Climb {
     /// frame's `points` at `t` on the walls. When it is lost ([`Self::lost`]),
     /// from all over the map.
     pub(crate) fn place(&mut self, v: &serde_json::Value, o: DVec3, yaw: f64, t: f64) -> Stand {
+        let told = (o, yaw);
+        let at = self.find(v, told, t);
+        if !same(&at, &told, 0.5, 0.35) {
+            self.astray.to = None;
+        }
+        self.astray.guesses.put(told, at);
+        self.astray.said = Some(at);
+        at
+    }
+
+    fn find(&mut self, v: &serde_json::Value, told: Stand, t: f64) -> Stand {
+        let (o, yaw) = told;
         let (seen, _) = self.on_ground(v, o, yaw);
         let at = self.onto_walls(&seen, (o, yaw));
         let (o, yaw) = at;
@@ -224,31 +270,112 @@ impl Climb {
         let on = pts.len() as f64 / all.len().max(1) as f64;
         let eye = self.lidar + DVec3::Z * self.body;
         let here = (o.truncate().extend(self.walk(o.truncate())), yaw);
+        let (air, on_it) = self.air.shares(pts.iter().copied());
         let shares = Shares {
-            air: if self.part { 0.0 } else { 1.0 - on }
-                + on * self.air.shares(pts.iter().copied()).0,
+            // Where next to nothing was ever seen it cannot have come to.
+            air: if self.part && on * on_it < 0.1 {
+                1.0
+            } else if self.part {
+                on * air
+            } else {
+                1.0 - on + on * air
+            },
             through: self.air.through(from(here, eye), &pts),
         };
-        if !self.watch.see(shares, all.len(), t, &WHOLE) {
+        let was = self.watch.lost;
+        let lost = self.watch.see(shares, all.len(), t, &WHOLE);
+        if !lost {
             if shares.few(&WHOLE) {
                 self.body += 0.1 * (body - self.body);
             }
             return at;
         }
+        if !was {
+            self.astray = Astray {
+                own: Some(at),
+                since: t,
+                ..Astray::default()
+            };
+        } else if let (Some(own), Some(said)) = (self.astray.own, self.astray.said) {
+            self.astray.went += said.0.truncate().distance(o.truncate());
+            let own = carried(own, said, told);
+            self.astray.own = (self.astray.went < 0.5).then_some(own);
+        }
         // It may be back already, and only has to stay so.
-        if shares.few(&WHOLE) || !self.watch.looks(t) {
+        if shares.few(&WHOLE) && self.watch.sure && t - self.astray.sure_at < 1.0 {
             return at;
         }
+        self.watch.sure = false;
+        if all.len() < FEWEST {
+            return at;
+        }
+        let mut guesses = std::mem::take(&mut self.astray.guesses);
         let fit = |(o, yaw): Stand| {
             let seen: Vec<DVec3> = all.iter().map(|p| from((o, yaw), *p)).collect();
             let (q, yaw) = self.onto_walls(&seen, (o, yaw));
             (q.truncate().extend(self.walk(q.truncate())), yaw)
         };
-        let found = look(&self.air, (eye, &all), &self.stands, &WHOLE, fit);
-        match self.watch.again(found) {
-            Some((q, yaw)) => (q.truncate().extend(o.z), yaw),
-            None => at,
+        let weighed = |at: Stand| weigh(&self.air, (eye, &all), fit(at), &WHOLE);
+        let own = self.astray.own.map(weighed);
+        let right = own.filter(|w| w.1.few(&WHOLE));
+        let own = own.map(|w| w.2);
+        let found = guesses.see(
+            told,
+            &WHOLE,
+            || {
+                let likely = likely(&self.air, &all, &self.stands).into_iter();
+                own.into_iter().chain(likely.map(&fit)).collect()
+            },
+            |at| {
+                let (score, shares, at) = weighed(at);
+                (score, shares.few(&WHOLE), at)
+            },
+        );
+        let right = right.filter(|w| guesses.none_beats(w.0)).map(|w| w.2);
+        let found = right.or(found);
+        self.watch.sure = found.is_some();
+        self.astray.sure_at = t;
+        // Till that is clear, where it is most likely.
+        let at = found.or_else(|| guesses.led(own));
+        self.astray.guesses = guesses;
+        at.map_or(told, |(q, yaw)| (q.truncate().extend(o.z), yaw))
+    }
+
+    /// Lost and to go somewhere at `t`, from `at`: where to go first, to see
+    /// where it is. `None` if it had better give up.
+    pub(crate) fn seek(&mut self, (o, yaw): Stand, t: f64) -> Option<DVec3> {
+        let asked = self.astray.asked.filter(|a| t - a[1] < 2.0);
+        let first = asked.map_or(t, |a| a[0]);
+        self.astray.asked = Some([first, t]);
+        if self.watch.sure || t - self.astray.since < STANDS_S || t - first > LOOKS_S {
+            return None;
         }
+        let others = self.astray.guesses.others(&WHOLE);
+        let o = o.truncate();
+        let to = self.astray.to.filter(|(to, till)| {
+            // As long as it takes, and it has not taken itself for elsewhere.
+            to.distance(o) > 0.3 && t < *till
+        });
+        if to.is_none() && !others.is_empty() {
+            let led = (o.extend(0.0), yaw);
+            let known = |p: DVec2| self.cell(p).map(|k| self.known[k]);
+            let stand = |p: DVec2| self.stand(p);
+            // Where it can walk wherever it is; else in the likeliest places.
+            let walks = [others.len(), 2, 0].into_iter();
+            let to = walks
+                .filter_map(|n| seek(led, &others, n, &stand, &known))
+                .next();
+            self.astray.to = to.map(|to| (to, t + 2.0 + 2.0 * to.distance(o) / LOOKS_MPS));
+        } else {
+            self.astray.to = to;
+        }
+        // With nowhere to go it stands: whoever hides what is there goes on.
+        Some(self.astray.to.map_or(o, |(to, _)| to).extend(0.0))
+    }
+
+    /// How fast it goes to look (m/s).
+    pub(crate) fn looks_mps(speed: f64) -> f64 {
+        speed.min(LOOKS_MPS)
     }
 
     /// Whether what it sees is not what is where it thinks it is.
@@ -268,11 +395,15 @@ impl Climb {
         }
     }
 
-    fn top(&self, p: DVec2) -> Option<f64> {
+    fn cell(&self, p: DVec2) -> Option<usize> {
         let q = ((p - self.origin) / self.res).floor();
         let [nx, ny] = self.size;
         (q.x >= 0.0 && q.y >= 0.0 && q.x < nx as f64 && q.y < ny as f64)
-            .then(|| self.top[q.y as usize * nx + q.x as usize])
+            .then(|| q.y as usize * nx + q.x as usize)
+    }
+
+    fn top(&self, p: DVec2) -> Option<f64> {
+        self.cell(p).map(|k| self.top[k])
     }
 
     /// The cells' middles within `r` of `p`, from it, and their tops.
@@ -345,7 +476,10 @@ impl Climb {
             .map(|k| here + BODY_HEIGHT_M.0 + 0.02 * f64::from(k))
             .map(|z| {
                 let on = |q: &&(DVec3, f64)| (q.0.z + z - q.1).abs() < 0.04;
-                (pts.iter().filter(on).count(), z)
+                let n = pts.iter().filter(on).count();
+                // About as high as ever, unless much speaks for another height.
+                let same = (z - here - self.body).abs() < 0.1;
+                (if same { 2 * n } else { n }, z)
             })
             // Of as many, the first: `max_by_key` gives the last.
             .rev()

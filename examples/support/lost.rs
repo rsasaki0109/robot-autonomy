@@ -6,8 +6,9 @@
 //! corner that is much like the right one some 5 % do. More than its
 //! [`Limits`] of either for [`FOR_S`] and it is lost: the reply says
 //! `"lost": true`, and has no plan. It looks for itself all over the map
-//! then: a place that is unlike the others, found twice in a row. It is back
-//! once that has fitted for [`FOR_S`].
+//! then: a place that is unlike the others. Where there are some that look
+//! alike it takes itself for one of them ([`Guesses`]), and goes to where they
+//! do not (`seek.rs`). It is back once one has fitted for [`FOR_S`].
 
 use glam::{DVec2, DVec3};
 
@@ -24,6 +25,14 @@ pub(crate) struct Limits {
     /// Whether it has to have found itself to be back: where little is
     /// known, nothing speaks against any place.
     to_find: bool,
+    /// How many clouds on to look all over again where it stands: each has
+    /// other points. And how many a place has to have fitted.
+    anew: u32,
+    times: u32,
+    /// The share of points that has to be on something, and how far a place
+    /// has to fit that is not clear at one look (m).
+    least: f64,
+    went: f64,
 }
 
 /// On a map that is whole. People hide what stands there, and what was never
@@ -40,7 +49,11 @@ pub(crate) const WHOLE: Limits = Limits {
     on: 0.3,
     alike: 0.15,
     apart: 1.0,
-    to_find: false,
+    to_find: true,
+    anew: 5,
+    times: 10,
+    least: 0.4,
+    went: 1.5,
 };
 /// On one that is just being made: much of what it sees is not there yet.
 pub(crate) const PART: Limits = Limits {
@@ -57,6 +70,10 @@ pub(crate) const PART: Limits = Limits {
     // Along a wall whose ends are not known yet it may be anywhere.
     apart: 0.4,
     to_find: true,
+    anew: u32::MAX,
+    times: 2,
+    least: 0.0,
+    went: 4.0,
 };
 /// A beam through a wall says as much as so many points in the air.
 const THROUGH: f64 = 5.0;
@@ -78,8 +95,12 @@ const BEAMS: usize = 500;
 const ON_M: f64 = 0.5;
 const ON_RAD: f64 = 0.35;
 const KEPT: f64 = 0.8;
-/// How far a place has to fit that is not clear at one look (m).
-const WENT_M: f64 = 4.0;
+/// So much worse is a place with too little on it to tell, and so bad one may
+/// look that it may be at all: with people round it none looks right.
+const NOWHERE: f64 = 9.0;
+const MAY_BE: f64 = -0.2;
+/// How much better another place has to be than the one taken for its own.
+const LED: f64 = 0.1;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Shares {
@@ -214,9 +235,8 @@ impl Air {
 #[derive(Default)]
 pub(crate) struct Watch {
     pub(crate) lost: bool,
-    /// When it last looked for itself, and what it found.
+    /// When it last looked for itself.
     looked: Option<f64>,
-    found: Option<Stand>,
     /// Whether it has found itself since it was lost.
     pub(crate) sure: bool,
     /// Since when it has been otherwise.
@@ -239,17 +259,8 @@ impl Watch {
             self.since = None;
         } else if t - *self.since.get_or_insert(t) >= FOR_S - 1e-6 {
             (self.lost, self.since, self.sure) = (!self.lost, None, false);
-            self.found = None;
         }
         self.lost
-    }
-
-    /// What it `found` now, if it is what it found the last time.
-    pub(crate) fn again(&mut self, found: Option<Stand>) -> Option<Stand> {
-        let last = std::mem::replace(&mut self.found, found);
-        let twice = found.filter(|f| last.is_some_and(|l| same(&l, f, 0.3, 0.1)));
-        self.sure |= twice.is_some();
-        twice
     }
 
     /// Whether to look for itself again: it takes a while.
@@ -274,31 +285,6 @@ pub(crate) fn from((o, yaw): Stand, p: DVec3) -> DVec3 {
 pub(crate) fn same(a: &Stand, b: &Stand, m: f64, rad: f64) -> bool {
     let turn = DVec2::from_angle(a.1).dot(DVec2::from_angle(b.1));
     a.0.truncate().distance(b.0.truncate()) < m && turn > rad.cos()
-}
-
-/// Where the robot is, which sees `pts` from `eye` (both from its middle on
-/// the ground), of all places it may be: `stands` lists them, `fit` puts one
-/// right. `None` if nowhere fits, or more than one place does.
-pub(crate) fn look(
-    air: &Air,
-    seen: (DVec3, &[DVec3]),
-    stands: &[DVec3],
-    limits: &Limits,
-    fit: impl Fn(Stand) -> Stand,
-) -> Option<Stand> {
-    if seen.1.len() < FEWEST {
-        return None;
-    }
-    let likely = likely(air, seen.1, stands);
-    let mut well: Vec<(f64, Shares, Stand)> = (likely.into_iter().map(|at| fit(fit(at))))
-        .map(|at| weigh(air, seen, at, limits))
-        .collect();
-    well.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let (best, shares, at) = *well.first()?;
-    let alike = |w: &&(f64, Shares, Stand)| {
-        w.0 > best - limits.alike && !same(&w.2, &at, limits.apart, 0.5)
-    };
-    (shares.few(limits) && well.iter().find(alike).is_none()).then_some(at)
 }
 
 /// The best of each neighbourhood among `stands`, any way round, at a glance.
@@ -337,7 +323,8 @@ pub(crate) fn weigh(
     let (off, on) = air.shares(seen.iter().copied());
     let through = air.through(from(at, eye), &seen);
     let shares = Shares { air: off, through };
-    (limits.on * on - off - THROUGH * through, shares, at)
+    let known = if on < limits.least { NOWHERE } else { 0.0 };
+    (limits.on * on - off - THROUGH * through - known, shares, at)
 }
 
 /// A place it may be, how well that has fitted before it went on from there
@@ -350,6 +337,14 @@ struct Guess {
     fits: bool,
     /// How far it has gone from where it first was that, and fitted (m).
     went: f64,
+    /// Whether it is taken for the one, till another is clearly better.
+    led: bool,
+}
+
+impl Guess {
+    fn sum(&self) -> f64 {
+        self.was + self.now
+    }
 }
 
 /// Where it may be while it is lost and driven about: one room may look like
@@ -360,6 +355,8 @@ pub(crate) struct Guesses {
     /// Where its odometry had it the last time, and when it last had gone on.
     told: Option<Stand>,
     from: Option<Stand>,
+    /// How many clouds ago it looked all over.
+    seen: u32,
 }
 
 impl Guesses {
@@ -375,6 +372,8 @@ impl Guesses {
     ) -> Option<Stand> {
         // Standing still it sees the same again: that tells nothing more.
         let on = self.from.is_none_or(|f| !same(&f, &told, ON_M, ON_RAD));
+        self.seen += 1;
+        let anew = on || self.seen >= limits.anew;
         let last = self.told.replace(told).unwrap_or(told);
         let far = last.0.distance(told.0);
         let new = self.all.iter().map(|g| g.was).fold(f64::INFINITY, f64::min);
@@ -385,12 +384,20 @@ impl Guesses {
             let there = carried(g.at, last, told);
             let (now, fits, at) = weigh(there);
             let stays = same(&at, &there, 0.3, 0.1);
+            if !stays && limits.anew < u32::MAX {
+                // The fit slipped, for once maybe.
+                (g.at, g.times) = (there, g.times / 2);
+                continue;
+            }
             (g.at, g.now, g.fits, g.times) = (at, now, fits, if stays { g.times + 1 } else { 0 });
             g.went = if fits { g.went + far } else { 0.0 };
         }
         self.all.retain(|g| g.times > 0);
         if on {
             self.from = Some(told);
+        }
+        if anew {
+            self.seen = 0;
             let new = if new.is_finite() { KEPT * new } else { 0.0 };
             for at in find() {
                 let (now, fits, at) = weigh(at);
@@ -402,12 +409,12 @@ impl Guesses {
                         times: 1,
                         fits,
                         went: 0.0,
+                        led: false,
                     });
                 }
             }
         }
-        let sum = |g: &Guess| g.was + g.now;
-        self.all.sort_by(|a, b| sum(b).total_cmp(&sum(a)));
+        self.all.sort_by(|a, b| b.sum().total_cmp(&a.sum()));
         self.all.truncate(WELL);
         let best = self.all.first()?;
         let clear = |of: &dyn Fn(&Guess) -> f64| {
@@ -419,18 +426,66 @@ impl Guesses {
         // At one look, or for as far as another place that looks like it
         // would not go on doing so.
         let clear = best.fits
-            && best.times >= 2
-            && (clear(&|g| g.now) || best.went >= WENT_M && clear(&sum));
+            && best.times >= limits.times
+            && (clear(&|g| g.now) || best.went >= limits.went && clear(&Guess::sum));
         let at = clear.then_some(best.at);
         if clear {
             *self = Self::default();
         }
         at
     }
+
+    /// The place to take for its own till that is clear: the best one, or
+    /// `own`, where it was, if that is about as good.
+    pub(crate) fn led(&mut self, own: Option<Stand>) -> Option<Stand> {
+        let best = self.all.iter().find(|g| g.now > MAY_BE)?.sum();
+        let led = |g: &Guess| g.led && g.now > MAY_BE && g.sum() > best - LED;
+        if !self.all.iter().any(led) {
+            self.all.iter_mut().for_each(|g| g.led = false);
+            let near = |g: &Guess| own.is_some_and(|own| same(&g.at, &own, 0.5, 0.2));
+            let own = |g: &Guess| near(g) && g.now > MAY_BE && g.sum() > best - LED;
+            let k = self.all.iter().position(own);
+            let k = k.or_else(|| self.all.iter().position(|g| g.now > MAY_BE))?;
+            self.all[k].led = true;
+        }
+        self.all.iter().find(|g| g.led).map(|g| g.at)
+    }
+
+    /// Whether no other place fits what it sees now much better than one
+    /// that fits so well.
+    pub(crate) fn none_beats(&self, now: f64) -> bool {
+        !self.all.iter().any(|g| g.now > now + LED)
+    }
+
+    /// The others it may be as well, the best first.
+    pub(crate) fn others(&self, limits: &Limits) -> Vec<Stand> {
+        let Some(led) = self.all.iter().find(|g| g.led) else {
+            return Vec::new();
+        };
+        let others = || {
+            let other = |g: &&Guess| !same(&g.at, &led.at, limits.apart, 0.5);
+            self.all.iter().filter(|g| g.now > MAY_BE).filter(other)
+        };
+        let like: Vec<Stand> = others()
+            .filter(|g| g.sum() > led.sum() - 2.0 * limits.alike)
+            .map(|g| g.at)
+            .collect();
+        if like.is_empty() {
+            // Not clear yet all the same: from the next best.
+            return others().take(1).map(|g| g.at).collect();
+        }
+        like
+    }
+
+    /// Its odometry is put right: what it `told` is `at` from now on.
+    pub(crate) fn put(&mut self, told: Stand, at: Stand) {
+        self.from = self.from.map(|f| carried(at, told, f));
+        self.told = Some(at);
+    }
 }
 
 /// Where it is that was `at` and by its odometry went from `last` to `told`.
-fn carried(at: Stand, last: Stand, told: Stand) -> Stand {
+pub(crate) fn carried(at: Stand, last: Stand, told: Stand) -> Stand {
     let turn = at.1 - last.1;
     let went = DVec2::from_angle(turn).rotate((told.0 - last.0).truncate());
     (at.0 + went.extend(0.0), told.1 + turn)
@@ -448,21 +503,20 @@ mod tests {
     #[test]
     fn lost_after_half_a_second_of_points_in_the_air_and_back_as_long_after() {
         let mut watch = Watch::default();
-        let mut see = |air: f64, k: i32| {
-            watch.see(
-                Shares { air, through: 0.0 },
-                1000,
-                0.1 * f64::from(k),
-                &WHOLE,
-            )
+        let see = |watch: &mut Watch, air: f64, k: i32| {
+            let shares = Shares { air, through: 0.0 };
+            watch.see(shares, 1000, 0.1 * f64::from(k), &WHOLE)
         };
-        assert!(!(0..10).any(|k| see(0.1, k)));
+        assert!(!(0..10).any(|k| see(&mut watch, 0.1, k)));
         // Someone right in front, for a moment.
-        assert!(!(10..14).any(|k| see(0.5, k)) && !see(0.1, 14));
-        let lost: Vec<i32> = (15..25).filter(|k| see(0.6, *k)).collect();
+        assert!(!(10..14).any(|k| see(&mut watch, 0.5, k)) && !see(&mut watch, 0.1, 14));
+        let lost: Vec<i32> = (15..25).filter(|k| see(&mut watch, 0.6, *k)).collect();
         assert_eq!(lost, (20..25).collect::<Vec<_>>());
-        let lost: Vec<i32> = (25..35).filter(|k| see(0.05, *k)).collect();
-        assert_eq!(lost, (25..30).collect::<Vec<_>>());
+        // That it looks right is not enough: another place may as well.
+        assert!((25..35).all(|k| see(&mut watch, 0.05, k)));
+        watch.sure = true;
+        let lost: Vec<i32> = (35..45).filter(|k| see(&mut watch, 0.05, *k)).collect();
+        assert_eq!(lost, (35..40).collect::<Vec<_>>());
         let through = Shares {
             air: 0.0,
             through: 0.05,
@@ -511,7 +565,21 @@ mod tests {
                 .filter(|k| k % 60 % 4 == 2 && k / 60 % 4 == 2 && top[*k] == 0.0)
                 .map(|k| DVec3::new((k % 60) as f64 / 10.0, (k / 60) as f64 / 10.0, 0.0))
                 .collect();
-            let found = look(&air, (DVec3::Z * 0.4, &pts), &stands, &WHOLE, |at| at);
+            let mut guesses = Guesses::default();
+            let found = (0..20).find_map(|_| {
+                guesses.see(
+                    (DVec3::ZERO, 0.0),
+                    &WHOLE,
+                    || likely(&air, &pts, &stands),
+                    |at| {
+                        let (now, shares, at) = weigh(&air, (DVec3::Z * 0.4, &pts), at, &WHOLE);
+                        (now, shares.few(&WHOLE), at)
+                    },
+                )
+            });
+            // Not clear: it is taken for one of the two, the other is known of.
+            let led = guesses.led(None);
+            assert!(block || led.is_some() && !guesses.others(&WHOLE).is_empty());
             assert_eq!(found.is_some(), block, "{found:?}");
             if let Some((o, yaw)) = found {
                 assert!(o.distance(true_one.0) < 0.5 && (yaw - true_one.1).abs() < 0.2);

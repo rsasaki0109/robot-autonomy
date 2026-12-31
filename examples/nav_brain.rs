@@ -183,6 +183,8 @@ mod nav2;
 mod place;
 #[path = "support/restart.rs"]
 mod restart;
+#[path = "support/seek.rs"]
+mod seek;
 #[path = "support/sense.rs"]
 mod sense;
 #[path = "support/survey.rs"]
@@ -1418,11 +1420,17 @@ fn reply_climb(
     reply: &mut serde_json::Value,
     ground: &mut climb::Climb,
     ahead: ForecastSet,
-    (v, o, goal, path_to): (&serde_json::Value, DVec3, Option<DVec3>, Option<DVec3>),
+    (v, o, mut goal, path_to): (&serde_json::Value, DVec3, Option<DVec3>, Option<DVec3>),
     when: (f64, f64),
 ) {
     if ground.lost() {
-        // It does not know where from.
+        // It does not know where from: it goes to see that first.
+        let yaw = reply["at"][2].as_f64().unwrap_or(0.0);
+        if let Some(to) = goal.and_then(|_| ground.seek((o, yaw), when.0)) {
+            let when = (when.0, climb::Climb::looks_mps(when.1));
+            ground.plan(reply, ahead, (o, to), when, false);
+            goal = None;
+        }
         for (asked, of) in [(goal.is_some(), "plan"), (path_to.is_some(), "path")] {
             if asked {
                 reply[of] = serde_json::json!([]);
