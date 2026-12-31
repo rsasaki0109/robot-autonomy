@@ -73,6 +73,13 @@ const WAYS: usize = 36;
 const GLANCE: usize = 150;
 const WELL: usize = 24;
 const BEAMS: usize = 500;
+/// So far on (m, rad) it sees something else, and what it saw before counts
+/// this much of it.
+const ON_M: f64 = 0.5;
+const ON_RAD: f64 = 0.35;
+const KEPT: f64 = 0.8;
+/// How far a place has to fit that is not clear at one look (m).
+const WENT_M: f64 = 4.0;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Shares {
@@ -81,6 +88,14 @@ pub(crate) struct Shares {
 }
 
 impl Shares {
+    /// As much less as makes it doubt only what is far off.
+    pub(crate) fn eased(self) -> Self {
+        Self {
+            air: self.air / 2.0,
+            through: self.through / 5.0,
+        }
+    }
+
     /// Whether it is as few as when it is not lost.
     pub(crate) fn few(self, limits: &Limits) -> bool {
         self.air < limits.back.air && self.through < limits.back.through
@@ -101,6 +116,9 @@ pub(crate) struct Air {
     round: Vec<[f32; 2]>,
     /// Whether nothing is off the map; else it is only not known.
     whole: bool,
+    /// On a map in the making, the tops of the walls that were seen (NaN
+    /// elsewhere): a beam goes through one where it goes through that.
+    walls: Vec<f32>,
 }
 
 impl Air {
@@ -126,7 +144,14 @@ impl Air {
             size,
             round: (0..nx * ny).map(of).collect(),
             whole: !top.iter().any(|z| z.is_nan()),
+            walls: Vec::new(),
         }
+    }
+
+    /// Beams only go through what is one of `walls` (tops; NaN: none).
+    pub(crate) fn walled(mut self, walls: Vec<f32>) -> Self {
+        self.walls = walls;
+        self
     }
 
     /// The shares of `pts` (on the map) that hang in the air, or are off a
@@ -150,12 +175,17 @@ impl Air {
         (f64::from(air) / all, f64::from(on) / all)
     }
 
-    /// The lowest and the highest round where `p` is; `None` off the map.
-    fn round(&self, p: DVec3) -> Option<[f32; 2]> {
+    /// Which cell `p` is in; `None` off the map.
+    fn cell(&self, p: DVec3) -> Option<usize> {
         let q = ((p.truncate() - self.origin) / self.res).floor();
         let [nx, ny] = self.size;
         let on = q.x >= 0.0 && q.y >= 0.0 && q.x < nx as f64 && q.y < ny as f64;
-        on.then(|| self.round[q.y as usize * nx + q.x as usize])
+        on.then(|| q.y as usize * nx + q.x as usize)
+    }
+
+    /// The lowest and the highest round where `p` is; `None` off the map.
+    fn round(&self, p: DVec3) -> Option<[f32; 2]> {
+        self.cell(p).map(|k| self.round[k])
     }
 
     /// The share of the beams from `eye` to `pts` (on the map) that go
@@ -166,12 +196,16 @@ impl Air {
             let lo = self.round(p).map(|r| f64::from(r[0]));
             lo.is_some_and(|lo| p.z < lo - OVER_M)
         };
+        let face = |p: DVec3| {
+            let top = self.cell(p).and_then(|k| self.walls.get(k));
+            self.walls.is_empty() || top.is_some_and(|z| p.z < f64::from(*z) - OVER_M)
+        };
         for &p in pts.iter().step_by(pts.len().div_ceil(BEAMS).max(1)) {
             all += 1;
             let steps = (p.distance(eye) / self.res) as i32;
             // Not where it ends: that is in the wall it is on.
             let mut on = (1..steps - 3).map(|k| eye.lerp(p, f64::from(k) / f64::from(steps)));
-            through += i32::from(on.any(solid));
+            through += i32::from(on.clone().any(solid) && on.any(face));
         }
         f64::from(through) / f64::from(all.max(1))
     }
@@ -237,69 +271,169 @@ pub(crate) fn from((o, yaw): Stand, p: DVec3) -> DVec3 {
 }
 
 /// Whether they are less than `m` (m) and `rad` apart.
-fn same(a: &Stand, b: &Stand, m: f64, rad: f64) -> bool {
+pub(crate) fn same(a: &Stand, b: &Stand, m: f64, rad: f64) -> bool {
     let turn = DVec2::from_angle(a.1).dot(DVec2::from_angle(b.1));
     a.0.truncate().distance(b.0.truncate()) < m && turn > rad.cos()
 }
 
 /// Where the robot is, which sees `pts` from `eye` (both from its middle on
-/// the ground), of all places it may be: `stands` lists them, `fit` puts one right. `None` if
-/// nowhere fits, or more than one place does.
+/// the ground), of all places it may be: `stands` lists them, `fit` puts one
+/// right. `None` if nowhere fits, or more than one place does.
 pub(crate) fn look(
     air: &Air,
-    (eye, pts): (DVec3, &[DVec3]),
+    seen: (DVec3, &[DVec3]),
     stands: &[DVec3],
     limits: &Limits,
     fit: impl Fn(Stand) -> Stand,
 ) -> Option<Stand> {
-    if pts.len() < FEWEST {
+    if seen.1.len() < FEWEST {
         return None;
     }
-    let few = || pts.iter().step_by(pts.len().div_ceil(GLANCE));
-    let how = |at: Stand, pts: &mut dyn Iterator<Item = &DVec3>| {
-        let (air, on) = air.shares(pts.map(|p| from(at, *p)));
-        (on, air)
+    let likely = likely(air, seen.1, stands);
+    let mut well: Vec<(f64, Shares, Stand)> = (likely.into_iter().map(|at| fit(fit(at))))
+        .map(|at| weigh(air, seen, at, limits))
+        .collect();
+    well.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let (best, shares, at) = *well.first()?;
+    let alike = |w: &&(f64, Shares, Stand)| {
+        w.0 > best - limits.alike && !same(&w.2, &at, limits.apart, 0.5)
     };
+    (shares.few(limits) && well.iter().find(alike).is_none()).then_some(at)
+}
+
+/// The best of each neighbourhood among `stands`, any way round, at a glance.
+pub(crate) fn likely(air: &Air, pts: &[DVec3], stands: &[DVec3]) -> Vec<Stand> {
+    let few: Vec<DVec3> = (pts.iter().step_by(pts.len().div_ceil(GLANCE).max(1)))
+        .copied()
+        .collect();
     let ways = (0..WAYS).map(|k| k as f64 / WAYS as f64 * std::f64::consts::TAU);
     let mut all: Vec<(f64, Stand)> = stands
         .iter()
         .flat_map(|o| ways.clone().map(|yaw| (*o, yaw)))
         .map(|at| {
-            let (on, air) = how(at, &mut few());
-            (on - air, at)
+            let (off, on) = air.shares(few.iter().map(|p| from(at, *p)));
+            (on - off, at)
         })
         .collect();
     all.sort_by(|a, b| b.0.total_cmp(&a.0));
     all.truncate(WELL * 8);
-    // The best of each neighbourhood, put right.
     let mut kept: Vec<Stand> = Vec::new();
     for (_, at) in all {
         if kept.len() < WELL && !kept.iter().any(|k| same(k, &at, 0.5, 0.2)) {
             kept.push(at);
         }
     }
-    let mut well: Vec<((f64, Shares), Stand)> = kept
-        .into_iter()
-        .map(|at| fit(fit(at)))
-        .map(|at| {
-            let (on, off) = how(at, &mut pts.iter());
-            let seen: Vec<DVec3> = pts.iter().map(|p| from(at, *p)).collect();
-            let through = air.through(from(at, eye), &seen);
-            (
-                (
-                    limits.on * on - off - THROUGH * through,
-                    Shares { air: off, through },
-                ),
-                at,
-            )
-        })
-        .collect();
-    well.sort_by(|a, b| b.0 .0.total_cmp(&a.0 .0));
-    let ((best, shares), at) = *well.first()?;
-    let alike = |w: &&((f64, Shares), Stand)| {
-        w.0 .0 > best - limits.alike && !same(&w.1, &at, limits.apart, 0.5)
-    };
-    (shares.few(limits) && well.iter().find(alike).is_none()).then_some(at)
+    kept
+}
+
+/// How well what it sees fits it standing `at`.
+pub(crate) fn weigh(
+    air: &Air,
+    (eye, pts): (DVec3, &[DVec3]),
+    at: Stand,
+    limits: &Limits,
+) -> (f64, Shares, Stand) {
+    let seen: Vec<DVec3> = pts.iter().map(|p| from(at, *p)).collect();
+    let (off, on) = air.shares(seen.iter().copied());
+    let through = air.through(from(at, eye), &seen);
+    let shares = Shares { air: off, through };
+    (limits.on * on - off - THROUGH * through, shares, at)
+}
+
+/// A place it may be, how well that has fitted before it went on from there
+/// and now, and how often.
+struct Guess {
+    at: Stand,
+    was: f64,
+    now: f64,
+    times: u32,
+    fits: bool,
+    /// How far it has gone from where it first was that, and fitted (m).
+    went: f64,
+}
+
+/// Where it may be while it is lost and driven about: one room may look like
+/// another, but not all of the way from there.
+#[derive(Default)]
+pub(crate) struct Guesses {
+    all: Vec<Guess>,
+    /// Where its odometry had it the last time, and when it last had gone on.
+    told: Option<Stand>,
+    from: Option<Stand>,
+}
+
+impl Guesses {
+    /// It is `told` now, by its odometry, and sees something else. `find`
+    /// lists all places likely, `weigh` puts one right and says how well it
+    /// fits, and whether well enough. Where it is, once that is clear.
+    pub(crate) fn see(
+        &mut self,
+        told: Stand,
+        limits: &Limits,
+        find: impl Fn() -> Vec<Stand>,
+        weigh: impl Fn(Stand) -> (f64, bool, Stand),
+    ) -> Option<Stand> {
+        // Standing still it sees the same again: that tells nothing more.
+        let on = self.from.is_none_or(|f| !same(&f, &told, ON_M, ON_RAD));
+        let last = self.told.replace(told).unwrap_or(told);
+        let far = last.0.distance(told.0);
+        let new = self.all.iter().map(|g| g.was).fold(f64::INFINITY, f64::min);
+        for g in &mut self.all {
+            if on {
+                g.was = KEPT * (g.was + g.now);
+            }
+            let there = carried(g.at, last, told);
+            let (now, fits, at) = weigh(there);
+            let stays = same(&at, &there, 0.3, 0.1);
+            (g.at, g.now, g.fits, g.times) = (at, now, fits, if stays { g.times + 1 } else { 0 });
+            g.went = if fits { g.went + far } else { 0.0 };
+        }
+        self.all.retain(|g| g.times > 0);
+        if on {
+            self.from = Some(told);
+            let new = if new.is_finite() { KEPT * new } else { 0.0 };
+            for at in find() {
+                let (now, fits, at) = weigh(at);
+                if !self.all.iter().any(|g| same(&g.at, &at, limits.apart, 0.2)) {
+                    self.all.push(Guess {
+                        at,
+                        was: new,
+                        now,
+                        times: 1,
+                        fits,
+                        went: 0.0,
+                    });
+                }
+            }
+        }
+        let sum = |g: &Guess| g.was + g.now;
+        self.all.sort_by(|a, b| sum(b).total_cmp(&sum(a)));
+        self.all.truncate(WELL);
+        let best = self.all.first()?;
+        let clear = |of: &dyn Fn(&Guess) -> f64| {
+            let alike = |g: &Guess| {
+                of(g) > of(best) - limits.alike && !same(&g.at, &best.at, limits.apart, 0.5)
+            };
+            !self.all.iter().any(alike)
+        };
+        // At one look, or for as far as another place that looks like it
+        // would not go on doing so.
+        let clear = best.fits
+            && best.times >= 2
+            && (clear(&|g| g.now) || best.went >= WENT_M && clear(&sum));
+        let at = clear.then_some(best.at);
+        if clear {
+            *self = Self::default();
+        }
+        at
+    }
+}
+
+/// Where it is that was `at` and by its odometry went from `last` to `told`.
+fn carried(at: Stand, last: Stand, told: Stand) -> Stand {
+    let turn = at.1 - last.1;
+    let went = DVec2::from_angle(turn).rotate((told.0 - last.0).truncate());
+    (at.0 + went.extend(0.0), told.1 + turn)
 }
 
 /// How far apart to stand to look, in cells of `res`.

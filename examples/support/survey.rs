@@ -23,7 +23,9 @@ use std::fmt::Write as _;
 
 use glam::{DVec2, DVec3, Mat3, Vec3};
 
-use crate::lost::{every, from, look, Air, Shares, Stand, Watch, FEWEST, PART};
+use crate::lost::{
+    every, from, likely, same, weigh, Air, Guesses, Shares, Stand, Watch, FEWEST, PART,
+};
 use crate::place::{level, moved, to_text, ways, Faces, Walls};
 
 const RES_M: f64 = 0.1;
@@ -51,6 +53,12 @@ const LOWEST_M: f64 = 0.3;
 const BEGUN_S: f64 = 3.0;
 /// How long a cloud that looks neither right nor wrong is kept back (s).
 const WAITS_S: f64 = 1.0;
+/// What is longer than this is no one (m).
+const LONG_M: f64 = 1.0;
+/// Where it was not lost after all it doubts less, so far round and so long:
+/// the map has to go on to be put right (m, s).
+const CALM_M: f64 = 3.0;
+const CALM_S: f64 = 20.0;
 /// The share of the points of walls that has to be on known ones where it
 /// finds itself.
 const KNOWN: f64 = 0.5;
@@ -116,6 +124,11 @@ pub(crate) struct Survey {
     tall: f64,
     /// The body's height then (m).
     stood: f64,
+    /// Where it last took itself for lost, and when it knew that it had not
+    /// been.
+    lost_at: DVec2,
+    guesses: Guesses,
+    calm: Option<f64>,
     /// The points in each place, by its levels and the ways they were seen.
     faces: Seen,
 }
@@ -153,6 +166,12 @@ fn air(ground: &HashMap<[i32; 2], f64>, cells: &HashMap<[i32; 3], Cell>) -> Opti
         let round = round.filter_map(|c| ground.get(&c));
         round.fold(f64::INFINITY, |a, z| a.min(*z))
     };
+    let mut walls = vec![f32::NAN; top.len()];
+    for wall in long(ground, |c, z| z > low(c) + 0.5) {
+        for c in wall {
+            walls[at(c)] = ground[&c] as f32;
+        }
+    }
     for (&[i, j], &z) in ground {
         if z < low([i, j]) + 1.0 {
             continue;
@@ -168,7 +187,38 @@ fn air(ground: &HashMap<[i32; 2], f64>, cells: &HashMap<[i32; 3], Cell>) -> Opti
         }
     }
     let origin = DVec2::new(f64::from(x0), f64::from(y0)) * RES_M;
-    Some(Air::new(origin, RES_M, size, &top))
+    Some(Air::new(origin, RES_M, size, &top).walled(walls))
+}
+
+/// The cells that stand `up`, by what they are parts of, if that is as long
+/// as no one is: someone who stood there and has gone is no wall. Few points
+/// leave gaps in one.
+fn long(ground: &HashMap<[i32; 2], f64>, up: impl Fn([i32; 2], f64) -> bool) -> Vec<Vec<[i32; 2]>> {
+    const GAP: i32 = 3;
+    let up = ground.iter().filter(|(c, z)| up(**c, **z));
+    let mut left: HashSet<[i32; 2]> = up.map(|(c, _)| *c).collect();
+    let mut found = Vec::new();
+    while let Some(&first) = left.iter().next() {
+        left.remove(&first);
+        let mut part = vec![first];
+        let mut k = 0;
+        while let Some(&[i, j]) = part.get(k) {
+            k += 1;
+            for (a, b) in (-GAP..=GAP).flat_map(|b| (-GAP..=GAP).map(move |a| (a, b))) {
+                if left.remove(&[i + a, j + b]) {
+                    part.push([i + a, j + b]);
+                }
+            }
+        }
+        let across = |k: usize| {
+            let ks = || part.iter().map(|c| c[k]);
+            ks().max().unwrap_or(0) - ks().min().unwrap_or(0)
+        };
+        if f64::from(across(0).max(across(1))) * RES_M > LONG_M {
+            found.push(part);
+        }
+    }
+    found
 }
 
 fn column(p: DVec2) -> [i32; 2] {
@@ -201,6 +251,9 @@ impl Survey {
             begun: None,
             tall: 0.3,
             stood: 0.0,
+            lost_at: DVec2::ZERO,
+            guesses: Guesses::default(),
+            calm: None,
             faces: HashMap::new(),
         }
     }
@@ -273,11 +326,18 @@ impl Survey {
         let begun = *self.begun.get_or_insert(t);
         if let Some(shares) = shares.filter(|_| t - begun >= BEGUN_S) {
             let was = self.watch.lost;
+            let calm = self.calm.is_some_and(|since| t - since < CALM_S)
+                && o.truncate().distance(self.lost_at) < CALM_M;
+            let shares = if calm { shares.eased() } else { shares };
             let few = pts.len() < FEWEST;
             let waits = self.held.first().is_none_or(|h| t - h.2 < WAITS_S);
             let lost = self.watch.see(shares, pts.len(), t, &PART);
             if lost {
                 self.held.clear();
+                if !was {
+                    self.guesses = Guesses::default();
+                    (self.lost_at, self.calm) = (o.truncate(), None);
+                }
                 if !(self.watch.sure && shares.few(&PART)) {
                     self.watch.sure = false;
                     (o, yaw) = self.look(v, (o, yaw), t);
@@ -328,8 +388,8 @@ impl Survey {
     }
 
     /// Where it is, of all places on the map so far; else where it was.
-    fn look(&mut self, v: &serde_json::Value, (o, yaw): Stand, t: f64) -> Stand {
-        let under = |p: DVec2| self.ground.get(&column(p)).copied();
+    fn look(&mut self, v: &serde_json::Value, (o, was): Stand, t: f64) -> Stand {
+        let yaw = was;
         // As high as it last was where it knew its place.
         self.body = Some(self.stood);
         let (Some((_, Some(walls))), Some(air), true) =
@@ -343,30 +403,74 @@ impl Survey {
             .map(|p| DVec3::new(n(p, 0), n(p, 1), n(p, 2) + self.tall))
             .filter(|p| p.is_finite())
             .collect();
+        if pts.len() < FEWEST {
+            return (o, yaw);
+        }
+        let mut guesses = std::mem::take(&mut self.guesses);
         let fit = |(o, yaw): Stand| {
             let seen: Vec<DVec3> = pts.iter().map(|p| from((o, yaw), *p)).collect();
             let at = o.truncate();
             let eye = from((o, yaw), self.lidar).truncate();
-            let Some(by) = walls.fit(&seen, at, eye) else {
+            let Some(by) = walls.settle(&seen, at, eye) else {
                 return (o, yaw);
             };
-            let at = at + by.truncate();
-            (at.extend(under(at).unwrap_or(o.z)), yaw + by.z)
+            let (at, yaw) = (at + by.truncate(), yaw + by.z);
+            let z = self.ground.get(&column(at)).copied();
+            (at.extend(z.unwrap_or(o.z)), yaw)
         };
         let eye = self.lidar + DVec3::Z * self.tall;
-        let found = look(air, (eye, &pts), &self.stands(), &PART, fit);
-        // Where it is may not be on the map yet, and another place look alike.
-        let found = found.filter(|at| {
-            let seen: Vec<DVec3> = pts.iter().map(|p| from(*at, *p)).collect();
-            walls.share(&seen, from(*at, eye).truncate()) > KNOWN
-        });
-        match self.watch.again(found) {
+        let stands = self.stands();
+        let found = guesses.see(
+            (o, yaw),
+            &PART,
+            || (likely(air, &pts, &stands).into_iter().map(fit)).collect(),
+            |at| {
+                let (score, shares, at) = weigh(air, (eye, &pts), fit(at), &PART);
+                // Where it is may not be on the map yet, and another place look
+                // alike.
+                let seen: Vec<DVec3> = pts.iter().map(|p| from(at, *p)).collect();
+                let known = walls.share(&seen, from(at, eye).truncate()) > KNOWN;
+                (score, shares.few(&PART) && known, at)
+            },
+        );
+        self.guesses = guesses;
+        match found {
             Some((q, yaw)) => {
-                self.body = Some(q.z + self.tall);
-                (q.truncate().extend(o.z), yaw)
+                self.watch.sure = true;
+                let z = self.floor(&pts, (q.truncate().extend(0.0), yaw));
+                self.body = Some(z.unwrap_or(q.z) + self.tall);
+                let q = q.truncate().extend(o.z);
+                // Where it went from there by its odometry: it never was.
+                self.calm = same(&(q, yaw), &(o, was), 0.3, 0.1).then_some(t);
+                (q, yaw)
             }
             None => (o, yaw),
         }
+    }
+
+    /// How high the floor is that it stands on `at`, seeing `pts` (as from a
+    /// floor of 0): where most of them are on the ground so far. Right under
+    /// it, someone may just have stood.
+    fn floor(&self, pts: &[DVec3], at: Stand) -> Option<f64> {
+        const BIN_M: f64 = 0.02;
+        let mut votes: HashMap<i32, (u32, f64)> = HashMap::new();
+        for p in pts.iter().step_by(3) {
+            let p = from(at, *p);
+            if p.distance(at.0) > FAR_M {
+                continue;
+            }
+            if let Some(z) = self.level(column(p.truncate()), f64::INFINITY) {
+                let up = z - p.z;
+                let k = (up / BIN_M).floor() as i32;
+                for k in k - 1..=k + 1 {
+                    let v = votes.entry(k).or_default();
+                    *v = (v.0 + 1, v.1 + up);
+                }
+            }
+        }
+        let most = votes.into_iter().max_by_key(|(k, v)| (v.0, -k.abs(), *k))?;
+        let (n, sum) = most.1;
+        (n >= 30).then(|| sum / f64::from(n))
     }
 
     /// Where it could stand on the ground so far, near enough to each other
@@ -793,8 +897,8 @@ mod tests {
         let mut survey = Survey::new("", DVec3::new(0.0, 0.0, 0.1));
         survey.written = f64::INFINITY; // no file
         survey.find_place();
-        let is = |k: i32| DVec2::new(1.0 + 0.02 * f64::from(k), 1.5);
-        for k in 0..60 {
+        let is = |k: i32| DVec2::new(1.0 + 0.01 * f64::from(k), 1.5);
+        for k in 0..100 {
             survey.see(&room(is(k), k), is(k).extend(0.0), 0.0, 0.1 * f64::from(k));
             assert!(!survey.lost());
         }
@@ -802,7 +906,7 @@ mod tests {
         let known = survey.ground.clone();
         let (mut off, mut turn) = (DVec2::new(1.2, 1.6), 2.0);
         let (mut was_lost, mut back) = (false, false);
-        for k in 60..100 {
+        for k in 100..180 {
             let told = is(k) + off;
             let (o, yaw) = survey.see(&room(is(k), k), told.extend(0.0), turn, 0.1 * f64::from(k));
             (off, turn) = (o.truncate() - is(k), yaw);

@@ -23,6 +23,9 @@ const REACH_M: f64 = 0.35;
 const SOFT_M: f64 = 0.15;
 /// The odometry's word counts as much as so many points on a wall.
 const TOLD: f32 = 10.0;
+/// And its word for how far it went as this share of all points on walls:
+/// where few of them tell how far, one who walks by would tell instead.
+const TRUST: f32 = 0.1;
 const MOST: usize = 1500;
 const FEWEST: usize = 60;
 /// The share of the points of walls that has to be on them.
@@ -207,6 +210,15 @@ impl Walls {
     /// `o`, its lidar at `eye`, onto the walls: along x and y (m), then round
     /// (rad). `None` if they fit too badly.
     pub(crate) fn fit(&self, pts: &[DVec3], o: DVec2, eye: DVec2) -> Option<DVec3> {
+        self.onto(pts, o, eye, TRUST)
+    }
+
+    /// The same where nothing is told: `o` is but a guess.
+    pub(crate) fn settle(&self, pts: &[DVec3], o: DVec2, eye: DVec2) -> Option<DVec3> {
+        self.onto(pts, o, eye, 0.0)
+    }
+
+    fn onto(&self, pts: &[DVec3], o: DVec2, eye: DVec2, trust: f32) -> Option<DVec3> {
         let high = || pts.iter().copied().filter(|p| level(p.z).is_some());
         let every = high().count() / MOST + 1;
         let walls: Vec<DVec3> = high().step_by(every).collect();
@@ -229,7 +241,8 @@ impl Walls {
                 return None;
             }
             // A turn of 0.1 rad counts as much as 0.5 m.
-            let told = Vec3::new(TOLD, TOLD, 25.0 * TOLD);
+            let there = TOLD + trust * n as f32;
+            let told = Vec3::new(there, there, 25.0 * TOLD);
             a += Mat3::from_diagonal(told);
             b -= told * by.as_vec3();
             let step = (a.inverse() * b).as_dvec3();
@@ -321,7 +334,10 @@ mod tests {
             }
             let off = DVec3::new(0.12, -0.08, 0.04);
             let told: Vec<DVec3> = pts.iter().map(|p| moved(*p, o, off)).collect();
-            let by = walls.fit(&told, o, o).expect("fits");
+            // As the odometry says otherwise, not all of the way at once.
+            let some = walls.fit(&told, o, o).expect("fits").truncate();
+            let by = walls.settle(&told, o, o).expect("fits");
+            assert!((0.5..1.0).contains(&(some.length() / by.truncate().length())));
             for p in &pts {
                 let back = moved(moved(*p, o, off), o, by);
                 assert!(back.distance(*p) < 0.02, "{p} {back}");

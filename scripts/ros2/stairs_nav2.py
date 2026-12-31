@@ -28,6 +28,7 @@ STAIRS_ODOM=1 gives no place on the map, only an odometry that drifts as a
 legged robot's (`Odometer`; 2: twice as much): where it is on the map is the
 node's to say. It is told where it starts, 5 cm and 2 degrees off (exactly
 when it is driven: there its own map begins).
+STAIRS_WORLD=office, hall or house has other buildings (`stairs_worlds.py`).
 STAIRS_LEAP=1 has the odometry leap once in each climb, 2 to 8 s on its way: 0.5
 to 4 m and any turn, as if it had been carried, or slipped. With STAIRS_DRIVE it
 leaps every 25 s; told that it is lost, who drives it goes back the way it came
@@ -58,45 +59,16 @@ if os.environ.get("STAIRS_ODOM"):
     os.environ["NAV2_NO_MAP"] = "1"  # no map -> odom
 import nav2_thor as base  # noqa: E402
 from nav2_thor import DT, Sim, stamp  # noqa: E402
+from stairs_worlds import CELL, WORLDS  # noqa: E402
 
-W, H, CELL, LOFT = 14.0, 8.0, 0.1, 1.0
+WORLD = WORLDS[os.environ.get("STAIRS_WORLD", "room")]()
 RADIUS, TALL, LASER = 0.3, 0.5, 0.3
 PERSON_R, PERSON_TALL = 0.25, 1.7
-START, GOAL = (1.1, 1.5, 0.0), (12.5, 6.9)
+START, GOAL = WORLD.start, WORLD.goal
 MAX_S = 90.0
 APART_S = 1.7
-PEOPLE = [  # from, to, m/s, how far along at the demo's start
-    ((12.6, 5.7), (4.2, 5.7), 0.8, 0.15), ((3.4, 7.2), (3.4, 0.8), 0.9, 0.3),
-    ((12.8, 1.0), (7.2, 3.6), 0.9, 0.5), ((13.2, 5.2), (10.2, 7.4), 0.6, 0.2)]
-
-
-def ground(x, y):
-    """The floor's height, the steps as the slope they are walked as."""
-    if x >= 9 and y >= 4.4:
-        return LOFT
-    if 6.5 <= x < 9 and 5.0 <= y < 6.4:
-        return (x - 6.5) / 2.5 * LOFT
-    return 0.0
-
-
-def heights():
-    """The top of what stands in each cell."""
-    top = np.zeros((round(H / CELL), round(W / CELL)))
-
-    def box(x0, y0, x1, y1, z):
-        top[round(y0 / CELL):round(y1 / CELL), round(x0 / CELL):round(x1 / CELL)] = z
-
-    box(9, 4.5, W, H, LOFT)
-    for k in range(5):
-        box(6.5 + 0.5 * k, 5.0, 7.0 + 0.5 * k, 6.4, 0.2 * (k + 1))
-    for r in ((9, 4.4, W, 4.5), (9, 4.5, 9.1, 5.0), (9, 6.4, 9.1, H)):
-        box(*r, LOFT + 1)
-    for r in ((0, 0, W, 0.1), (0, H - 0.1, W, H), (0, 0, 0.1, H), (W - 0.1, 0, W, H)):
-        box(*r, 2.6)
-    return top
-
-
-TOP = heights()
+ground = WORLD.ground
+TOP = WORLD.heights()
 MID360 = os.environ.get("STAIRS_LIDAR") == "mid360"
 # STAIRS_POINTS=20000: every one of its points, to see what they cost.
 MOUNT, NOSE_DOWN = np.array([0.161, 0.0, 0.123]), math.radians(13)
@@ -148,19 +120,25 @@ def told(how):
     """The map given to Nav2: True where it is not to go."""
     occ = TOP > LASER
     if how == "drawn":
-        occ = TOP > LOFT + 0.5
-        occ[49, 65:90] = occ[64, 65:90] = True
+        occ = TOP > WORLD.loft + 0.5
+        # The sides of the steps.
+        x0, y0, x1, y1 = (round(v / CELL) for v in WORLD.flight[:4])
+        if WORLD.flight[4].endswith("x"):
+            occ[y0 - 1, x0:x1] = occ[y1, x0:x1] = True
+        else:
+            occ[y0:y1, x0 - 1] = occ[y0:y1, x1] = True
     return occ
 
 
 def people_at():
     """Everyone's place, every 1/30 s, as sim.js steps them."""
-    s, way, wait, out = [p[3] for p in PEOPLE], [1] * 4, [0.0] * 4, []
+    n = len(WORLD.people)
+    s, way, wait, out = [p[3] for p in WORLD.people], [1] * n, [0.0] * n, []
     while True:
-        out.append([(a[0] + (b[0] - a[0]) * s[i], a[1] + (b[1] - a[1]) * s[i]) for i, (a, b, _, _) in enumerate(PEOPLE)])
+        out.append([(a[0] + (b[0] - a[0]) * s[i], a[1] + (b[1] - a[1]) * s[i]) for i, (a, b, _, _) in enumerate(WORLD.people)])
         if len(out) > 30 * 250:
             return out
-        for i, (a, b, v, _) in enumerate(PEOPLE):
+        for i, (a, b, v, _) in enumerate(WORLD.people):
             if wait[i] > 0:
                 wait[i] -= 1 / 30
                 continue
@@ -331,7 +309,8 @@ class Stairs(Sim):
     def slope(self):
         x, y, _ = self.pose
         gx = (ground(x + 0.3, y) - ground(x - 0.3, y)) / 0.6
-        return (gx if abs(gx) < 0.5 else 0.0), 0.0
+        gy = (ground(x, y + 0.3) - ground(x, y - 0.3)) / 0.6 if WORLD.flight[4] == "+y" else 0.0
+        return (gx if abs(gx) < 0.5 else 0.0), (gy if abs(gy) < 0.5 else 0.0)
 
     def cloud(self, ranges, t):
         if not MID360:
@@ -486,12 +465,8 @@ def run(sim, k, ways):
     return r
 
 
-ROUTE = [START[:2], (5.5, 1.5), (12.5, 1.5), (12.5, 3.2), (6.0, 3.2), (1.5, 6.5), (5.0, 7.0), (5.5, 5.7), (9.8, 5.7),
-         (12.8, 5.3), (12.8, 7.2), (10.0, 7.2), (9.8, 5.7), (5.5, 5.7)]
-
-
 def drive(sim, ways):
-    """Along ROUTE, waiting for who is in the way."""
+    """Along the building's route, waiting for who is in the way."""
     late, speed = float(os.environ["STAIRS_DRIVE"]) - 1, float(os.environ.get("STAIRS_SPEED", "0.6"))
     sim.rng = np.random.default_rng(round(late) + 1)
     if sim.odometer:
@@ -513,7 +488,7 @@ def drive(sim, ways):
             if sim.t - t0 > 400:
                 raise SystemExit("it stays lost")
 
-    for bx, by in ROUTE[1:]:
+    for bx, by in WORLD.route:
         while math.hypot(bx - x, by - y) > 0.02:
             people = ways[min(len(ways) - 1, round((sim.t - t0 + late) * 30))]
             way = math.atan2(by - y, bx - x)
