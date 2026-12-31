@@ -8,7 +8,8 @@
 //!   sight, as far as it has gone on the slope its body is on (`lean`). The floor it starts on is 0. Where it is (`x`, `y`, `yaw`) it
 //!   has to be told, as `nav_brain` always is.
 //! - **What stands there:** cells of 0.1 m by 5 cm high that points fall in,
-//!   unless as many beams go through: people walk on, walls stay.
+//!   unless as many beams go through, there or in what is tall there all
+//!   together: people walk on, walls stay.
 //! - **The top of a place:** from the lowest of it up, as far as there is no
 //!   room (1 m) to go under. Holes up to 0.4 m across take after what is
 //!   round them; anywhere else not seen is as high as a wall.
@@ -246,7 +247,7 @@ impl Survey {
             let layers = (low / LAYER_M).floor() as i32 - 1..=(high / LAYER_M) as i32 + 1;
             let stands = layers.filter_map(|k| {
                 let c = self.cells.get(&[at[0], at[1], k])?;
-                c.stands().then_some((k, *c))
+                Some((k, *c))
             });
             match top(stands) {
                 Some(z) => self.ground.insert(at, z),
@@ -259,9 +260,7 @@ impl Survey {
     fn text(&self) -> Option<String> {
         let mut columns: HashMap<[i32; 2], Vec<(i32, Cell)>> = HashMap::new();
         for ([i, j, k], c) in &self.cells {
-            if c.stands() {
-                columns.entry([*i, *j]).or_default().push((*k, *c));
-            }
+            columns.entry([*i, *j]).or_default().push((*k, *c));
         }
         let mut tops: HashMap<[i32; 2], f64> = HashMap::new();
         for (at, mut stands) in columns {
@@ -366,13 +365,26 @@ fn first_floor(pts: &[DVec3]) -> Option<f64> {
     (floor.len() >= 30).then(|| floor[floor.len() / 2])
 }
 
-/// The top of what stands in a place, from its layers, lowest first.
+/// The top of what stands in a place, from its layers, lowest first. Of what
+/// is tall, all layers together have to have been hit more than gone through:
+/// few beams go through at the height of a head, so there someone who walked
+/// by would stay.
 fn top(stands: impl Iterator<Item = (i32, Cell)>) -> Option<f64> {
     let mean = |c: &Cell| f64::from(c.sum) / f64::from(c.n);
+    let all: Vec<(i32, Cell)> = stands.collect();
+    let stands = || all.iter().copied().filter(|l| l.1.stands());
+    // From where beams first came by: a head alone is over nothing.
+    let low = all.first()?.0;
+    let high = stands().next_back()?.0;
+    let tall = |k: i32| f64::from(k - low) * LAYER_M > TALL_M;
+    let (hits, through) = (all.iter().filter(|l| tall(l.0) && l.0 <= high))
+        .fold((0, 0), |(h, t), (_, c)| {
+            (h + u32::from(c.hits), t + u32::from(c.through))
+        });
+    let walks = hits <= through;
     let mut layers: Vec<(i32, Cell)> = Vec::new();
-    for (k, c) in stands {
-        let over = layers.first().map_or(0.0, |l| f64::from(k - l.0) * LAYER_M);
-        if over > TALL_M && c.last - c.first < STAYS_S {
+    for (k, c) in stands() {
+        if tall(k) && (walks || c.last - c.first < STAYS_S) {
             continue;
         }
         if let Some((last, _)) = layers.last() {
@@ -441,6 +453,29 @@ mod tests {
             assert!((top(x, 0.05) - z).abs() < 0.03, "{x}: {}", top(x, 0.05));
         }
         assert!(top(3.55, 0.05) > 1.4);
+    }
+
+    #[test]
+    fn a_head_few_beams_pass_goes_with_the_body_under_it() {
+        let layer = |k: i32, hits: u16, through: u16| {
+            let sum = (f64::from(k) + 0.5) * LAYER_M * f64::from(hits);
+            let cell = Cell {
+                hits,
+                through,
+                sum: sum as f32,
+                n: hits.into(),
+                first: 0.0,
+                last: 10.0,
+            };
+            (k, cell)
+        };
+        let floor = || std::iter::once(layer(0, 50, 0));
+        let body = (7..30).map(|k| layer(k, 2, 40));
+        let head = (30..35).map(|k| layer(k, 5, 1));
+        let z = top(floor().chain(body).chain(head)).expect("a floor");
+        assert!((z - 0.025).abs() < 1e-3, "{z}");
+        let wall = (7..35).map(|k| layer(k, 20, 2));
+        assert!(top(floor().chain(wall)).expect("a wall") > 1.6);
     }
 
     fn row(line: &str) -> Vec<f64> {
