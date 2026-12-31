@@ -1489,6 +1489,25 @@ starts, touching someone in 3, against 4 on the exact heights; on drives of
 ([every run](results/stairs_mid360_ros2.txt)). It takes a third of one core
 and 84 MB while you drive.
 
+It can find its own place as well, by the walls in the same clouds, with only
+an odometry that drifts: add `--place` to `brain_args` and
+`-p localise:=true`, for the drive and after it, and `--lidar` there too.
+
+```bash
+brain_node --ros-args -p points:=true -p cloud:=livox/points \
+  -p cloud_min_z:=-1.6 -p cloud_max_z:=3.2 -p holonomic:=true \
+  -p localise:=true \
+  -p brain_args:="--ground heights.txt --place --lidar 0.161,0,0.123 --radius 0.3 --restart 4"
+```
+
+Tell it on `/initialpose` about where it starts. In simulation it was 1 cm off
+(5.5 cm at most) with an odometry that drifts by some 3 % of the way, and got
+up in 100 of 100 starts, touching someone in 7; told its place exactly on the
+same files, in 3, which 100 starts do not tell from chance. On the odometry
+alone it got up in 11 of 33. With three times the drift the map came out bent
+by up to some 20 cm, and it still got up in 100 of 100. It closes no loops and
+does not notice when it is lost.
+
 The file is a grid in the map's frame: `# origin: X Y`, then `nx ny cell`,
 then `ny` rows of heights in metres, southernmost first, walls and rails as
 high as they are; one height a place, no floor above another. TF needs the
