@@ -1698,3 +1698,501 @@ leap on a finished map: start, times touched, nearest (m), s, * not up there
   97   0    0.556   19.5
   98   0    0.358   18.7
   99   0    1.909    7.6 *
+
+Other buildings (STAIRS_WORLD), 31 December 2026.
+
+office: 24 by 12 m, a corridor with eight rooms much alike, up six steps; hall: 28 by 18 m, its walls out of the lidar's sight from the middle, a
+stage; house: small rooms, doors of 0.9 m, up four steps. Four people in each, as before upright cylinders. The robot makes the map itself with --place
+on an odometry that drifts (STAIRS_ODOM=1), one drive a building with the people as in drive 74, then climbs on it with the same drift from 33 starts.
+In a climb with a leap the odometry leaps once, 2 to 8 s on its way, by 0.5 to 4 m and any turn.
+
+                                                              starts  got there  touched someone  median s  mean s  gave up  said it was there and was not
+office, own map                                                   33         33                2      27.2    27.4        0     0
+hall, own map                                                     33         32                0      26.2    27.0        0     1
+house, own map                                                    33         33                0      23.2    23.5        0     0
+house, own map made with 3 leaps                                  33         32                0      23.1    23.6        0     0
+office, own map, a leap in each climb                             33          1                6      42.7    42.7       32     0
+hall, own map, a leap in each climb                               33         30                2      29.2    29.5        2     1
+house, own map, a leap in each climb                              33         31                2      25.2    25.7        2     0
+the old room, no leap                                            100         99                5      18.3    19.6        1     0
+the old room, a leap in each climb                               100         98                9      21.1    22.3        2     0
+
+The office with a leap: it stood, looked for itself for 5 s and gave the goal up in 32 of 33. In 15 of the 32 its place was right to 15 cm when it gave
+up, but not yet unlike enough the others to be taken. The one that got there (start 18) first settled on a wrong place, up to 15 m off, and went 5.4 m
+before it had its right one. In the other climbs with a leap it went 2.1 m at most before it had its place or gave up, but for one hall start. That one (8, with and without a leap), which
+said it was there and was not, stopped just outside the goal's circle, its place some 0.1 m off. The house's start 17 (map with leaps) was held by a wall for 73 s.
+The old room is on the files of the section before with the line "# unseen" added by hand, drives 74, 95 and 116; two starts gave up with a leap, one
+without a leap (start 83, no longer on its way after touching someone).
+
+Drives, all of them of the program as it is now:
+                 people as in 95, no leap                         people as in 74, no leap                  95, leaps             74, leaps
+office           people in its way for good, no map               169 s, 0.12 m off (median), 0.28 most    people in its way     people in its way
+hall             people in its way for good, no map               210 s, 0.09 m, 0.19 most                 stayed lost           stayed lost
+house            84 s, but it finds no way on the map (doors)     90 s, 0.01 m, 0.04 most                  118 s, 4 leaps, back  94 s, 3 leaps, back
+The first column came first; 74 was tried because of it. The rows above are on the maps of 74 only. On the house's map of 95 the narrowest place is
+0.35 m from a wall, 0.45 m on the exact one; at 9 starts and more it had no plan.
+
+The first try, before heights files said what was never seen: 0 of 198 starts on own maps of these buildings, as unseen cells are written as high as
+walls and what stood there looked wrong: it took itself for lost. Not only for that, though: these maps were of the people as in 95, those of the
+office and the hall from drives people had blocked, and the house's finds no way through its doors now either. On exact heights with its place told the same program got there in 33 of 33 (office,
+2 touched), 33 of 33 (hall, 0) and 32 of 33 (house, 8). Recorded drives on finished maps, some 5,500 clouds: lost by mistake in some 3,300 before, 16 since.
+
+Making the map with leaps, 24 replays of recorded drives (two drives a building, three rows of leaps each), which had a part in setting the numbers:
+                 leaps  back again  maps spoilt (of 6)
+room                24          24            0
+house               18          18            0
+office              36          35            1
+hall                37          26            4
+Noticed 110 of 115; back after 3.0 s (median), 62 s at most, 18 times on a wrong place first. No false alarm, with leaps or without (8 drives). What
+is left goes wrong at the edge of what it has seen, mostly in the hall.
+
+Simulated all of it. No ceilings, no glass, nothing moved since the drive; it closes no loops.
+
+office, own map: start, times touched, nearest (m), s, * not there
+   0   0    0.578   27.4
+   1   0    0.426   26.9
+   2   0    0.454   25.8
+   3   0    0.240   27.0
+   4   1   -0.139   27.7
+   5   0    0.282   25.0
+   6   0    0.361   24.6
+   7   0    0.292   32.6
+   8   1   -0.334   30.5
+   9   0    0.090   29.4
+  10   0    0.222   27.8
+  11   0    0.260   27.7
+  12   0    0.516   27.6
+  13   0    0.650   30.5
+  14   0    0.451   28.4
+  15   0    0.630   27.2
+  16   0    0.397   25.6
+  17   0    0.307   26.1
+  18   0    0.502   26.9
+  19   0    0.783   26.0
+  20   0    0.800   28.4
+  21   0    0.685   27.1
+  22   0    0.221   27.4
+  23   0    0.195   28.2
+  24   0    0.253   27.0
+  25   0    0.482   25.8
+  26   0    0.346   24.6
+  27   0    0.175   26.9
+  28   0    0.150   26.1
+  29   0    0.501   27.6
+  30   0    0.691   29.3
+  31   0    0.522   27.7
+  32   0    0.796   26.5
+
+hall, own map: start, times touched, nearest (m), s, * not there
+   0   0    0.471   28.5
+   1   0    0.553   26.4
+   2   0    0.421   25.7
+   3   0    0.361   29.4
+   4   0    0.381   27.4
+   5   0    0.338   26.1
+   6   0    0.567   26.1
+   7   0    0.886   25.1
+   8   0    1.493   25.6 *
+   9   0    1.835   24.7
+  10   0    2.139   24.4
+  11   0    1.486   24.5
+  12   0    0.264   33.6
+  13   0    0.435   30.5
+  14   0    0.240   24.6
+  15   0    0.306   28.7
+  16   0    0.599   27.6
+  17   0    0.646   26.2
+  18   0    0.246   25.1
+  19   0    0.283   26.1
+  20   0    0.326   27.0
+  21   0    0.603   26.2
+  22   0    0.323   26.5
+  23   0    1.176   26.1
+  24   0    1.644   25.3
+  25   0    2.205   25.3
+  26   0    2.815   24.3
+  27   0    1.720   24.3
+  28   0    0.344   32.0
+  29   0    0.349   31.3
+  30   0    0.422   29.9
+  31   0    0.401   28.8
+  32   0    0.801   26.3
+
+house, own map: start, times touched, nearest (m), s, * not there
+   0   0    0.573   20.1
+   1   0    0.161   28.9
+   2   0    0.264   27.1
+   3   0    0.214   23.7
+   4   0    0.222   22.2
+   5   0    0.337   23.2
+   6   0    0.211   22.0
+   7   0    0.313   20.3
+   8   0    0.292   20.0
+   9   0    0.355   22.1
+  10   0    0.346   21.1
+  11   0    0.330   25.0
+  12   0    0.009   25.8
+  13   0    0.029   24.5
+  14   0    0.203   22.4
+  15   0    0.227   20.9
+  16   0    0.349   22.8
+  17   0    0.268   20.7
+  18   0    0.306   20.0
+  19   0    0.314   25.8
+  20   0    0.309   27.4
+  21   0    0.152   26.6
+  22   0    0.263   24.0
+  23   0    0.314   23.6
+  24   0    0.361   20.6
+  25   0    0.678   20.6
+  26   0    0.262   23.2
+  27   0    0.157   29.8
+  28   0    0.344   26.8
+  29   0    0.395   26.4
+  30   0    0.223   24.5
+  31   0    0.308   23.0
+  32   0    0.471   21.2
+
+house, own map made with 3 leaps: start, times touched, nearest (m), s, * not there
+   0   0    0.604   20.6
+   1   0    0.142   28.7
+   2   0    0.186   27.3
+   3   0    0.372   26.1
+   4   0    0.293   24.6
+   5   0    0.320   22.3
+   6   0    0.280   22.3
+   7   0    0.333   21.1
+   8   0    0.284   20.5
+   9   0    0.328   24.3
+  10   0    0.277   23.1
+  11   0    0.358   25.2
+  12   0    0.351   23.2
+  13   0    0.128   24.2
+  14   0    0.196   23.0
+  15   0    0.255   21.1
+  16   0    0.437   22.3
+  17   0    0.292   90.0 *
+  18   0    0.290   21.0
+  19   0    0.398   25.5
+  20   0    0.332   23.5
+  21   0    0.366   21.9
+  22   0    0.354   24.2
+  23   0    0.315   23.6
+  24   0    0.334   20.9
+  25   0    0.635   20.0
+  26   0    0.273   20.7
+  27   0    0.335   28.5
+  28   0    0.209   28.7
+  29   0    0.187   27.0
+  30   0    0.222   25.2
+  31   0    0.321   23.1
+  32   0    0.486   21.3
+
+office, own map, a leap in each climb: start, times touched, nearest (m), s, * not there
+   0   0    2.195    8.0 *
+   1   0    0.763    9.1 *
+   2   0    0.135   10.5 *
+   3   0    0.922   10.0 *
+   4   0    1.406    8.4 *
+   5   0    0.558    9.1 *
+   6   1   -0.358   12.8 *
+   7   0    0.125   13.0 *
+   8   0    0.237   11.0 *
+   9   0    0.619    9.1 *
+  10   0    0.759   10.1 *
+  11   0    0.261   10.9 *
+  12   0    0.611   12.8 *
+  13   0    0.651   12.4 *
+  14   0    0.501   10.9 *
+  15   0    0.061    9.4 *
+  16   1   -0.218   12.1 *
+  17   0    2.376    8.0 *
+  18   0    0.223   42.7
+  19   0    0.872   12.8 *
+  20   0    0.425   10.9 *
+  21   1   -0.489   10.8 *
+  22   0    0.253   11.3 *
+  23   0    0.079   13.0 *
+  24   0    0.419   12.1 *
+  25   1   -0.256   13.1 *
+  26   0    0.318   11.5 *
+  27   1   -0.435   10.3 *
+  28   0    0.097   12.6 *
+  29   1   -0.163    9.8 *
+  30   0    0.977    9.5 *
+  31   0    0.777    9.7 *
+  32   0    0.074   11.9 *
+
+hall, own map, a leap in each climb: start, times touched, nearest (m), s, * not there
+   0   0    4.303    7.9 *
+   1   0    0.552   27.0
+   2   0    0.389   31.0
+   3   0    0.553   30.8
+   4   0    0.366   28.3
+   5   0    0.543   27.0
+   6   0    1.036   28.6
+   7   0    1.484   27.4
+   8   0    2.258   27.7 *
+   9   0    2.386   26.4
+  10   0    0.726   27.7
+  11   0    0.134   32.5
+  12   0    0.199   33.7
+  13   0    0.345   32.3
+  14   0    0.443   30.9
+  15   0    0.631   29.5
+  16   0    0.297   32.1
+  17   0    0.172   28.9
+  18   0    0.356   27.9
+  19   0    0.467   28.1
+  20   0    0.349   28.7
+  21   0    0.405   30.4
+  22   0    0.364   28.3
+  23   0    1.170   28.0
+  24   0    1.348   30.0
+  25   0    2.341   26.8
+  26   0    1.599   26.3
+  27   0    0.062   30.1
+  28   0    0.364   33.6
+  29   0    0.417   32.6
+  30   0    0.575   30.4
+  31   1   -0.081   31.1
+  32   1   -0.524   11.9 *
+
+house, own map, a leap in each climb: start, times touched, nearest (m), s, * not there
+   0   0    0.260   30.4
+   1   0    0.303   28.9
+   2   0    0.299   27.1
+   3   0    0.262   26.0
+   4   0    0.224   24.6
+   5   0    0.193   24.1
+   6   0    0.478   22.4
+   7   0    0.330   22.2
+   8   0    0.479   24.6
+   9   0    0.261   28.9
+  10   0    0.330   27.0
+  11   0    0.236   25.2
+  12   0    0.463   12.7 *
+  13   0    0.313   24.3
+  14   0    0.216   25.6
+  15   0    0.336   24.2
+  16   1   -0.016   23.3
+  17   0    0.292   26.7
+  18   0    0.296   31.8
+  19   0    0.336   25.3
+  20   1   -0.258   23.6
+  21   0    0.305   25.7
+  22   0    0.432   24.5
+  23   0    0.361   22.5
+  24   0    0.045   33.2
+  25   0    0.298   22.4
+  26   0    0.017   23.6
+  27   0    0.203   29.5
+  28   0    0.270   26.4
+  29   0    0.125   26.2
+  30   0    1.501    9.5 *
+  31   0    0.371   23.3
+  32   0    0.223   22.4
+
+the old room, no leap: start, times touched, nearest (m), s, * not there
+   0   0    0.495   16.4
+   1   0    0.447   14.9
+   2   0    0.216   18.4
+   3   0    0.409   16.9
+   4   0    0.333   15.0
+   5   0    0.262   16.7
+   6   0    0.336   29.9
+   7   0    0.426   14.9
+   8   0    0.402   25.5
+   9   0    0.306   23.1
+  10   0    0.220   21.6
+  11   0    0.286   19.7
+  12   0    0.186   18.0
+  13   0    0.254   16.6
+  14   0    0.326   14.7
+  15   0    1.033   14.8
+  16   0    0.304   17.0
+  17   0    0.104   19.9
+  18   0    0.126   18.3
+  19   1   -0.150   17.0
+  20   0    0.112   16.4
+  21   0    0.695   27.0
+  22   0    0.489   25.4
+  23   0    0.357   23.3
+  24   0    0.364   21.7
+  25   0    0.730   20.1
+  26   0    0.596   18.0
+  27   0    0.579   16.4
+  28   0    0.297   20.7
+  29   0    0.338   18.9
+  30   0    0.331   17.3
+  31   0    0.407   15.6
+  32   0    0.623   16.3
+  33   0    0.543   15.1
+  34   0    0.460   25.0
+  35   0    0.504   23.4
+  36   0    0.630   22.6
+  37   0    0.414   20.2
+  38   0    0.554   19.1
+  39   0    0.401   16.6
+  40   0    0.206   16.2
+  41   0    0.341   21.7
+  42   0    0.261   19.6
+  43   0    0.294   18.1
+  44   0    0.452   16.2
+  45   0    0.360   15.6
+  46   1   -0.506   15.6
+  47   0    0.337   15.7
+  48   0    0.124   26.0
+  49   0    0.474   22.9
+  50   0    0.220   24.9
+  51   0    0.173   23.1
+  52   0    0.136   21.1
+  53   0    0.306   17.9
+  54   0    0.319   15.7
+  55   0    0.284   18.3
+  56   0    0.312   17.9
+  57   0    0.366   15.3
+  58   0    0.577   15.5
+  59   0    0.248   18.3
+  60   0    0.147   16.4
+  61   0    0.633   26.1
+  62   0    0.412   23.1
+  63   0    0.230   21.2
+  64   0    0.364   19.1
+  65   0    0.422   17.4
+  66   0    0.365   16.4
+  67   0    0.320   14.9
+  68   0    0.551   16.4
+  69   0    0.275   21.8
+  70   0    0.383   19.0
+  71   0    0.407   17.9
+  72   0    0.540   16.5
+  73   0    0.864   15.2
+  74   1   -0.035   35.9
+  75   0    0.244   26.5
+  76   0    0.245   24.7
+  77   0    0.946   22.5
+  78   0    0.234   21.4
+  79   0    0.297   19.3
+  80   0    0.588   17.3
+  81   0    1.138   15.4
+  82   1   -0.025   22.6
+  83   1   -0.029   23.2 *
+  84   0    0.019   19.3
+  85   0    0.218   22.5
+  86   0    0.081   16.8
+  87   0    0.266   28.2
+  88   0    0.462   26.2
+  89   0    0.793   24.3
+  90   0    0.554   22.6
+  91   0    0.575   20.7
+  92   0    0.462   19.3
+  93   0    0.870   17.7
+  94   0    0.706   16.7
+  95   0    0.740   15.8
+  96   0    0.322   18.1
+  97   0    0.503   24.7
+  98   0    0.286   16.2
+  99   0    0.595   15.5
+
+the old room, a leap in each climb: start, times touched, nearest (m), s, * not there
+   0   0    0.512   19.4
+   1   0    0.251   20.2
+   2   0    0.200   20.9
+   3   0    0.229   19.8
+   4   0    0.342   17.7
+   5   0    0.404   16.1
+   6   0    0.855   16.7
+   7   1   -0.049   46.8
+   8   0    0.330   25.1
+   9   0    0.251   24.4
+  10   0    0.245   22.3
+  11   0    0.559   20.9
+  12   0    0.271   19.1
+  13   0    0.176   17.0
+  14   0    0.772   16.7
+  15   0    0.105   22.8
+  16   0    0.417   35.1
+  17   2   -0.070   20.0
+  18   0    0.302   32.1
+  19   0    0.451   29.9
+  20   0    0.535   28.3
+  21   0    0.058   26.9
+  22   0    0.472   24.9
+  23   0    0.740   23.3
+  24   0    0.311   21.5
+  25   0    0.407   20.5
+  26   0    0.442   18.1
+  27   0    0.334   22.3
+  28   0    0.231   20.5
+  29   0    0.155   19.1
+  30   0    0.629   18.2
+  31   0    0.374   17.9
+  32   0    0.635   16.7
+  33   0    0.516   27.7
+  34   0    0.377   25.2
+  35   0    0.528   23.3
+  36   0    0.571   22.4
+  37   0    0.502   20.6
+  38   0    0.401   19.4
+  39   0    0.545   18.4
+  40   1   -0.158   16.0
+  41   0    0.327   21.3
+  42   0    0.421   19.4
+  43   0    0.305   19.3
+  44   0    0.335   17.4
+  45   1   -0.449   16.9
+  46   1   -0.510   28.7
+  47   0    0.249   27.4
+  48   0    0.413   24.8
+  49   0    0.406   24.0
+  50   0    0.219   25.0
+  51   0    0.312   21.2
+  52   0    0.328   21.3
+  53   0    0.287   22.0
+  54   0    0.394   20.6
+  55   1   -0.418   19.0
+  56   0    0.083   21.0
+  57   0    0.325   21.8
+  58   0    0.438   17.1
+  59   0    0.213   27.4
+  60   0    0.514   26.0
+  61   0    0.368   24.8
+  62   0    0.474   23.5
+  63   0    0.397   21.4
+  64   0    0.373   19.6
+  65   0    0.455   18.5
+  66   0    0.393   20.3
+  67   0    0.503   18.1
+  68   0    0.058   22.1
+  69   0    0.255   18.2
+  70   0    1.263    7.6 *
+  71   0    0.304   18.8
+  72   0    0.225   18.5
+  73   0    0.219   15.9
+  74   0    0.424   27.5
+  75   1   -0.048   26.4
+  76   0    0.384   22.5
+  77   0    0.956   22.0
+  78   0    0.386    7.9 *
+  79   0    0.950   19.3
+  80   0    1.217   17.4
+  81   1   -0.094   24.8
+  82   0    0.060   22.3
+  83   0    0.320   34.3
+  84   0    0.483   32.7
+  85   0    0.478   31.1
+  86   0    0.254   18.6
+  87   0    0.304   27.1
+  88   0    0.564   26.1
+  89   0    0.572   24.4
+  90   0    0.525   22.3
+  91   0    0.538   20.8
+  92   0    0.454   18.7
+  93   0    0.999   18.6
+  94   0    0.379   22.3
+  95   1   -0.465   19.9
+  96   0    0.488   18.6
+  97   0    0.506   19.2
+  98   0    0.622   17.6
+  99   0    0.354   31.0

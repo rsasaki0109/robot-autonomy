@@ -1511,8 +1511,8 @@ On a finished `heights.txt` it notices when it is lost (carried, or its feet
 slipped): what it sees hangs in what should be empty air, or lies behind
 walls. It stands then, looks for itself all over the map, and goes on; if it
 is not sure where it is within 5 s, it gives the goal up. With its place
-thrown off by 0.5 to 4 m on the way, it got up in 91 of 100 climbs and stood
-and gave up in the other 9; without this, in 0 of 33
+thrown off by 0.5 to 4 m on the way, it got up in 98 of 100 climbs, touching
+someone in 9, and stood and gave up in the other 2; without this, in 0 of 33
 ([every run](results/stairs_mid360_ros2.txt)). It walked some 0.9 m before it
 had its place again.
 
@@ -1523,8 +1523,32 @@ simulation, thrown off four times in each of three drives, it was back all 12
 times and got up in 100 of 100 starts on those maps, touching someone in 9;
 on maps made without this, in 0 of 33.
 
-The file is a grid in the map's frame: `# origin: X Y`, then `nx ny cell`,
-then `ny` rows of heights in metres, southernmost first, walls and rails as
+All that was in one room with a loft. In three other buildings, each on the
+map it made there itself, one drive each, 33 starts a row
+(`STAIRS_WORLD=office`, `hall`, `house`):
+
+| | got there | touched someone | thrown off on the way: got there |
+|---|---:|---:|---:|
+| office: a corridor of eight rooms much alike | 33 of 33 | 2 | **1 of 33** |
+| hall, 28 by 18 m | 32 of 33 | 0 | 30 of 33 |
+| house: small rooms, doors of 0.9 m | 33 of 33 | 0 | 31 of 33 |
+
+- **Rooms that look alike.** Thrown off in the office it stood and gave the
+  goal up in 32 of 33: it seldom guesses between places that look the same.
+  In the one that got there it did: it went 5.4 m believing itself in a wrong
+  place, up to 15 m off, before it found the right one.
+- **Thrown off while it makes the map**, it was back after 103 of 115 leaps
+  in 24 replayed drives, but 5 of the 24 maps were spoilt, 4 of them in the
+  hall: at the edge of what it has seen a leap can go unnoticed. Without
+  leaps there was no false alarm.
+- **Not every drive made a map that will do.** Of six through these
+  buildings without leaps, three did their job; people blocked two for good,
+  and on one map of the house it found no way through the doors. Look the
+  file over, and drive again.
+
+The file is a grid in the map's frame: `# origin: X Y`, then, if you like,
+`# unseen: H` (cells of that height were never seen: a wall to plan round, but
+nothing to tell by whether it is lost), then `nx ny cell`, then `ny` rows of heights in metres, southernmost first, walls and rails as
 high as they are; one height a place, no floor above another. TF needs the
 lidar's place on the body and the body's lean (map to `base_link` with roll
 and pitch): the node holds each cloud level by it. `cloud` has to be a
