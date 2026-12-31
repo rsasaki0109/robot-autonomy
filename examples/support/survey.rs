@@ -9,7 +9,8 @@
 //!   has to be told, as `nav_brain` always is.
 //! - **What stands there:** cells of 0.1 m by 5 cm high that points fall in,
 //!   unless as many beams go through, there or in what is tall there all
-//!   together: people walk on, walls stay.
+//!   together: people walk on, walls stay. As high as what is round it, a
+//!   point is enough: near the robot few fall on the floor.
 //! - **The top of a place:** from the lowest of it up, as far as there is no
 //!   room (1 m) to go under. Holes up to 0.4 m across take after what is
 //!   round them; anywhere else not seen is as high as a wall.
@@ -268,6 +269,7 @@ impl Survey {
             tops.extend(top(stands.into_iter()).map(|z| (at, z)));
         }
         self.under_foot(&mut tops);
+        self.few_points(&mut tops);
         let xs = || tops.keys().map(|k| k[0]);
         let ys = || tops.keys().map(|k| k[1]);
         let ([x0, y0], [x1, y1]) = ([xs().min()?, ys().min()?], [xs().max()?, ys().max()?]);
@@ -297,6 +299,40 @@ impl Survey {
             let _ = writeln!(text, "{}", row.join(" "));
         }
         Some(text)
+    }
+
+    /// Of a floor seen at a slant, few points and more beams skimming over it
+    /// may be all there is: enough where it is as high as what is round it.
+    fn few_points(&self, tops: &mut HashMap<[i32; 2], f64>) {
+        let mut few: HashMap<[i32; 2], Vec<f64>> = HashMap::new();
+        for ([i, j, _], c) in self.cells.iter().filter(|c| c.1.n > 0) {
+            if !tops.contains_key(&[*i, *j]) {
+                let z = f64::from(c.sum) / f64::from(c.n);
+                few.entry([*i, *j]).or_default().push(z);
+            }
+        }
+        loop {
+            let mut more = Vec::new();
+            for (at, zs) in &few {
+                let round = (-3..=3).flat_map(|b| (-3..=3).map(move |a| [at[0] + a, at[1] + b]));
+                let mut round: Vec<f64> = round.filter_map(|q| tops.get(&q).copied()).collect();
+                if round.len() < 5 {
+                    continue;
+                }
+                round.sort_by(f64::total_cmp);
+                let mid = round[round.len() / 2];
+                let off = |z: &f64| (z - mid).abs();
+                let near = zs.iter().min_by(|a, b| off(a).total_cmp(&off(b)));
+                more.extend(near.filter(|z| off(z) < LAYER_M).map(|z| (*at, *z)));
+            }
+            if more.is_empty() {
+                return;
+            }
+            for (at, z) in more {
+                few.remove(&at);
+                tops.insert(at, z);
+            }
+        }
     }
 
     /// Where it has walked there is ground, whether seen or not (its nose is
@@ -476,6 +512,25 @@ mod tests {
         assert!((z - 0.025).abs() < 1e-3, "{z}");
         let wall = (7..35).map(|k| layer(k, 20, 2));
         assert!(top(floor().chain(wall)).expect("a wall") > 1.6);
+    }
+
+    #[test]
+    fn few_points_count_where_the_floor_round_them_is_as_high() {
+        let mut survey = Survey::new("", DVec3::ZERO);
+        let once = |z: f64| Cell {
+            hits: 1,
+            through: 20,
+            sum: z as f32,
+            n: 1,
+            ..Cell::default()
+        };
+        let floor = (0..5).flat_map(|i| (0..5).map(move |j| ([i, j], 0.0)));
+        let mut tops: HashMap<[i32; 2], f64> = floor.collect();
+        survey.cells.insert([5, 2, 0], once(0.01));
+        survey.cells.insert([5, 3, 8], once(0.42)); // someone's knee
+        survey.few_points(&mut tops);
+        assert!(tops[&[5, 2]] < 0.02);
+        assert!(!tops.contains_key(&[5, 3]));
     }
 
     fn row(line: &str) -> Vec<f64> {
