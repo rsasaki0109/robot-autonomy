@@ -1484,7 +1484,8 @@ whole time is not. What was not seen is as good as a wall, but for gaps up to
 0.4 m across, which take after what is round them: look the file over where
 there is a drop.
 Up to the loft on files made like this, one drive of 100 s each: 100 of 100
-starts, touching someone in 2, against 4 on the exact heights
+starts, touching someone in 3, against 4 on the exact heights; on drives of
+60 s with half the points also 100 of 100, touching someone in 2
 ([every run](results/stairs_mid360_ros2.txt)). It takes a third of one core
 and 84 MB while you drive.
 
