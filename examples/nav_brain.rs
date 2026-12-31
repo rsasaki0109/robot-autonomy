@@ -56,7 +56,8 @@
 //!   walls (`support/place.rs`), and says where, `"at": [x, y, yaw]`. With
 //!   `--ground`, `"lost": true` when that is not what it sees there: it has
 //!   no plan to its goal then, but looks for itself all over the map
-//!   (`support/lost.rs`), and plans to where it can tell (`support/seek.rs`).
+//!   (`support/lost.rs`), and plans to where it can tell (`support/seek.rs`);
+//!   `"may_be"` lists where it may be, `[x, y, heading]`, `"at"` first.
 //! - **Flags:** `--radius M` (0.35), `--speed M/S` (1), `--response S`
 //!   (the body's velocity time constant), `--limits F,S,B,T` (forward,
 //!   sideways, backward m/s and turn rad/s from its heading; `1,0,0,1.5`
@@ -1425,6 +1426,8 @@ fn reply_climb(
     when: (f64, f64),
 ) {
     if ground.lost() {
+        let at = ground.may_be().into_iter().map(|(o, yaw)| [o.x, o.y, yaw]);
+        reply["may_be"] = serde_json::json!(at.collect::<Vec<_>>());
         // It does not know where from: it goes to see that first.
         let yaw = reply["at"][2].as_f64().unwrap_or(0.0);
         if let Some(to) = goal.and_then(|_| ground.seek((o, yaw), when.0)) {

@@ -1538,7 +1538,8 @@ map it made there itself, one drive each, 33 starts a row
 
 - **Rooms that look alike.** Before it went to look, it gave up in 32 of 33
   in the office. Now its place was right again after 0.8 s (median), but in
-  three climbs only after 10 to 17 s and 4 to 12 m of walking.
+  three climbs only after 10 to 17 s and 4 to 12 m of walking
+  ([video](https://rsasaki0109.github.io/robot-navigation/lost.mp4)).
 - **Thrown off while it makes the map**, it was back after 103 of 115 leaps
   in 24 replayed drives, but 5 of the 24 maps were spoilt, 4 of them in the
   hall: at the edge of what it has seen a leap can go unnoticed. Without

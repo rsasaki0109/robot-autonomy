@@ -373,6 +373,13 @@ impl Climb {
         Some(self.astray.to.map_or(o, |(to, _)| to).extend(0.0))
     }
 
+    /// Lost, where it may be: first the place it takes for its own, then
+    /// those that look like it.
+    pub(crate) fn may_be(&self) -> Vec<Stand> {
+        let others = self.astray.guesses.others(&WHOLE);
+        self.astray.said.into_iter().chain(others).collect()
+    }
+
     /// How fast it goes to look (m/s).
     pub(crate) fn looks_mps(speed: f64) -> f64 {
         speed.min(LOOKS_MPS)
