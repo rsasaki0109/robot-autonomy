@@ -6,8 +6,8 @@
 //! some 60 % where it is wrong. And no beam goes through a wall, where in a
 //! corner that is much like the right one some 5 % do. More than [`LOST`] of
 //! either for [`FOR_S`] and it is lost: the reply says `"lost": true` and has no plan. It looks for itself
-//! all over the map then, and is back once a place that is unlike the others
-//! has fitted for [`FOR_S`].
+//! all over the map then: a place that is unlike the others, found twice in a
+//! row. It is back once that has fitted for [`FOR_S`].
 
 use glam::{DVec2, DVec3};
 
@@ -21,8 +21,11 @@ const BACK: Shares = Shares {
     air: 0.15,
     through: 0.015,
 };
-/// A beam through a wall says as much as so many points in the air.
+/// A beam through a wall says as much as so many points in the air, and one
+/// on something as so many out of it: people hide what stands there, and
+/// what was never seen is not on the map.
 const THROUGH: f64 = 5.0;
+const ON: f64 = 0.3;
 const FOR_S: f64 = 0.5;
 /// How far over all that is round it a point hangs in the air (m).
 const OVER_M: f64 = 0.1;
@@ -130,8 +133,9 @@ impl Air {
 #[derive(Default)]
 pub(crate) struct Watch {
     pub(crate) lost: bool,
-    /// When it last looked for itself.
+    /// When it last looked for itself, and what it found.
     looked: Option<f64>,
+    found: Option<Stand>,
     /// Since when it has been otherwise.
     since: Option<f64>,
 }
@@ -152,6 +156,12 @@ impl Watch {
         self.lost
     }
 
+    /// What it `found` now, if it is what it found the last time.
+    pub(crate) fn again(&mut self, found: Option<Stand>) -> Option<Stand> {
+        let last = std::mem::replace(&mut self.found, found);
+        found.filter(|f| last.is_some_and(|l| same(&l, f, 0.3, 0.1)))
+    }
+
     /// Whether to look for itself again: it takes a while.
     pub(crate) fn looks(&mut self, t: f64) -> bool {
         let looks = self.looked.is_none_or(|was| t - was >= 0.3 - 1e-6);
@@ -170,6 +180,12 @@ pub(crate) fn from((o, yaw): Stand, p: DVec3) -> DVec3 {
     o + DVec2::from_angle(yaw).rotate(p.truncate()).extend(p.z)
 }
 
+/// Whether they are less than `m` (m) and `rad` apart.
+fn same(a: &Stand, b: &Stand, m: f64, rad: f64) -> bool {
+    let turn = DVec2::from_angle(a.1).dot(DVec2::from_angle(b.1));
+    a.0.truncate().distance(b.0.truncate()) < m && turn > rad.cos()
+}
+
 /// Where the robot is, which sees `pts` from `eye` (both from its middle on
 /// the ground), of all places it may be: `stands` lists them, `fit` puts one right. `None` if
 /// nowhere fits, or more than one place does.
@@ -185,21 +201,20 @@ pub(crate) fn look(
     let few = || pts.iter().step_by(pts.len().div_ceil(GLANCE));
     let how = |at: Stand, pts: &mut dyn Iterator<Item = &DVec3>| {
         let (air, on) = air.shares(pts.map(|p| from(at, *p)));
-        (on - air, air)
+        (on, air)
     };
     let ways = (0..WAYS).map(|k| k as f64 / WAYS as f64 * std::f64::consts::TAU);
     let mut all: Vec<(f64, Stand)> = stands
         .iter()
         .flat_map(|o| ways.clone().map(|yaw| (*o, yaw)))
-        .map(|at| (how(at, &mut few()).0, at))
+        .map(|at| {
+            let (on, air) = how(at, &mut few());
+            (on - air, at)
+        })
         .collect();
     all.sort_by(|a, b| b.0.total_cmp(&a.0));
     all.truncate(WELL * 8);
     // The best of each neighbourhood, put right.
-    let same = |a: &Stand, b: &Stand, m: f64, rad: f64| {
-        let turn = DVec2::from_angle(a.1).dot(DVec2::from_angle(b.1));
-        a.0.truncate().distance(b.0.truncate()) < m && turn > rad.cos()
-    };
     let mut kept: Vec<Stand> = Vec::new();
     for (_, at) in all {
         if kept.len() < WELL && !kept.iter().any(|k| same(k, &at, 0.5, 0.2)) {
@@ -210,10 +225,16 @@ pub(crate) fn look(
         .into_iter()
         .map(|at| fit(fit(at)))
         .map(|at| {
-            let (fits, off) = how(at, &mut pts.iter());
+            let (on, off) = how(at, &mut pts.iter());
             let seen: Vec<DVec3> = pts.iter().map(|p| from(at, *p)).collect();
             let through = air.through(from(at, eye), &seen);
-            ((fits - THROUGH * through, Shares { air: off, through }), at)
+            (
+                (
+                    ON * on - off - THROUGH * through,
+                    Shares { air: off, through },
+                ),
+                at,
+            )
         })
         .collect();
     well.sort_by(|a, b| b.0 .0.total_cmp(&a.0 .0));

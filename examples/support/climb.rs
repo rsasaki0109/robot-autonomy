@@ -228,7 +228,8 @@ impl Climb {
             let (q, yaw) = self.onto_walls(&seen, (o, yaw));
             (q.truncate().extend(self.walk(q.truncate())), yaw)
         };
-        match look(&self.air, (eye, &all), &self.stands, fit) {
+        let found = look(&self.air, (eye, &all), &self.stands, fit);
+        match self.watch.again(found) {
             Some((q, yaw)) => (q.truncate().extend(o.z), yaw),
             None => at,
         }
