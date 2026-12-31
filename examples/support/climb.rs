@@ -5,6 +5,8 @@
 //! `# origin: X Y` (m, the first cell's corner; else 0 0), then
 //! `nx ny resolution`, then ny lines of nx heights (m), southernmost first
 //! (`HeightField::from_text`). One height a place: no floor above another.
+//! A line `# unseen: H` before them says that H stands for what was never
+//! seen: a wall to plan round, but nothing to tell by whether it is lost.
 //!
 //! - **Where it can go:** where a plane laid on the tops under its body is
 //!   no steeper than 31 degrees and nothing sticks out of it by 0.2 m: up
@@ -124,6 +126,8 @@ pub(crate) struct Climb {
     /// What should be empty air, whether too much is in it, and where to
     /// look for the robot then.
     air: Air,
+    /// Whether the map says what of it was never seen.
+    part: bool,
     watch: Watch,
     stands: Vec<DVec3>,
     /// How high the body was over the ground when it last was not lost (m).
@@ -160,10 +164,21 @@ impl Climb {
             lidar,
             air: Air::new(DVec2::ZERO, 1.0, [0, 0], &[]),
             watch: Watch::default(),
+            part: false,
             stands: Vec::new(),
             body: 0.3,
         };
-        climb.air = Air::new(climb.origin, climb.res, climb.size, &climb.top);
+        // To plan, what was never seen is a wall; to tell whether it is lost,
+        // it may be anything, there and beyond the map.
+        let unseen = text.lines().find_map(|l| l.strip_prefix("# unseen:"));
+        let unseen: Option<f64> = unseen.and_then(|v| v.trim().parse().ok());
+        climb.part = unseen.is_some();
+        let known = |z: &f64| match unseen {
+            Some(u) if *z > u - 0.01 => f64::NAN,
+            _ => *z,
+        };
+        let known: Vec<f64> = climb.top.iter().map(known).collect();
+        climb.air = Air::new(climb.origin, climb.res, climb.size, &known);
         let first = climb.origin + climb.res / 2.0;
         let walked = HeightField::from_fn(first, climb.res, nx, ny, |p| climb.walk(p));
         let across = |n: usize| (n as f64 * climb.res / CELL_M).round() as usize;
@@ -205,12 +220,13 @@ impl Climb {
             .map(|p| DVec3::new(n(p, 0), n(p, 1), n(p, 2) + self.body))
             .filter(|p| p.is_finite())
             .collect();
-        // Off the map is as good as in the air.
+        // Off a map that is whole is as good as in the air.
         let on = pts.len() as f64 / all.len().max(1) as f64;
         let eye = self.lidar + DVec3::Z * self.body;
         let here = (o.truncate().extend(self.walk(o.truncate())), yaw);
         let shares = Shares {
-            air: 1.0 - on + on * self.air.shares(pts.iter().copied()).0,
+            air: if self.part { 0.0 } else { 1.0 - on }
+                + on * self.air.shares(pts.iter().copied()).0,
             through: self.air.through(from(here, eye), &pts),
         };
         if !self.watch.see(shares, all.len(), t, &WHOLE) {

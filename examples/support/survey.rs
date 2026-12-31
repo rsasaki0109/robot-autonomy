@@ -659,9 +659,11 @@ impl Survey {
         let mut text = String::new();
         let corner = [f64::from(x0) * RES_M, f64::from(y0) * RES_M];
         let _ = writeln!(text, "# origin: {:.1} {:.1}", corner[0], corner[1]);
+        let unseen = high + 3.0;
+        let _ = writeln!(text, "# unseen: {unseen:.2}");
         let _ = writeln!(text, "{} {} {RES_M}", x1 - x0 + 1, y1 - y0 + 1);
         for j in y0..=y1 {
-            let row = (x0..=x1).map(|i| tops.get(&[i, j]).copied().unwrap_or(high + 3.0));
+            let row = (x0..=x1).map(|i| tops.get(&[i, j]).copied().unwrap_or(unseen));
             let row: Vec<String> = row.map(|z| format!("{z:.2}")).collect();
             let _ = writeln!(text, "{}", row.join(" "));
         }
@@ -848,7 +850,7 @@ mod tests {
             survey.see(&v, DVec3::new(0.55, 0.05, 0.0), 0.0, f64::from(k) * 0.1);
         }
         let text = survey.text().expect("seen");
-        let rows: Vec<Vec<f64>> = text.lines().skip(2).map(row).collect();
+        let rows: Vec<Vec<f64>> = text.lines().skip(3).map(row).collect();
         let origin = row(text.lines().next().unwrap().trim_start_matches("# origin:"));
         let top = |x: f64, y: f64| {
             rows[((y - origin[1]) / RES_M) as usize][((x - origin[0]) / RES_M) as usize]
