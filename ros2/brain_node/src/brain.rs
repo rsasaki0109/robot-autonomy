@@ -296,7 +296,7 @@ impl Thinking {
         }
         let mut reply: Value = serde_json::from_str(&answer)?;
         if let (true, Ok(here)) = (node.p.localise, serde_json::from_value(reply["at"].take())) {
-            node.found_at(here, &stamp);
+            node.found_at(here, &stamp, reply["lost"] == true);
         }
         self.publish_people(&reply["tracks"], &stamp);
         if node.p.foresee {

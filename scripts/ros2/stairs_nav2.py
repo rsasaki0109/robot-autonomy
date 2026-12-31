@@ -28,6 +28,8 @@ STAIRS_ODOM=1 gives no place on the map, only an odometry that drifts as a
 legged robot's (`Odometer`; 2: twice as much): where it is on the map is the
 node's to say. It is told where it starts, 5 cm and 2 degrees off (exactly
 when it is driven: there its own map begins).
+STAIRS_LEAP=1 has the odometry leap once in each climb, 2 to 8 s on its way: 0.5
+to 4 m and any turn, as if it had been carried, or slipped.
 STAIRS_TRACE=DIR keeps each run's way; STAIRS_NOBODY=1 leaves the people out.
 """
 
@@ -300,6 +302,14 @@ class Stairs(Sim):
         off = np.array(self.off or [(math.nan, math.nan)])
         return {"off_m": np.round(np.median(off, axis=0), 3).tolist(), "most_off_m": np.round(off.max(axis=0), 3).tolist()}
 
+    def astray(self, since):
+        """Since a leap: how long till its place was right for good, and how far it went before that."""
+        after = [w for w in self.ways_off if w[0] >= since]
+        wrong = [k for k, w in enumerate(after) if math.hypot(w[4], w[5]) > 0.3 or abs(w[6]) > 6]
+        last = wrong[-1] + 1 if wrong else 0
+        went = sum(math.dist(a[1:3], b[1:3]) for a, b in zip(after[:last], after[1:last + 1]))
+        return {"astray_s": round(after[min(last, len(after) - 1)][0] - since, 1) if after else None, "found": last < len(after), "astray_m": round(went, 2)}
+
     def put(self, off=(0.0, 0.0, 0.0)):
         """At the start, and told so, by as much off."""
         self.pose = list(START)
@@ -427,8 +437,15 @@ def run(sim, k, ways):
         sim.off = []
     t0, sim.bumps, touching, contacts, closest, trace, status, planned = sim.t, 0, False, 0, math.inf, [], None, False
     top = 0.0
+    chance = np.random.default_rng(5000 + k)
+    leap_s, (leap_m, way, turn) = chance.uniform(2, 8), chance.uniform((0.5, -math.pi, -math.pi), (4, math.pi, math.pi))
+    leapt = None
     while sim.t - t0 < MAX_S:
         t = sim.t - t0
+        if os.environ.get("STAIRS_LEAP") and leapt is None and t >= leap_s:
+            leapt = sim.t
+            at = sim.odometer.at
+            sim.odometer.at = [at[0] + leap_m * math.cos(way), at[1] + leap_m * math.sin(way), at[2] + turn]
         people = who(t)
         x, y, yaw = sim.pose
         g = min((gap(x, y, p) for p in people), default=math.inf)
@@ -455,6 +472,8 @@ def run(sim, k, ways):
          "end": [round(x, 2), round(y, 2)], "highest_m": round(top, 2), "held_by_walls_s": round(sim.bumps * DT, 1)}
     if sim.odometer:
         r |= sim.lost()
+    if leapt:
+        r |= sim.astray(leapt)
     if os.environ.get("STAIRS_TRACE"):
         with open(os.path.join(os.environ["STAIRS_TRACE"], f"{os.path.basename(sys.argv[2])}.{k}"), "w") as f:
             json.dump({**r, "trace": trace, "t0": t0, "place": getattr(sim, "ways_off", [])}, f)

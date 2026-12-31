@@ -53,7 +53,9 @@
 //!   `--lidar X,Y,Z` (0,0,0.1) is where the lidar is on the body.
 //! - **Its place:** with either and `--place`, `x`, `y`, `yaw` need only be
 //!   where the odometry carried it from the last: it finds its place by the
-//!   walls (`support/place.rs`), and says where, `"at": [x, y, yaw]`.
+//!   walls (`support/place.rs`), and says where, `"at": [x, y, yaw]`. With
+//!   `--ground`, `"lost": true` when that is not what it sees there: it has
+//!   no plan then, and looks for itself all over the map (`support/lost.rs`).
 //! - **Flags:** `--radius M` (0.35), `--speed M/S` (1), `--response S`
 //!   (the body's velocity time constant), `--limits F,S,B,T` (forward,
 //!   sideways, backward m/s and turn rad/s from its heading; `1,0,0,1.5`
@@ -171,6 +173,8 @@ mod flow;
 mod give_way;
 #[path = "support/lead.rs"]
 mod lead;
+#[path = "support/lost.rs"]
+mod lost;
 #[path = "support/memory.rs"]
 mod memory;
 #[path = "support/nav2.rs"]
@@ -605,8 +609,7 @@ impl Options {
             find_place,
             ground: value("--ground").map(|file| {
                 let text = std::fs::read_to_string(file).expect("--ground FILE");
-                climb::Climb::new(&text, flag("--radius", 0.35), lidar.truncate())
-                    .expect("--ground FILE")
+                climb::Climb::new(&text, flag("--radius", 0.35), lidar).expect("--ground FILE")
             }),
         }
     }
@@ -1264,9 +1267,11 @@ fn main() {
             let f = |k: &str| v[k].as_f64().expect("number");
             let at = survey.see(&v, DVec3::new(f("x"), f("y"), 0.0), f("yaw"), f("t"));
             found = find_place.then_some(at);
-        } else if let (Some(ground), true) = (&ground, find_place && v.get("points").is_some()) {
+        } else if let (Some(ground), true) = (&mut ground, find_place && v.get("points").is_some())
+        {
             let f = |k: &str| v[k].as_f64().expect("number");
-            found = Some(ground.place(&v, DVec3::new(f("x"), f("y"), 0.0), f("yaw")));
+            let at = DVec3::new(f("x"), f("y"), 0.0);
+            found = Some(ground.place(&v, at, f("yaw"), f("t")));
         }
         let Some(map) = &map else {
             let mut reply = serde_json::json!({ "tracks": [], "plan": [] });
@@ -1308,6 +1313,9 @@ fn main() {
             learnt_give_way(&mut yielding, learn_give_way, &people, (o, t), give_way_m);
         let mut reply = serde_json::json!({ "tracks": seen, "give_way_m": give_way_m });
         tell_place(&mut reply, found);
+        if let (Some(ground), Some(_)) = (&ground, found) {
+            reply["lost"] = serde_json::json!(ground.lost());
+        }
         let speed = zone_speed(&v, speed);
         let at = (o, eye.0, goal);
         let speed = slowed_near_hidden(&mut reply, &blind, map, &people, at, &ranges, speed);
@@ -1413,6 +1421,17 @@ fn reply_climb(
     (v, o, goal, path_to): (&serde_json::Value, DVec3, Option<DVec3>, Option<DVec3>),
     when: (f64, f64),
 ) {
+    if ground.lost() {
+        // It does not know where from.
+        for (asked, of) in [(goal.is_some(), "plan"), (path_to.is_some(), "path")] {
+            if asked {
+                reply[of] = serde_json::json!([]);
+                reply[format!("{of}_error")] =
+                    serde_json::json!("lost: what it sees is not on its map here");
+            }
+        }
+        return;
+    }
     if let Some(to) = path_to {
         let from = v.get("path_from").and_then(point).unwrap_or(o);
         ground.plan(reply, ahead.clone(), (from, to), when, true);

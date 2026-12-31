@@ -309,7 +309,7 @@ fn drive_to(
     loop {
         pause();
         let now = node.clock.now();
-        let (stale, plan, error, failing) = {
+        let (stale, plan, error, failing, lost) = {
             let st = lock(&node.state);
             let failing = now - st.plan_ok_at.max(st.goal_set_at);
             (
@@ -317,6 +317,7 @@ fn drive_to(
                 st.plan.clone(),
                 st.last_plan_error.clone(),
                 failing,
+                st.lost,
             )
         };
         if canceled() {
@@ -332,7 +333,7 @@ fn drive_to(
             node.set_goal(None, None);
             return Some(plan_error(&why));
         }
-        let Some(pose) = node.pose(None) else {
+        let Some(pose) = node.pose(None).filter(|_| !lost) else {
             continue;
         };
         let (mut left_m, mut left_s) = remaining(&plan, [gx, gy], pose, now, max_speed);

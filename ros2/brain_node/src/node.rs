@@ -211,6 +211,8 @@ pub struct State {
     pub odom_at: Option<f64>,
     /// With `localise`: the odometry's frame on the map.
     odom_on_map: Option<Pose>,
+    /// With `localise` and `points`: it is not where it thinks it is.
+    pub lost: bool,
     /// With `localise`: how much faster forward than the wheels (m/s).
     faster: f64,
     /// `/odom` as (t, x, y), for `slip_check`.
@@ -612,19 +614,34 @@ impl Node {
     }
 
     /// With `points`, the brain fits them to the walls (its `--place`): the
-    /// robot was at `here` when the cloud was taken, at `when`.
-    pub fn found_at(&self, here: Pose, when: &Time) {
+    /// robot was at `here` when the cloud was taken, at `when`; or `lost`, as
+    /// what it saw is not there on its map.
+    pub fn found_at(&self, here: Pose, when: &Time, lost: bool) {
         let at = nanos(when);
         let odom = lock(&self.tf).lookup(&self.p.odom_frame, &self.p.base_frame, Some(at));
         let Some((odom, _)) = odom.filter(|_| at > lock(&self.localising).put_at) else {
             return;
         };
+        let was = std::mem::replace(&mut lock(&self.state).lost, lost);
+        if lost && !was {
+            log_warn!(
+                &self.log,
+                "lost: what it sees is not on the map here: stands and looks for itself"
+            );
+        } else if was && !lost {
+            log_info!(
+                &self.log,
+                "back on the map at {:.2}, {:.2}",
+                here[0],
+                here[1]
+            );
+        }
         let odom_at = compose(here, inverse(odom.flat()));
         self.put_on_map(odom_at, at);
         if self.p.imu_topic.is_none() {
             self.tell_odom_at(odom_at, at);
         }
-        self.tell_place(here, 0.0, when);
+        self.tell_place(here, if lost { LOST_FOR_GOOD_S } else { 0.0 }, when);
     }
 
     /// Fits the latest scan to the map, if there is a new one.
@@ -1416,7 +1433,7 @@ impl Node {
         if !self.is_active() {
             return;
         }
-        let (plan, facing, goal, goal_yaw, footprint, behaviour, slip_until) = {
+        let (plan, facing, goal, goal_yaw, footprint, behaviour, slip_until, lost) = {
             let st = lock(&self.state);
             let what = (st.plan.clone(), st.facing.clone(), st.goal, st.goal_yaw);
             (
@@ -1427,6 +1444,7 @@ impl Node {
                 st.footprint.clone(),
                 st.behaviour,
                 st.slip_until,
+                st.lost,
             )
         };
         if let Some(v) = behaviour {
@@ -1435,6 +1453,9 @@ impl Node {
         let now = self.clock.now();
         if now < slip_until {
             return self.command([0.0; 3]); // wheels slipping: stop pushing
+        }
+        if lost {
+            return self.command([0.0; 3]); // whatever it is to follow is elsewhere
         }
         let Some(goal) = goal else {
             return self.command([0.0; 3]);
