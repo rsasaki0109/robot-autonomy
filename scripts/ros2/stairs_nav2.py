@@ -53,7 +53,7 @@ import rclpy
 from action_msgs.msg import GoalStatus
 from nav2_msgs.action import NavigateToPose
 from nav2_msgs.srv import ClearEntireCostmap
-from geometry_msgs.msg import PoseWithCovarianceStamped, TransformStamped
+from geometry_msgs.msg import Pose, PoseWithCovarianceStamped, TransformStamped
 from nav_msgs.msg import OccupancyGrid
 from rclpy.executors import MultiThreadedExecutor
 from sensor_msgs.msg import PointCloud2, PointField
@@ -91,6 +91,10 @@ def turn_y(a):
 def turn_z(a):
     c, s = math.cos(a), math.sin(a)
     return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+
+
+# How fast the body turns on its legs (rad/s).
+NOD_RPS = 1.0
 
 
 def stance(yaw, gx, gy=0.0):
@@ -256,7 +260,7 @@ class Leaning:
     def sendTransform(self, tf):
         x, y, yaw = self.sim.pose
         gx, gy = self.sim.slope()
-        r = stance(yaw, gx, gy)
+        r = stance(yaw, gx, gy) @ turn_y(self.sim.nod)
         tf.transform.translation.z = ground(x, y) + BODY
         q = tf.transform.rotation
         if self.sim.odometer:
@@ -268,7 +272,7 @@ class Leaning:
             dx, dy, turn = self.sim.rng.normal(0, 1, 3) * (0.02, 0.02, math.radians(0.5))
             tf.transform.translation.x += dx
             tf.transform.translation.y += dy
-            r = stance(yaw + turn, gx, gy)
+            r = stance(yaw + turn, gx, gy) @ turn_y(self.sim.nod)
         q.x, q.y, q.z, q.w = (float(v) for v in quaternion(r))
         self.to.sendTransform(tf)
 
@@ -277,6 +281,7 @@ class Stairs(Sim):
     bumps = 0
     scans = 0
     odometer = None
+    nod = asked = 0.0  # how far its nose is down on its legs, and is to be (rad)
 
     def __init__(self):
         super().__init__()
@@ -289,6 +294,7 @@ class Stairs(Sim):
             # Where the node says it is, against where it was then.
             self.were, self.off, self.ways_off, self.is_lost = {}, [], [], False
             self.create_subscription(PoseWithCovarianceStamped, "amcl_pose", self.on_place, 100)
+        self.create_subscription(Pose, "body_pose", self.on_body, 10)
         self.tf = Leaning(self, self.tf)
         self.mount = StaticTransformBroadcaster(self)
         tf = TransformStamped()
@@ -349,7 +355,7 @@ class Stairs(Sim):
         beams = np.stack([np.cos(up) * np.cos(turn), np.cos(up) * np.sin(turn), np.sin(up)], axis=1)
         gx, gy = self.slope()
         off = self.rng.normal(0, 0.009, 2)
-        body = stance(yaw, gx + off[0], gy + off[1])
+        body = stance(yaw, gx + off[0], gy + off[1]) @ turn_y(self.nod)
         d = beams @ (body @ turn_y(NOSE_DOWN)).T
         eye = np.array([x, y, ground(x, y) + BODY]) + body @ MOUNT
         # Along each to within 5 cm, then to 1 cm.
@@ -404,8 +410,12 @@ class Stairs(Sim):
         hit |= z <= 0
         return np.where(hit.any(axis=1), steps[hit.argmax(axis=1)], base.RANGE_MAX)
 
+    def on_body(self, msg):
+        self.asked = 2 * math.atan2(msg.orientation.y, msg.orientation.w)
+
     def step(self, people):
         was = self.pose
+        self.nod += max(-NOD_RPS * DT, min(NOD_RPS * DT, self.asked - self.nod))
         super().step(people)
         if not stands(*self.pose[:2]):
             self.bumps += 1

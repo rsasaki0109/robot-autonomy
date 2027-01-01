@@ -104,8 +104,14 @@ fn publishers(ros: &mut r2r::Node, p: &Params) -> r2r::Result<Publishers> {
     } else {
         None
     };
+    let body = if p.brain_args.iter().any(|a| a == "--nod") {
+        Some(Mutex::new(ros.create_publisher("body_pose", qos())?))
+    } else {
+        None
+    };
     Ok(Publishers {
         cmd: Mutex::new(cmd),
+        body,
         plan: Mutex::new(ros.create_publisher("/plan", qos())?),
         people: Mutex::new(ros.create_publisher("/people", qos())?),
         footprint: Mutex::new(ros.create_publisher("published_footprint", qos())?),

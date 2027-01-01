@@ -57,6 +57,15 @@ const ALONE_M: f64 = 3.0;
 const CUT_S: f64 = 3.0;
 /// What stands higher than this over the ground beside it is a wall (m).
 const WALL_M: f64 = 1.2;
+/// It nods to see floor on its way so near and so far (m), no longer than this
+/// (s), and again only so far on (m).
+const NOD_M: (f64, f64) = (0.35, 1.3);
+const NOD_S: f64 = 1.2;
+const NOD_ON_M: f64 = 0.3;
+/// Floor seen flatter than this it does not see (rad).
+const GRAZES: f64 = -0.08;
+/// The lowest beams ahead are those this near its heading (the cosine).
+const LOW_COS: f64 = 0.87;
 /// The planner's cells (m).
 const CELL_M: f64 = 0.2;
 /// How high over the ground a robot's body frame may be (m).
@@ -167,6 +176,14 @@ pub(crate) struct Climb {
     looked: bool,
     /// Whether a drop was seen on its way since it was planned.
     cut: bool,
+    /// How far it can put its nose down to look (rad; 0: it cannot), since
+    /// when it does, and where and when it last did.
+    pub(crate) nods: f64,
+    nodding: Option<f64>,
+    nodded: (DVec2, f64),
+    /// Where its lidar is, and how low it sees ahead when it does not (rad).
+    eye: DVec3,
+    low: f64,
     radius: f64,
     last: TimedTerrainPath,
     /// Its walls, to find its place by.
@@ -216,6 +233,11 @@ impl Climb {
             gone: Vec::new(),
             looked: false,
             cut: false,
+            nods: 0.0,
+            nodding: None,
+            nodded: (DVec2::INFINITY, f64::NEG_INFINITY),
+            eye: DVec3::ZERO,
+            low: 0.0,
             radius,
             last: TimedTerrainPath::default(),
             walls: None,
@@ -454,6 +476,18 @@ impl Climb {
         self.drops.found(o.truncate(), round, t);
         self.looked = true;
         self.drops.see(eye, &pts, t);
+        self.eye = eye;
+        if self.nods > 0.0 && self.nodding.is_none() && t > self.nodded.1 + 0.5 {
+            let on = DVec2::from_angle(yaw);
+            let ahead = pts.iter().map(|p| *p - eye).filter_map(|d| {
+                let far = d.truncate().length();
+                (far > 0.5 && d.truncate().dot(on) > LOW_COS * far).then(|| d.z.atan2(far))
+            });
+            let mut ahead: Vec<f64> = ahead.collect();
+            if ahead.len() > 5 {
+                self.low = *ahead.select_nth_unstable_by(4, f64::total_cmp).1;
+            }
+        }
         let gone: Vec<DVec2> = self.drops.cells(o.truncate());
         if gone != self.gone {
             let (nx, ny) = self.field.dims();
@@ -665,6 +699,31 @@ impl Climb {
         }
     }
 
+    /// Whether to stand at `here` nose down, before it walks on along `way`:
+    /// there is floor to step on it has not seen, and so it would.
+    fn nods(&mut self, way: &TimedTerrainPath, here: DVec2, t: f64) -> bool {
+        let low = self.low - self.nods + 0.03;
+        let unseen = (1..=30)
+            .filter_map(|k| way.position_at((t + 0.1 * f64::from(k)).min(way.end_t_s())))
+            .any(|p| {
+                let (q, far) = (p.truncate(), p.truncate().distance(here));
+                let d = self.walk(q) - self.eye.z;
+                (NOD_M.0..NOD_M.1).contains(&far)
+                    && !self.drops.known(q)
+                    && (low..GRAZES).contains(&d.atan2(q.distance(self.eye.truncate())))
+            });
+        let on = match self.nodding {
+            Some(since) => unseen && t - since < NOD_S,
+            None => unseen && here.distance(self.nodded.0) > NOD_ON_M,
+        };
+        if on {
+            self.nodding.get_or_insert(t);
+        } else if self.nodding.take().is_some() {
+            self.nodded = (here, t);
+        }
+        on
+    }
+
     /// Into `reply`, the way from `from` to `to` among `forecast` from `t` on,
     /// at up to `speed`: as `plan`, 3 s of it every 0.1 s, holding to the last
     /// one unless a new one is better; or with `whole` all of it as `path`.
@@ -724,6 +783,25 @@ impl Climb {
         let mut people = problem.forecast.agents.iter().filter_map(first);
         let alone = people.all(|p| p.truncate().distance(from) > ALONE_M);
         let name = if whole { "path" } else { "plan" };
+        let nod = match &found {
+            // Not where someone would walk into it meanwhile.
+            Ok(way) if !whole && self.nods > 0.0 => {
+                let at = from.extend(self.walk(from));
+                let mut soon = (0..=5).map(|k| t + 0.3 * f64::from(k));
+                let safe = soon.all(|s| {
+                    let risk = problem.forecast.collision_probability(at, self.radius, s);
+                    risk < problem.risk_threshold
+                });
+                safe && self.nods(way, from, t)
+            }
+            _ => false,
+        };
+        if !nod && !whole && self.nodding.take().is_some() {
+            self.nodded = (from, t);
+        }
+        if !whole && self.nods > 0.0 {
+            reply["nod"] = serde_json::json!(if nod { self.nods } else { 0.0 });
+        }
         match &found {
             Ok(way) => {
                 let end = way.end_t_s();
@@ -736,7 +814,9 @@ impl Climb {
                 let mut points: Vec<[f64; 3]> = Vec::new();
                 for k in 0..=steps {
                     let s = t + 0.1 * f64::from(k);
-                    if let Some(q) = way.position_at(at.min(end)) {
+                    if nod {
+                        points.push([s, from.x, from.y]);
+                    } else if let Some(q) = way.position_at(at.min(end)) {
                         points.push([s, q.x, q.y]);
                         at += 0.1
                             * if whole || !alone {

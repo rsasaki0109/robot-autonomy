@@ -51,6 +51,7 @@ impl Brain {
             last_plan: f64::NEG_INFINITY,
             last_pose: None,
             told_drops: Vec::new(),
+            leans: false,
             tally: Tally::default(),
         };
         std::thread::Builder::new()
@@ -101,6 +102,8 @@ struct Thinking {
     last_pose: Option<[f64; 3]>,
     /// Where it has said that the floor is missing.
     told_drops: Vec<[f64; 2]>,
+    /// Whether the body was last told to put its nose down.
+    leans: bool,
     tally: Tally,
 }
 
@@ -363,6 +366,14 @@ impl Thinking {
                 }
             }
             publish_path(&node, &plan, &stamp);
+        }
+        if let Some(nod) = reply["nod"].as_f64() {
+            node.lean(nod);
+            self.leans = nod > 0.0;
+        } else if self.leans && goal.is_none() {
+            // The goal went while it looked down.
+            node.lean(0.0);
+            self.leans = false;
         }
         if let Some(r) = request {
             let _ = r.done.send(reply); // unless it gave up waiting

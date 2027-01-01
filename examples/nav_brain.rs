@@ -619,7 +619,12 @@ impl Options {
             find_place,
             ground: value("--ground").map(|file| {
                 let text = std::fs::read_to_string(file).expect("--ground FILE");
-                climb::Climb::new(&text, flag("--radius", 0.35), lidar).expect("--ground FILE")
+                {
+                    let mut climb = climb::Climb::new(&text, flag("--radius", 0.35), lidar)
+                        .expect("--ground FILE");
+                    climb.nods = flag("--nod", 0.0);
+                    climb
+                }
             }),
         }
     }

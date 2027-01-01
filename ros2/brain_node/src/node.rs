@@ -253,6 +253,8 @@ pub enum CmdVel {
 
 pub struct Publishers {
     pub cmd: Mutex<CmdVel>,
+    /// How the body is to be turned on its legs, for a brain with `--nod`.
+    pub body: Option<Mutex<Publisher<geometry::Pose>>>,
     pub plan: Mutex<Publisher<Path>>,
     pub people: Mutex<Publisher<geometry::PoseArray>>,
     pub footprint: Mutex<Publisher<geometry::PolygonStamped>>,
@@ -1368,6 +1370,27 @@ impl Node {
     }
 
     // --- following the plan -----------------------------------------------
+
+    /// Nose down by `nod` (rad), to see the floor before its feet.
+    pub fn lean(&self, nod: f64) {
+        let Some(to) = &self.publish.body else {
+            return;
+        };
+        let (y, w) = (nod / 2.0).sin_cos();
+        let orientation = geometry::Quaternion {
+            x: 0.0,
+            y,
+            z: 0.0,
+            w,
+        };
+        let pose = geometry::Pose {
+            orientation,
+            ..Default::default()
+        };
+        if let Err(e) = lock(to).publish(&pose) {
+            log_warn!(&self.log, "body pose not sent: {e}");
+        }
+    }
 
     pub fn command(&self, [vx, vy, wz]: Velocity) {
         if self.p.learn_speed {

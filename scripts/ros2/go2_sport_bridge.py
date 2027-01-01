@@ -8,6 +8,10 @@ anything that speaks `/cmd_vel`) can walk the Go2.
   `{"x": vx, "y": vy, "z": yaw rate}`, as Unitree's `SportClient::Move`
   builds it; `StopMove` (id 1003) once when commands stop for
   `cmd_timeout` s, and on shutdown.
+- `body_pose` (geometry_msgs/Pose, its orientation alone) -> sport API
+  `Euler` (id 1007), `{"x": roll, "y": pitch, "z": yaw}`: how the body is
+  turned on its legs, as `brain_node` with `--nod` asks for. Sent when it
+  changes.
 - `sportmodestate` (unitree_go/SportModeState: `position` and `velocity` in
   the odometry frame, yaw from `imu_state.rpy`, `yaw_speed`) -> `/odom`
   (nav_msgs/Odometry, twist in the body frame) and TF `odom` -> `base_link`.
@@ -31,7 +35,7 @@ import json
 import math
 
 import rclpy
-from geometry_msgs.msg import TransformStamped, Twist
+from geometry_msgs.msg import Pose, TransformStamped, Twist
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from tf2_ros import TransformBroadcaster
@@ -40,6 +44,7 @@ from unitree_go.msg import SportModeState
 
 API_MOVE = 1008
 API_STOP_MOVE = 1003
+API_EULER = 1007
 
 
 def move_request(vx, vy, wz):
@@ -54,6 +59,17 @@ def move_request(vx, vy, wz):
 def stop_request():
     req = Request()
     req.header.identity.api_id = API_STOP_MOVE
+    return req
+
+
+def euler_request(q):
+    """Turns the body on its legs as the quaternion `q`, to 0.75 rad at most."""
+    pitch = math.asin(clamp(2 * (q.w * q.y - q.z * q.x), 1.0))
+    roll = math.atan2(2 * (q.w * q.x + q.y * q.z), 1 - 2 * (q.x * q.x + q.y * q.y))
+    yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+    req = Request()
+    req.header.identity.api_id = API_EULER
+    req.parameter = json.dumps({k: clamp(v, 0.75) for k, v in zip("xyz", (roll, pitch, yaw))})
     return req
 
 
@@ -83,7 +99,9 @@ class SportBridge(Node):
         self.odom_pub = self.create_publisher(Odometry, "/odom", 10)
         self.tf = TransformBroadcaster(self)
         self.create_subscription(Twist, "/cmd_vel", self.on_cmd, 10)
+        self.create_subscription(Pose, "body_pose", self.on_body, 10)
         self.create_subscription(SportModeState, state_topic, self.on_state, 10)
+        self.body = (0.0, 0.0, 0.0, 1.0)
         self.last_cmd = None  # clock time (ns) of the last /cmd_vel
         self.create_timer(0.1, self.watchdog)
 
@@ -93,6 +111,13 @@ class SportBridge(Node):
         wz = clamp(msg.angular.z, self.max[2])
         self.req_pub.publish(move_request(vx, vy, wz))
         self.last_cmd = self.get_clock().now().nanoseconds
+
+    def on_body(self, msg):
+        q = msg.orientation
+        now = (q.x, q.y, q.z, q.w)
+        if now != self.body:
+            self.req_pub.publish(euler_request(q))
+            self.body = now
 
     def watchdog(self):
         if self.last_cmd is None:
