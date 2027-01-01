@@ -892,14 +892,19 @@ impl Climb {
             Ok(way) if !whole && self.nods > 0.0 => self.nods(way, from, t),
             _ => (false, f64::INFINITY),
         };
-        // It stands for it, but where someone would walk into it meanwhile.
-        let slow = most.is_finite() && {
+        // It stands for it, but where someone would walk into it meanwhile: then
+        // it goes on, no faster than onto any floor it has not seen.
+        let most = if most < UNSEEN_MPS && {
             let at = from.extend(self.walk(from));
             let mut soon = (0..=5).map(|k| t + 0.3 * f64::from(k));
-            soon.all(|s| {
+            soon.any(|s| {
                 let risk = problem.forecast.collision_probability(at, self.radius, s);
-                risk < problem.risk_threshold
+                risk >= problem.risk_threshold
             })
+        } {
+            UNSEEN_MPS
+        } else {
+            most
         };
         if !whole && self.nods > 0.0 {
             reply["nod"] = serde_json::json!(if nod { self.nods } else { 0.0 });
@@ -921,7 +926,7 @@ impl Climb {
                         let on = way.position_at((at + 0.1).min(end));
                         let speed = on.map_or(0.0, |n| n.truncate().distance(q.truncate()) / 0.1);
                         at += 0.1
-                            * if slow && speed > most {
+                            * if speed > most {
                                 most / speed
                             } else if whole || !alone {
                                 1.0
