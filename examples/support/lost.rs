@@ -78,6 +78,9 @@ pub(crate) const PART: Limits = Limits {
 /// A beam through a wall says as much as so many points in the air.
 const THROUGH: f64 = 5.0;
 const FOR_S: f64 = 0.5;
+/// So many of the beams may end under the floor they went through: there may
+/// be a hole that is not on the map.
+const HOLES: f64 = 0.3;
 /// How far over all that is round it a point hangs in the air (m).
 const OVER_M: f64 = 0.1;
 /// Fewer points say nothing.
@@ -212,23 +215,38 @@ impl Air {
     /// The share of the beams from `eye` to `pts` (on the map) that go
     /// through what stands there.
     pub(crate) fn through(&self, eye: DVec3, pts: &[DVec3]) -> f64 {
-        let (mut through, mut all) = (0, 0);
+        let (mut through, mut under, mut all) = (0, 0, 0);
         let solid = |p: DVec3| {
             let lo = self.round(p).map(|r| f64::from(r[0]));
             lo.is_some_and(|lo| p.z < lo - OVER_M)
         };
         let face = |p: DVec3| {
             let top = self.cell(p).and_then(|k| self.walls.get(k));
-            self.walls.is_empty() || top.is_some_and(|z| p.z < f64::from(*z) - OVER_M)
+            top.is_some_and(|z| p.z < f64::from(*z) - OVER_M)
         };
         for &p in pts.iter().step_by(pts.len().div_ceil(BEAMS).max(1)) {
             all += 1;
             let steps = (p.distance(eye) / self.res) as i32;
             // Not where it ends: that is in the wall it is on.
             let mut on = (1..steps - 3).map(|k| eye.lerp(p, f64::from(k) / f64::from(steps)));
-            through += i32::from(on.clone().any(solid) && on.any(face));
+            if !self.walls.is_empty() {
+                through += i32::from(on.clone().any(solid) && on.any(face));
+            } else if let Some(q) = on.find(|q| solid(*q)) {
+                // Into what is no higher than what it came from over:
+                // through the floor, not a wall.
+                let floor = |p: DVec3| self.round(p).map_or(f32::NAN, |r| r[1]);
+                let was = q + (eye - p).normalize() * 3.5 * self.res;
+                let level = (floor(q) - floor(was)).abs() < 0.1;
+                if level {
+                    under += 1;
+                } else {
+                    through += 1;
+                }
+            }
         }
-        f64::from(through) / f64::from(all.max(1))
+        let all = f64::from(all.max(1));
+        let under = f64::from(under) / all;
+        f64::from(through) / all + if under > HOLES { under } else { 0.0 }
     }
 }
 

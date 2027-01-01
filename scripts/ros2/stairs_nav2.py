@@ -33,9 +33,14 @@ STAIRS_LEAP=1 has the odometry leap once in each climb, 2 to 8 s on its way: 0.5
 to 4 m and any turn, as if it had been carried, or slipped. With STAIRS_DRIVE it
 leaps every 25 s; told that it is lost, who drives it goes back the way it came
 until it is not.
+STAIRS_HOLE=open has a hole in the floor in each climb, another each time, that
+is on no map and leaves a way round it; STAIRS_HOLE=shut one that leaves none.
+It falls when one of its feet is over it, and that is the end of the climb.
+People turn back before it.
 STAIRS_TRACE=DIR keeps each run's way; STAIRS_NOBODY=1 leaves the people out.
 """
 
+import functools
 import json
 import math
 import os
@@ -59,7 +64,7 @@ if os.environ.get("STAIRS_ODOM"):
     os.environ["NAV2_NO_MAP"] = "1"  # no map -> odom
 import nav2_thor as base  # noqa: E402
 from nav2_thor import DT, Sim, stamp  # noqa: E402
-from stairs_worlds import CELL, WORLDS  # noqa: E402
+from stairs_worlds import CELL, WORLDS, hole, kept_off  # noqa: E402
 
 WORLD = WORLDS[os.environ.get("STAIRS_WORLD", "room")]()
 RADIUS, TALL, LASER = 0.3, 0.5, 0.3
@@ -69,6 +74,9 @@ MAX_S = 90.0
 APART_S = 1.7
 ground = WORLD.ground
 TOP = WORLD.heights()
+SEEN = TOP.copy()  # and what the lidar sees: with the hole
+HOLE = os.environ.get("STAIRS_HOLE")
+FEET = [(0.17, 0.12), (0.17, -0.12), (-0.17, 0.12), (-0.17, -0.12)]
 MID360 = os.environ.get("STAIRS_LIDAR") == "mid360"
 # STAIRS_POINTS=20000: every one of its points, to see what they cost.
 MOUNT, NOSE_DOWN = np.array([0.161, 0.0, 0.123]), math.radians(13)
@@ -108,8 +116,8 @@ def inside_any(q, people):
     """Whether each point is in the building (or out of it), or in someone."""
     i, j = np.floor(q[..., 0] / CELL).astype(int), np.floor(q[..., 1] / CELL).astype(int)
     ok = (i >= 0) & (j >= 0) & (i < TOP.shape[1]) & (j < TOP.shape[0])
-    hit = ~ok | (q[..., 2] <= 0)
-    hit[ok] |= TOP[j[ok], i[ok]] > q[..., 2][ok]
+    hit = ~ok
+    hit[ok] |= SEEN[j[ok], i[ok]] >= q[..., 2][ok]
     for p in people:
         g = ground(*p)
         hit |= (np.hypot(q[..., 0] - p[0], q[..., 1] - p[1]) < PERSON_R) & (q[..., 2] > g) & (q[..., 2] < g + PERSON_TALL)
@@ -130,15 +138,15 @@ def told(how):
     return occ
 
 
-def people_at():
+def people_at(people=WORLD.people):
     """Everyone's place, every 1/30 s, as sim.js steps them."""
-    n = len(WORLD.people)
-    s, way, wait, out = [p[3] for p in WORLD.people], [1] * n, [0.0] * n, []
+    n = len(people)
+    s, way, wait, out = [p[3] for p in people], [1] * n, [0.0] * n, []
     while True:
-        out.append([(a[0] + (b[0] - a[0]) * s[i], a[1] + (b[1] - a[1]) * s[i]) for i, (a, b, _, _) in enumerate(WORLD.people)])
+        out.append([(a[0] + (b[0] - a[0]) * s[i], a[1] + (b[1] - a[1]) * s[i]) for i, (a, b, _, _) in enumerate(people)])
         if len(out) > 30 * 250:
             return out
-        for i, (a, b, v, _) in enumerate(WORLD.people):
+        for i, (a, b, v, _) in enumerate(people):
             if wait[i] > 0:
                 wait[i] -= 1 / 30
                 continue
@@ -147,6 +155,7 @@ def people_at():
                 s[i], way[i], wait[i] = min(1.0, max(0.0, s[i])), -way[i], 0.8
 
 
+@functools.cache
 def stands(x, y):
     """Whether the robot can be there: nothing in its body, no edge under it."""
     g, lo, hi = ground(x, y), 9.0, 0.0
@@ -164,6 +173,23 @@ def stands(x, y):
             if TOP[j, i] > q + 0.25 and TOP[j, i] > g + 0.05:
                 return False
     return hi - lo <= 0.35
+
+
+def dig(k):
+    """Start k's hole, for the lidar; `None` without STAIRS_HOLE."""
+    SEEN[:] = TOP
+    if not HOLE:
+        return None
+    x0, y0, x1, y1, deep = made = hole(WORLD, TOP, stands, k, HOLE == "shut")
+    SEEN[round(y0 / CELL):round(y1 / CELL), round(x0 / CELL):round(x1 / CELL)] -= deep
+    return made
+
+
+def falls(x, y, yaw, made):
+    """Whether one of its feet is over the hole."""
+    c, s = math.cos(yaw), math.sin(yaw)
+    feet = [(x + c * a - s * b, y + s * a + c * b) for a, b in FEET]
+    return bool(made) and any(made[0] < a < made[2] and made[1] < b < made[3] for a, b in feet)
 
 
 def gap(x, y, p):
@@ -399,6 +425,9 @@ class Stairs(Sim):
 
 def run(sim, k, ways):
     who = lambda t: ways[min(len(ways) - 1, round((k * APART_S + t) * 30))]  # noqa: E731
+    made, fell = dig(k), False
+    if made and not os.environ.get("STAIRS_NOBODY"):
+        ways = people_at(kept_off(WORLD.people, made))
     with sim.lock:
         sim.cmd = (0.0, 0.0)
         sim.plan = []
@@ -446,6 +475,9 @@ def run(sim, k, ways):
         if res.done():
             status = res.result().status
             break
+        if falls(x, y, yaw, made):
+            fell = True
+            break
         sim.step(people)
     if status is None:
         fut.result().cancel_goal_async()
@@ -455,6 +487,8 @@ def run(sim, k, ways):
     r = {"start": k, "there": status == GoalStatus.STATUS_SUCCEEDED and math.dist((x, y), GOAL) < 0.5, "status": status,
          "time_s": round(trace[-1][0], 1), "contacts": contacts, "closest_m": round(closest, 3) if closest < 99 else None, "planned": planned,
          "end": [round(x, 2), round(y, 2)], "highest_m": round(top, 2), "held_by_walls_s": round(sim.bumps * DT, 1)}
+    if made:
+        r |= {"hole": made, "fell": fell}
     if sim.odometer:
         r |= sim.lost()
     if leapt:

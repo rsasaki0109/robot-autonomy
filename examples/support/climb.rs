@@ -23,12 +23,15 @@ use std::sync::Arc;
 
 use glam::{DVec2, DVec3};
 
+use crate::drops::Drops;
 use crate::lost::{
     carried, every, from, likely, same, weigh, Air, Guesses, Shares, Stand, Watch, FEWEST, WHOLE,
 };
 use crate::place::{from_text, of_tops, Walls};
 use crate::seek::seek;
-use robot_stack::foresight::{ForecastSet, ForesightError, TimedState, WorldForecast};
+use robot_stack::foresight::{
+    AgentForecast, ForecastSet, ForesightError, TimedState, WorldForecast,
+};
 use robot_stack::navigation::{
     forecast_on_ground, HeightField, TerrainSpaceTimeAstar, TerrainVehicle, TimedTerrainPath,
     TimedTerrainProblem,
@@ -42,6 +45,16 @@ const STEEP: f64 = 0.6;
 const ROUGH_M: f64 = 0.2;
 /// Where it cannot stand, the planner's ground is this high (m).
 const NOT_THERE_M: f64 = 1e3;
+/// It has floor so far round it where it is first put (m): nearer than it can
+/// see any.
+const FIRST_M: f64 = 1.5;
+/// So fast at most onto floor it has not seen (m/s), looking so far ahead (m),
+/// but not with people so near (m): it has to get out of their way.
+const UNSEEN_MPS: f64 = 0.35;
+const AHEAD_M: f64 = 0.6;
+const ALONE_M: f64 = 3.0;
+/// It looks at once for another way if it would come to a drop so soon (s).
+const CUT_S: f64 = 3.0;
 /// What stands higher than this over the ground beside it is a wall (m).
 const WALL_M: f64 = 1.2;
 /// The planner's cells (m).
@@ -147,6 +160,13 @@ pub(crate) struct Climb {
     walked: HeightField,
     /// The same for the robot's middle, [`NOT_THERE_M`] where it cannot be.
     field: Arc<HeightField>,
+    /// That without what the drops leave no room for, and how many there were.
+    open: Arc<HeightField>,
+    drops: Drops,
+    gone: Vec<DVec2>,
+    looked: bool,
+    /// Whether a drop was seen on its way since it was planned.
+    cut: bool,
     radius: f64,
     last: TimedTerrainPath,
     /// Its walls, to find its place by.
@@ -190,7 +210,12 @@ impl Climb {
             known: Vec::new(),
             astray: Astray::default(),
             walked: tops.clone(),
-            field: Arc::new(tops),
+            field: Arc::new(tops.clone()),
+            open: Arc::new(tops),
+            drops: Drops::new((DVec2::ZERO, 1.0, [0, 0]), &[], |_| false),
+            gone: Vec::new(),
+            looked: false,
+            cut: false,
             radius,
             last: TimedTerrainPath::default(),
             walls: None,
@@ -225,6 +250,13 @@ impl Climb {
         );
         climb.walked = walked.map_err(|e| e.to_string())?;
         climb.field = Arc::new(field.map_err(|e| e.to_string())?);
+        climb.open = climb.field.clone();
+        let may = |p: DVec2| {
+            let mut round = (0..9).map(|k| DVec2::new(f64::from(k % 3), f64::from(k / 3)));
+            round.any(|d| climb.free(p + (d - 1.0) * 0.3))
+        };
+        let grid = (climb.origin, climb.res, climb.size);
+        climb.drops = Drops::new(grid, &climb.known, may);
         let cells = (0..nx * ny).map(|k| ([(k % nx) as i32, (k / nx) as i32], climb.top[k]));
         let faces = from_text(text, climb.origin, climb.res);
         let faces = faces.unwrap_or_else(|| of_tops(&cells.collect(), climb.res));
@@ -248,7 +280,9 @@ impl Climb {
         let at = self.find(v, told, t);
         if !same(&at, &told, 0.5, 0.35) {
             self.astray.to = None;
+            self.drops.moved(told, at);
         }
+        self.drops.lost(self.lost(), t);
         self.astray.guesses.put(told, at);
         self.astray.said = Some(at);
         at
@@ -359,7 +393,8 @@ impl Climb {
         if to.is_none() && !others.is_empty() {
             let led = (o.extend(0.0), yaw);
             let known = |p: DVec2| self.cell(p).map(|k| self.known[k]);
-            let stand = |p: DVec2| self.stand(p);
+            let gone = |p: DVec2| self.gone.iter().any(|g| g.distance(p) < self.clear());
+            let stand = |p: DVec2| self.stand(p).filter(|_| !gone(p));
             // Where it can walk wherever it is; else in the likeliest places.
             let walks = [others.len(), 2, 0].into_iter();
             let to = walks
@@ -400,6 +435,64 @@ impl Climb {
             Some(by) => (o + by.truncate().extend(0.0), yaw + by.z),
             None => (o, yaw),
         }
+    }
+
+    /// How far from a drop's cells the robot's middle stays (m): its radius,
+    /// and its feet are well within that.
+    fn clear(&self) -> f64 {
+        self.radius + 0.5 * self.res
+    }
+
+    /// Told where it is, a frame's `points` at `t`: looks for the floor. The
+    /// places where there is none, of those the map has one at.
+    pub(crate) fn look(&mut self, v: &serde_json::Value, (o, yaw): Stand, t: f64) -> &[DVec2] {
+        let (pts, body) = self.on_ground(v, o, yaw);
+        let here = o.truncate().extend(self.walk(o.truncate()));
+        let eye = from((here, yaw), self.lidar + DVec3::Z * body);
+        // It stands there, and where it is first put it is not by a hole.
+        let round = if self.looked { self.radius } else { FIRST_M };
+        self.drops.found(o.truncate(), round, t);
+        self.looked = true;
+        self.drops.see(eye, &pts, t);
+        let gone: Vec<DVec2> = self.drops.cells(o.truncate());
+        if gone != self.gone {
+            let (nx, ny) = self.field.dims();
+            let clear = self.clear();
+            let mut open: Vec<f64> = (0..nx * ny)
+                .map(|k| self.field.node_height(k % nx, k / nx))
+                .collect();
+            let n = (clear / CELL_M).ceil() as i64;
+            for g in &gone {
+                let c = ((*g - self.field.origin_m()) / CELL_M).round();
+                for (j, i) in (-n..=n).flat_map(|j| (-n..=n).map(move |i| (j, i))) {
+                    let (i, j) = (c.x as i64 + i, c.y as i64 + j);
+                    if i < 0 || j < 0 || i >= nx as i64 || j >= ny as i64 {
+                        continue;
+                    }
+                    let (i, j) = (i as usize, j as usize);
+                    if self.field.node_position(i, j).distance(*g) < clear {
+                        open[j * nx + i] = NOT_THERE_M;
+                    }
+                }
+            }
+            let of = |p| {
+                self.field
+                    .nearest_node(p)
+                    .map_or(NOT_THERE_M, |(i, j)| open[j * nx + i])
+            };
+            let open = HeightField::from_fn(self.field.origin_m(), CELL_M, nx, ny, of);
+            self.open = open.map_or_else(|_| self.field.clone(), Arc::new);
+            self.gone = gone;
+            let on = self.last.points.iter().zip(&self.last.times_s);
+            let mut on = on.filter(|(_, s)| **s > t && **s < t + CUT_S);
+            self.cut |= on.any(|(p, _)| !self.free(p.truncate()));
+        }
+        &self.gone
+    }
+
+    /// Whether it needs another way, without waiting to be asked.
+    pub(crate) fn cut(&self) -> bool {
+        self.cut
     }
 
     fn cell(&self, p: DVec2) -> Option<usize> {
@@ -535,13 +628,16 @@ impl Climb {
         set
     }
 
+    /// Whether the robot can stand at `p`, by the planner's cells.
+    fn free(&self, p: DVec2) -> bool {
+        let at = self.open.nearest_node(p);
+        at.is_some_and(|(i, j)| self.open.node_height(i, j) < NOT_THERE_M)
+    }
+
     /// `p`, or the nearest place within 1 m where the robot can stand.
     fn near(&self, p: DVec2) -> DVec2 {
-        let (nx, ny) = self.field.dims();
-        let free = |q: DVec2| {
-            let at = self.field.nearest_node(q);
-            at.is_some_and(|(i, j)| self.field.node_height(i, j) < NOT_THERE_M)
-        };
+        let (nx, ny) = self.open.dims();
+        let free = |q: DVec2| self.free(q);
         if free(p) {
             return p;
         }
@@ -550,6 +646,23 @@ impl Climb {
             .filter(|q| q.distance(p) <= 1.0 && free(*q))
             .min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)))
             .unwrap_or(p)
+    }
+
+    /// How much of its speed `way` may be walked at from `at` (s) on: it goes
+    /// slowly onto floor it has not seen.
+    fn pace(&self, way: &TimedTerrainPath, at: f64) -> f64 {
+        let place = |s: f64| way.position_at(s.min(way.end_t_s())).map(DVec3::truncate);
+        let Some(here) = place(at) else {
+            return 1.0;
+        };
+        let speed = place(at + 0.1).map_or(0.0, |q| q.distance(here) / 0.1);
+        let ahead = (1..=20).filter_map(|k| place(at + 0.1 * f64::from(k)));
+        let mut near = ahead.take_while(|q| q.distance(here) < AHEAD_M);
+        if speed > UNSEEN_MPS && near.any(|q| !self.drops.known(q)) {
+            UNSEEN_MPS / speed
+        } else {
+            1.0
+        }
     }
 
     /// Into `reply`, the way from `from` to `to` among `forecast` from `t` on,
@@ -566,7 +679,7 @@ impl Climb {
         let started = std::time::Instant::now();
         let (from, to) = (self.near(from.truncate()), self.near(to.truncate()));
         let mut problem = TimedTerrainProblem {
-            field: self.field.clone(),
+            field: self.open.clone(),
             forecast: Arc::new(self.standing(forecast)),
             start_m: from,
             start_t_s: t,
@@ -595,7 +708,10 @@ impl Climb {
             }
         }
         let new = search(&mut problem);
-        let found = if kept_there(&kept, &problem) {
+        // Not over a drop it has seen since.
+        let mut rest = kept.points.iter().skip(1);
+        let holds = self.gone.is_empty() || rest.all(|p| self.free(p.truncate()));
+        let found = if holds && kept_there(&kept, &problem) {
             let cost = |way| TerrainSpaceTimeAstar::cost_s(&problem, way, RISK_S);
             match new {
                 Ok(new) if cost(&new) + GAIN_S < cost(&kept) => Ok(new),
@@ -604,6 +720,9 @@ impl Climb {
         } else {
             new
         };
+        let first = |a: &AgentForecast| a.modes.first()?.states.first().map(|s| s.position_m);
+        let mut people = problem.forecast.agents.iter().filter_map(first);
+        let alone = people.all(|p| p.truncate().distance(from) > ALONE_M);
         let name = if whole { "path" } else { "plan" };
         match &found {
             Ok(way) => {
@@ -613,12 +732,20 @@ impl Climb {
                 } else {
                     30.0
                 } as i32;
-                let points: Vec<[f64; 3]> = (0..=steps)
-                    .filter_map(|k| {
-                        let s = t + 0.1 * f64::from(k);
-                        way.position_at(s.min(end)).map(|q| [s, q.x, q.y])
-                    })
-                    .collect();
+                let mut at = t;
+                let mut points: Vec<[f64; 3]> = Vec::new();
+                for k in 0..=steps {
+                    let s = t + 0.1 * f64::from(k);
+                    if let Some(q) = way.position_at(at.min(end)) {
+                        points.push([s, q.x, q.y]);
+                        at += 0.1
+                            * if whole || !alone {
+                                1.0
+                            } else {
+                                self.pace(way, at)
+                            };
+                    }
+                }
                 if !whole {
                     let risk = |p: &[f64; 3]| {
                         let at = DVec2::new(p[1], p[2]);
@@ -639,6 +766,7 @@ impl Climb {
         }
         if !whole {
             self.last = found.unwrap_or_default();
+            self.cut = false;
         }
         reply[format!("{name}_ms")] = serde_json::json!(started.elapsed().as_secs_f64() * 1e3);
     }

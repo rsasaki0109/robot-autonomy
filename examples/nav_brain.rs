@@ -169,6 +169,8 @@ mod blind;
 mod climb;
 #[path = "support/commit.rs"]
 mod commit;
+#[path = "support/drops.rs"]
+mod drops;
 #[path = "support/flow.rs"]
 mod flow;
 #[path = "support/give_way.rs"]
@@ -1289,6 +1291,8 @@ fn main() {
         let f = |k: &str| v[k].as_f64().expect("number");
         let t = f("t");
         let (o, yaw) = found.unwrap_or_else(|| (DVec3::new(f("x"), f("y"), 0.0), f("yaw")));
+        let gone = ground.as_mut().filter(|_| v.get("points").is_some());
+        let gone = gone.map(|g| g.look(&v, (o, yaw), t).to_vec());
         let vel = velocity(&v);
         let eye = laser_at(&v, o, yaw);
         let ranges = sense(
@@ -1325,8 +1329,15 @@ fn main() {
         let search_m = if give_way_search { give_way_m } else { 0.0 };
         let planner = capped_planner(&planner, speed, search_m);
         let path_to = v.get("path_to").and_then(point);
-        let want_plan = v["plan"].as_bool().unwrap_or(false) && goal.is_some();
+        // Asked to, or as there is a hole in its way.
+        let cut = ground.as_ref().is_some_and(climb::Climb::cut);
+        let want_plan = (cut || v["plan"].as_bool().unwrap_or(false)) && goal.is_some();
         if let Some(ground) = &mut ground {
+            let gone = gone.unwrap_or_default().into_iter();
+            let gone: Vec<[f64; 2]> = gone.map(Into::into).collect();
+            if !gone.is_empty() {
+                reply["drops"] = serde_json::json!(gone);
+            }
             let mut ahead = forecast_from_tracks(&people, t, 20.0, &config);
             past.0.split(&mut ahead);
             let goal = goal.filter(|_| want_plan).map(|g| g.0);

@@ -1,7 +1,11 @@
 """The buildings `stairs_nav2.py` runs in: STAIRS_WORLD=room (the demo's room
 with a loft), office (a corridor of rooms much alike, up six steps to more),
 hall (28 by 18 m: its walls out of the lidar's sight from the middle; a stage)
-or house (small rooms, doors of 0.9 m, up four steps the other way)."""
+or house (small rooms, doors of 0.9 m, up four steps the other way). And
+holes in their floors that are on no map (`hole`)."""
+
+import math
+from collections import deque
 
 from dataclasses import dataclass, field
 
@@ -119,6 +123,95 @@ def house():
         start=(1.0, 1.6, 0.0), goal=(1.2, 5.6),
         route=[(5.6, 1.65), (8.4, 2.0), (8.45, 5.4), (8.4, 6.3), (4.6, 6.3), (4.0, 6.85), (1.6, 6.85), (1.2, 5.6), (1.6, 6.85),
                (4.0, 6.85), (4.6, 6.3), (8.4, 6.3), (8.45, 5.4), (8.4, 2.0), (5.6, 1.65), (2.0, 1.6)])
+
+
+def way(stands, size, start, goal, step=0.1):
+    """The cells of a shortest way over places where it can stand; none, if there is none."""
+    nx, ny = round(size[0] / step), round(size[1] / step)
+    cell = lambda p: (int(p[0] / step), int(p[1] / step))  # noqa: E731
+    at = lambda c: ((c[0] + 0.5) * step, (c[1] + 0.5) * step)  # noqa: E731
+    a, b = cell(start), cell(goal)
+    came, todo = {a: None}, deque([a])
+    while todo:
+        c = todo.popleft()
+        if c == b:
+            back = []
+            while c:
+                back.append(at(c))
+                c = came[c]
+            return back[::-1]
+        for d in ((1, 0), (0, 1), (-1, 0), (0, -1)):
+            n = (c[0] + d[0], c[1] + d[1])
+            if n not in came and 0 <= n[0] < nx and 0 <= n[1] < ny and stands(*at(n)):
+                came[n] = c
+                todo.append(n)
+    return []
+
+
+def kept_off(people, box):
+    """The people, turning back 0.4 m before the hole `box` if it is on their way."""
+    out = []
+    for a, b, v, s in people:
+        us = [k / 200 for k in range(201)]
+        over = [u for u in us if all(lo - 0.4 < p + u * (q - p) < hi + 0.4 for p, q, lo, hi in zip(a, b, box[:2], box[2:4]))]
+        if over:
+            at = lambda u: tuple(p + u * (q - p) for p, q in zip(a, b))  # noqa: E731
+            lo, hi = (0.0, over[0]) if over[0] > 1 - over[-1] else (over[-1], 1.0)
+            if hi - lo < 0.02:
+                continue
+            a, b = at(lo), at(hi)
+        out.append((a, b, v, s))
+    return out
+
+
+def hole(world, top, stands, k, shut):
+    """For start k: a hole (x0, y0, x1, y1, how deep) in a level floor, on a
+    short way to the goal, 2.5 m or more from the start and 1.5 from the goal,
+    0.5 m or more from the stairs, 0.6 to 1.6 m a side, 0.3 to 2 m deep. With `shut` there is no way round
+    it (it goes from wall to wall if it must), else there is, 0.9 m wide or wider."""
+    rng = np.random.default_rng(9000 + k)
+    path = way(stands, world.size, world.start, world.goal)
+    path = [p for p in path if math.dist(p, world.start[:2]) > 2.5 and math.dist(p, world.goal) > 1.5]
+    x0, y0, x1, y1 = world.flight[:4]
+    path = [p for p in path if not (x0 - 0.9 < p[0] < x1 + 0.9 and y0 - 0.9 < p[1] < y1 + 0.9)]
+    for _ in range(2000):
+        x, y = path[rng.integers(len(path))]
+        w, h, deep = rng.uniform((0.6, 0.6, 0.3), (1.6, 1.6, 2.0))
+        x, y = x + rng.uniform(-0.3, 0.3), y + rng.uniform(-0.3, 0.3)
+        a, b, c, d = (round(v / CELL) for v in (x - w / 2, y - h / 2, x + w / 2, y + h / 2))
+        z = world.ground(x, y)
+        clear = lambda a, b, c, d: a >= 1 and b >= 1 and c < top.shape[1] and d < top.shape[0] and np.allclose(top[b:d, a:c], z)  # noqa: E731
+        if not clear(a, b, c, d):
+            continue
+        if shut:  # on, sideways, to the walls
+            i, j = (a + c) // 2, (b + d) // 2
+            spans = []
+            for di, dj in ((1, 0), (0, 1)):
+                lo = hi = 0
+                while np.isclose(top[j - (lo + 1) * dj, i - (lo + 1) * di], z):
+                    lo += 1
+                while np.isclose(top[j + (hi + 1) * dj, i + (hi + 1) * di], z):
+                    hi += 1
+                spans.append((lo + hi, lo, hi))
+            if spans[0] < spans[1]:
+                a, c = i - spans[0][1], i + spans[0][2] + 1
+            else:
+                b, d = j - spans[1][1], j + spans[1][2] + 1
+            if not clear(a, b, c, d):
+                continue
+        box = (a * CELL, b * CELL, c * CELL, d * CELL)
+        if box[0] < x1 + 0.5 and box[2] > x0 - 0.5 and box[1] < y1 + 0.5 and box[3] > y0 - 0.5:
+            continue
+        if math.dist(world.start[:2], (min(max(world.start[0], box[0]), box[2]), min(max(world.start[1], box[1]), box[3]))) < 2.2:
+            continue
+        off = lambda x, y, r: math.hypot(max(box[0] - x, 0, x - box[2]), max(box[1] - y, 0, y - box[3])) > r  # noqa: E731
+        if shut:
+            ok = not way(lambda x, y: stands(x, y) and off(x, y, 0.2), world.size, world.start, world.goal)
+        else:
+            ok = way(lambda x, y: stands(x, y) and off(x, y, 0.6), world.size, world.start, world.goal)
+        if ok:
+            return (*(round(v, 1) for v in box), round(float(deep), 2))
+    raise SystemExit(f"no hole for start {k}")
 
 
 WORLDS = {w.__name__: w for w in (room, office, hall, house)}

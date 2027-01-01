@@ -50,6 +50,7 @@ impl Brain {
             waiting: None,
             last_plan: f64::NEG_INFINITY,
             last_pose: None,
+            told_drops: Vec::new(),
             tally: Tally::default(),
         };
         std::thread::Builder::new()
@@ -98,6 +99,8 @@ struct Thinking {
     last_plan: f64,
     /// Where the robot was at the last scan sent, and when.
     last_pose: Option<[f64; 3]>,
+    /// Where it has said that the floor is missing.
+    told_drops: Vec<[f64; 2]>,
     tally: Tally,
 }
 
@@ -108,6 +111,21 @@ struct Tally {
     people: usize,
     plans: usize,
     risky: usize,
+}
+
+/// So near the robot a drop is worth a word (m), and so far from those told of.
+const DROP_NEAR_M: f64 = 3.0;
+const DROP_APART_M: f64 = 1.5;
+
+/// The nearest of `drops` to the robot `at`, if near and not by one `told` of.
+fn new_drop(drops: &[[f64; 2]], at: [f64; 2], told: &mut Vec<[f64; 2]>) -> Option<[f64; 2]> {
+    let far = |a: &[f64; 2], b: &[f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+    let new = drops
+        .iter()
+        .filter(|d| far(d, &at) < DROP_NEAR_M && told.iter().all(|q| far(d, q) > DROP_APART_M));
+    let new = *new.min_by(|a, b| far(a, &at).total_cmp(&far(b, &at)))?;
+    told.push(new);
+    Some(new)
 }
 
 /// A number as JSON has it (there is no infinity in it: null).
@@ -298,6 +316,14 @@ impl Thinking {
         if let (true, Ok(here)) = (node.p.localise, serde_json::from_value(reply["at"].take())) {
             node.found_at(here, &stamp, reply["lost"] == true);
         }
+        if let Ok(drops) = serde_json::from_value::<Vec<_>>(reply["drops"].take()) {
+            if let Some([x, y]) = new_drop(&drops, [pose[0], pose[1]], &mut self.told_drops) {
+                log_warn!(
+                    &node.log,
+                    "no floor at {x:.1}, {y:.1}, where the map has some: keeps off it"
+                );
+            }
+        }
         self.publish_people(&reply["tracks"], &stamp);
         if node.p.foresee {
             let at = reply["tracks"].as_array().into_iter().flatten();
@@ -324,7 +350,8 @@ impl Thinking {
                 st.last_plan_error = error;
             }
         }
-        if want_plan {
+        // Asked for, or as it has seen a hole in its way.
+        if reply.get("plan").is_some() {
             self.last_plan = t;
             let plan = Arc::new(points(&reply["plan"]));
             let facing = serde_json::from_value(reply["facing"].take()).unwrap_or_default();
@@ -443,4 +470,19 @@ pub fn publish_path(node: &Node, plan: &[Point], stamp: &Time) {
         header: header.clone(),
     };
     let _ = lock(&node.publish.plan).publish(&msg);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hole_is_told_of_once_when_near() {
+        let (hole, mut told) = ([[5.0, 1.0], [5.1, 1.0]], Vec::new());
+        assert_eq!(new_drop(&hole, [0.0, 1.0], &mut told), None);
+        assert_eq!(new_drop(&hole, [3.0, 1.0], &mut told), Some([5.0, 1.0]));
+        assert_eq!(new_drop(&hole, [6.0, 1.0], &mut told), None);
+        let other = [[5.0, 1.0], [5.0, 3.0]];
+        assert_eq!(new_drop(&other, [4.0, 2.5], &mut told), Some([5.0, 3.0]));
+    }
 }
