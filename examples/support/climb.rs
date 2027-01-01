@@ -64,6 +64,10 @@ const NOD_S: f64 = 1.2;
 const NOD_ON_M: f64 = 0.3;
 /// It does not nod for floor it would see flatter than this (rad).
 const GRAZES: f64 = -0.2;
+/// So much of its way it has to have not looked at (m: a smaller hole it could
+/// not tell), and it stands to look when that begins so near (m).
+const GAP_M: f64 = 0.15;
+const STAND_M: f64 = 0.7;
 /// The lowest beams ahead are those this near its heading (the cosine).
 const LOW_COS: f64 = 0.87;
 /// The planner's cells (m).
@@ -699,29 +703,37 @@ impl Climb {
         }
     }
 
-    /// Whether to stand at `here` nose down, before it walks on along `way`:
-    /// there is floor to step on it has not seen, and so it would.
-    fn nods(&mut self, way: &TimedTerrainPath, here: DVec2, t: f64) -> bool {
+    /// Whether to put its nose down at `here`, as it walks on along `way`: there
+    /// is floor to step on that it has not looked at, and so it would. And
+    /// whether to stand for it: it is about to step there.
+    fn nods(&mut self, way: &TimedTerrainPath, here: DVec2, t: f64) -> (bool, bool) {
         let low = self.low - self.nods + 0.03;
-        let unseen = (1..=30)
+        let ahead: Vec<DVec2> = (1..=30)
             .filter_map(|k| way.position_at((t + 0.1 * f64::from(k)).min(way.end_t_s())))
-            .any(|p| {
-                let (q, far) = (p.truncate(), p.truncate().distance(here));
-                let d = self.walk(q) - self.eye.z;
-                (NOD_M.0..NOD_M.1).contains(&far)
-                    && !self.drops.plain(q)
-                    && (low..GRAZES).contains(&d.atan2(q.distance(self.eye.truncate())))
-            });
+            .map(|p| p.truncate())
+            .filter(|q| (NOD_M.0..NOD_M.1).contains(&q.distance(here)))
+            .collect();
+        let unseen = |q: &DVec2| {
+            let d = self.walk(*q) - self.eye.z;
+            let down = d.atan2(q.distance(self.eye.truncate()));
+            !self.drops.plain(*q) && (low..GRAZES).contains(&down)
+        };
+        // A stretch of it: no hole as small as the gaps between beams.
+        let mut from: Option<DVec2> = None;
+        let gap = ahead.iter().find_map(|q| {
+            from = unseen(q).then(|| from.unwrap_or(*q));
+            from.filter(|a| a.distance(*q) > GAP_M)
+        });
         let on = match self.nodding {
-            Some(since) => unseen && t - since < NOD_S,
-            None => unseen && here.distance(self.nodded.0) > NOD_ON_M,
+            Some(since) => gap.is_some() && t - since < NOD_S,
+            None => gap.is_some() && here.distance(self.nodded.0) > NOD_ON_M,
         };
         if on {
             self.nodding.get_or_insert(t);
         } else if self.nodding.take().is_some() {
             self.nodded = (here, t);
         }
-        on
+        (on, on && gap.is_some_and(|q| q.distance(here) < STAND_M))
     }
 
     /// Into `reply`, the way from `from` to `to` among `forecast` from `t` on,
@@ -783,12 +795,12 @@ impl Climb {
         let mut people = problem.forecast.agents.iter().filter_map(first);
         let alone = people.all(|p| p.truncate().distance(from) > ALONE_M);
         let name = if whole { "path" } else { "plan" };
-        let nod = match &found {
+        let (nod, stand) = match &found {
             Ok(way) if !whole && self.nods > 0.0 => self.nods(way, from, t),
-            _ => false,
+            _ => (false, false),
         };
         // It stands for it, but where someone would walk into it meanwhile.
-        let stand = nod && {
+        let stand = stand && {
             let at = from.extend(self.walk(from));
             let mut soon = (0..=5).map(|k| t + 0.3 * f64::from(k));
             soon.all(|s| {
@@ -796,9 +808,6 @@ impl Climb {
                 risk < problem.risk_threshold
             })
         };
-        if !nod && !whole && self.nodding.take().is_some() {
-            self.nodded = (from, t);
-        }
         if !whole && self.nods > 0.0 {
             reply["nod"] = serde_json::json!(if nod { self.nods } else { 0.0 });
         }
