@@ -1553,8 +1553,8 @@ map it made there itself, one drive each, 33 starts a row
 not there when the map was made: where the lidar sees under the floor of
 `heights.txt`, the robot keeps off, goes round if it can and stops if it
 cannot, and the node warns `no floor at X, Y`. In simulation, a hole of 0.6 to
-1.6 m a side somewhere on the way in each climb, on starts that had no part in
-making it ([every run](results/stairs_mid360_ros2.txt),
+1.6 m a side somewhere on the way in each climb, on starts that, but for one,
+had no part in making it ([every run](results/stairs_mid360_ros2.txt),
 [video](https://rsasaki0109.github.io/robot-navigation/hole.mp4)):
 
 | | before: fell in | keeps off: fell in | with `--nod`: fell in | got there | touched someone |
@@ -1579,6 +1579,8 @@ making it ([every run](results/stairs_mid360_ros2.txt),
   from floor. Smaller ones were not tried.
 - **Without a hole** it warned of one that was not there in 1 of 132 climbs,
   and got there all the same; without `--nod` in none.
+- One start, 134 in the house, did have a part in making `--nod`: without
+  that start, it fell in on 1 of 262, and on 8 without `--nod`.
 - These numbers replace earlier ones (9 of 264 fell in), in which the
   simulated people stood still for about half of the starts.
 - It keeps a hole in mind until it sees floor there. Once it is filled in, and
