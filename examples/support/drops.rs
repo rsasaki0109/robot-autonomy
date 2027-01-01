@@ -156,13 +156,12 @@ impl Drops {
         let [nx, ny] = self.size;
         let [j, i] = self.cell(p);
         for (j, i) in (j - n..=j + n).flat_map(|j| (i - n..=i + n).map(move |i| (j, i))) {
-            if i >= 0 && j >= 0 && i < nx as i64 && j < ny as i64 {
-                if self.middle([j, i]).distance(p) <= r {
-                    let k = j as usize * nx + i as usize;
-                    self.known[k] = self.known[k].min(t);
-                    if plain {
-                        self.plain[k] = self.plain[k].min(t);
-                    }
+            let on = i >= 0 && j >= 0 && i < nx as i64 && j < ny as i64;
+            if on && self.middle([j, i]).distance(p) <= r {
+                let k = j as usize * nx + i as usize;
+                self.known[k] = self.known[k].min(t);
+                if plain {
+                    self.plain[k] = self.plain[k].min(t);
                 }
             }
         }
