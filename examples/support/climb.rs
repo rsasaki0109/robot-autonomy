@@ -55,6 +55,9 @@ const AHEAD_M: f64 = 0.6;
 const ALONE_M: f64 = 3.0;
 /// It looks at once for another way if it would come to a drop so soon (s).
 const CUT_S: f64 = 3.0;
+/// So much further from a drop it stays where there is room for it (m): as it
+/// turns back for someone it goes on a little past its plan.
+const ROOM_M: f64 = 0.15;
 /// What stands higher than this over the ground beside it is a wall (m).
 const WALL_M: f64 = 1.2;
 /// It nods to see floor on its way so near and so far (m), no longer than this
@@ -173,8 +176,12 @@ pub(crate) struct Climb {
     walked: HeightField,
     /// The same for the robot's middle, [`NOT_THERE_M`] where it cannot be.
     field: Arc<HeightField>,
-    /// That without what the drops leave no room for, and how many there were.
+    /// That without what the drops leave no room for, and with [`ROOM_M`] more
+    /// round them; the one of them it plans on, and how many drops there were.
+    tight: Arc<HeightField>,
+    wide: Arc<HeightField>,
     open: Arc<HeightField>,
+    close: bool,
     drops: Drops,
     gone: Vec<DVec2>,
     looked: bool,
@@ -232,7 +239,10 @@ impl Climb {
             astray: Astray::default(),
             walked: tops.clone(),
             field: Arc::new(tops.clone()),
+            tight: Arc::new(tops.clone()),
+            wide: Arc::new(tops.clone()),
             open: Arc::new(tops),
+            close: false,
             drops: Drops::new((DVec2::ZERO, 1.0, [0, 0]), &[], |_| false),
             gone: Vec::new(),
             looked: false,
@@ -276,6 +286,8 @@ impl Climb {
         );
         climb.walked = walked.map_err(|e| e.to_string())?;
         climb.field = Arc::new(field.map_err(|e| e.to_string())?);
+        climb.tight = climb.field.clone();
+        climb.wide = climb.field.clone();
         climb.open = climb.field.clone();
         let may = |p: DVec2| {
             let mut round = (0..9).map(|k| DVec2::new(f64::from(k % 3), f64::from(k / 3)));
@@ -469,6 +481,73 @@ impl Climb {
         self.radius + 0.5 * self.res
     }
 
+    /// Where it can be, `clear` (m) of the places with no floor.
+    fn without(&self, gone: &[DVec2], clear: f64) -> Arc<HeightField> {
+        let (nx, ny) = self.field.dims();
+        let mut open: Vec<f64> = (0..nx * ny)
+            .map(|k| self.field.node_height(k % nx, k / nx))
+            .collect();
+        let n = (clear / CELL_M).ceil() as i64;
+        for g in gone {
+            let c = ((*g - self.field.origin_m()) / CELL_M).round();
+            for (j, i) in (-n..=n).flat_map(|j| (-n..=n).map(move |i| (j, i))) {
+                let (i, j) = (c.x as i64 + i, c.y as i64 + j);
+                if i < 0 || j < 0 || i >= nx as i64 || j >= ny as i64 {
+                    continue;
+                }
+                let (i, j) = (i as usize, j as usize);
+                if self.field.node_position(i, j).distance(*g) < clear {
+                    open[j * nx + i] = NOT_THERE_M;
+                }
+            }
+        }
+        let of = |p| {
+            self.field
+                .nearest_node(p)
+                .map_or(NOT_THERE_M, |(i, j)| open[j * nx + i])
+        };
+        let open = HeightField::from_fn(self.field.origin_m(), CELL_M, nx, ny, of);
+        open.map_or_else(|_| self.field.clone(), Arc::new)
+    }
+
+    /// Whether a way leads from `from` to `to` on `on`: squares between nodes it
+    /// can stand on at all four corners, side by side. The planner takes no less.
+    fn leads(on: &HeightField, from: DVec2, to: DVec2) -> bool {
+        let (nx, ny) = on.dims();
+        let (Some(from), Some(to)) = (on.nearest_node(from), on.nearest_node(to)) else {
+            return false;
+        };
+        let free = |i: usize, j: usize| on.node_height(i, j) < NOT_THERE_M;
+        let square = |(i, j): (usize, usize)| {
+            i + 1 < nx
+                && j + 1 < ny
+                && free(i, j)
+                && free(i + 1, j)
+                && free(i, j + 1)
+                && free(i + 1, j + 1)
+        };
+        // Those with the node at a corner.
+        let round = |(i, j): (usize, usize)| {
+            let (left, down) = (i.wrapping_sub(1), j.wrapping_sub(1));
+            [(i, j), (left, j), (i, down), (left, down)]
+        };
+        let ends = round(to);
+        let mut been = vec![false; nx * ny];
+        let mut todo: Vec<(usize, usize)> = round(from).into();
+        while let Some((i, j)) = todo.pop() {
+            if i >= nx || j >= ny || been[j * nx + i] || !square((i, j)) {
+                continue;
+            }
+            if ends.contains(&(i, j)) {
+                return true;
+            }
+            been[j * nx + i] = true;
+            let (left, down) = (i.wrapping_sub(1), j.wrapping_sub(1));
+            todo.extend([(left, j), (i + 1, j), (i, down), (i, j + 1)]);
+        }
+        false
+    }
+
     /// Told where it is, a frame's `points` at `t`: looks for the floor. The
     /// places where there is none, of those the map has one at.
     pub(crate) fn look(&mut self, v: &serde_json::Value, (o, yaw): Stand, t: f64) -> &[DVec2] {
@@ -494,32 +573,9 @@ impl Climb {
         }
         let gone: Vec<DVec2> = self.drops.cells(o.truncate());
         if gone != self.gone {
-            let (nx, ny) = self.field.dims();
-            let clear = self.clear();
-            let mut open: Vec<f64> = (0..nx * ny)
-                .map(|k| self.field.node_height(k % nx, k / nx))
-                .collect();
-            let n = (clear / CELL_M).ceil() as i64;
-            for g in &gone {
-                let c = ((*g - self.field.origin_m()) / CELL_M).round();
-                for (j, i) in (-n..=n).flat_map(|j| (-n..=n).map(move |i| (j, i))) {
-                    let (i, j) = (c.x as i64 + i, c.y as i64 + j);
-                    if i < 0 || j < 0 || i >= nx as i64 || j >= ny as i64 {
-                        continue;
-                    }
-                    let (i, j) = (i as usize, j as usize);
-                    if self.field.node_position(i, j).distance(*g) < clear {
-                        open[j * nx + i] = NOT_THERE_M;
-                    }
-                }
-            }
-            let of = |p| {
-                self.field
-                    .nearest_node(p)
-                    .map_or(NOT_THERE_M, |(i, j)| open[j * nx + i])
-            };
-            let open = HeightField::from_fn(self.field.origin_m(), CELL_M, nx, ny, of);
-            self.open = open.map_or_else(|_| self.field.clone(), Arc::new);
+            self.tight = self.without(&gone, self.clear());
+            self.wide = self.without(&gone, self.clear() + ROOM_M);
+            self.open = self.tight.clone();
             self.gone = gone;
             let on = self.last.points.iter().zip(&self.last.times_s);
             let mut on = on.filter(|(_, s)| **s > t && **s < t + CUT_S);
@@ -748,13 +804,22 @@ impl Climb {
         whole: bool,
     ) {
         let started = std::time::Instant::now();
-        let (from, to) = (self.near(from.truncate()), self.near(to.truncate()));
+        let ends = (from.truncate(), to.truncate());
+        self.open = self.wide.clone();
+        let mut near = (self.near(ends.0), self.near(ends.1));
+        // Once it goes close by, it does so till it is past.
+        self.close = self.close && !self.free(ends.0) || !Self::leads(&self.open, near.0, near.1);
+        if self.close {
+            self.open = self.tight.clone();
+            near = (self.near(ends.0), self.near(ends.1));
+        }
+        let forecast = Arc::new(self.standing(forecast));
         let mut problem = TimedTerrainProblem {
             field: self.open.clone(),
-            forecast: Arc::new(self.standing(forecast)),
-            start_m: from,
+            forecast: forecast.clone(),
+            start_m: near.0,
             start_t_s: t,
-            goal_m: to,
+            goal_m: near.1,
             vehicle: TerrainVehicle {
                 max_climb_rad: 35f64.to_radians(),
                 max_descent_rad: 35f64.to_radians(),
@@ -766,6 +831,17 @@ impl Climb {
             risk_threshold: 0.05,
             max_duration_s: 60.0,
         };
+        let mut new = search(&mut problem);
+        if new.is_err() && !self.close {
+            self.close = true;
+            self.open = self.tight.clone();
+            problem.field = self.open.clone();
+            problem.forecast = forecast;
+            problem.start_m = self.near(ends.0);
+            problem.goal_m = self.near(ends.1);
+            new = search(&mut problem);
+        }
+        let from = problem.start_m;
         let mut kept = TimedTerrainPath::default();
         let was = self.last.position_at(t).map(DVec3::truncate);
         if !whole && was.is_some_and(|q| q.distance(from) < 0.3) {
@@ -778,7 +854,6 @@ impl Climb {
                 }
             }
         }
-        let new = search(&mut problem);
         // Not over a drop it has seen since.
         let mut rest = kept.points.iter().skip(1);
         let holds = self.gone.is_empty() || rest.all(|p| self.free(p.truncate()));
