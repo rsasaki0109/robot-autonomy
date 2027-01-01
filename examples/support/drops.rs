@@ -22,6 +22,9 @@ const GOES_ON_M: f64 = 1.0;
 const NEAR_M: f64 = 1.3;
 /// Floor counts as seen this far round a point on it (m).
 const ROUND_M: f64 = 0.15;
+/// Floor is looked at from no flatter than this (the slope of the beam): one
+/// flatter may pass over a hole and end on its far side, little under the edge.
+const PLAIN: f64 = 0.2;
 /// So many beams more than points on the floor and it is not there; so many
 /// are kept in mind.
 const BEAMS: i32 = 3;
@@ -45,6 +48,8 @@ pub(crate) struct Drops {
     seen: BTreeMap<[i64; 2], Seen>,
     /// Where floor was seen, and when first.
     known: Vec<f64>,
+    /// The same, but for floor looked at from no flatter than [`PLAIN`].
+    plain: Vec<f64>,
     /// Since when what is seen is from where the robot may not be.
     astray: Option<f64>,
 }
@@ -81,6 +86,7 @@ impl Drops {
             floor: (0..nx * ny).map(floor).collect(),
             seen: BTreeMap::new(),
             known: vec![f64::INFINITY; nx * ny],
+            plain: vec![f64::INFINITY; nx * ny],
             astray: None,
         }
     }
@@ -107,7 +113,7 @@ impl Drops {
             let slack = UNDER_M + LEAN * far;
             let end = self.cell(p.truncate());
             if let Some(z) = self.floor(end).filter(|z| (p.z - z).abs() < slack) {
-                self.found(p.truncate(), ROUND_M, t);
+                self.found(p.truncate(), ROUND_M, t, eye.z - p.z > PLAIN * far);
                 let old = self.astray.map(|s| s - LATE_S);
                 if let Some(seen) = self.seen.get_mut(&end) {
                     // From where it may not be it says nothing of what it knew.
@@ -144,19 +150,19 @@ impl Drops {
         }
     }
 
-    /// There is floor within `r` of `p`, seen at `t`.
-    pub(crate) fn found(&mut self, p: DVec2, r: f64, t: f64) {
+    /// There is floor within `r` of `p`, seen at `t`, and `plain`ly or not.
+    pub(crate) fn found(&mut self, p: DVec2, r: f64, t: f64, plain: bool) {
         let n = (r / self.res).ceil() as i64;
         let [nx, ny] = self.size;
         let [j, i] = self.cell(p);
         for (j, i) in (j - n..=j + n).flat_map(|j| (i - n..=i + n).map(move |i| (j, i))) {
             if i >= 0 && j >= 0 && i < nx as i64 && j < ny as i64 {
-                let at = &mut self.known[j as usize * nx + i as usize];
-                if *at > t
-                    && (self.origin + (DVec2::new(i as f64, j as f64) + 0.5) * self.res).distance(p)
-                        <= r
-                {
-                    *at = t;
+                if self.middle([j, i]).distance(p) <= r {
+                    let k = j as usize * nx + i as usize;
+                    self.known[k] = self.known[k].min(t);
+                    if plain {
+                        self.plain[k] = self.plain[k].min(t);
+                    }
                 }
             }
         }
@@ -167,6 +173,13 @@ impl Drops {
         let c = self.cell(p);
         let [nx, _] = self.size;
         self.floor(c).is_none() || self.known[c[0] as usize * nx + c[1] as usize] < f64::INFINITY
+    }
+
+    /// The same, and looked at from no flatter than [`PLAIN`].
+    pub(crate) fn plain(&self, p: DVec2) -> bool {
+        let c = self.cell(p);
+        let [nx, _] = self.size;
+        self.floor(c).is_none() || self.plain[c[0] as usize * nx + c[1] as usize] < f64::INFINITY
     }
 
     /// Whether it should have seen floor in `c` by now, coming to `o`.
@@ -180,7 +193,8 @@ impl Drops {
         if lost != self.astray.is_some() {
             // What it saw from where it was not.
             let since = self.astray.unwrap_or(t) - LATE_S;
-            let late = self.known.iter_mut().filter(|at| **at >= since);
+            let both = self.known.iter_mut().chain(&mut self.plain);
+            let late = both.filter(|at| **at >= since);
             late.for_each(|at| *at = f64::INFINITY);
             if !lost {
                 // It took them for elsewhere, one place after another.
@@ -312,5 +326,16 @@ mod tests {
         let xs: Vec<f64> = d.cells(EYE.truncate()).iter().map(|c| c.x).collect();
         assert!(xs.iter().all(|x| (2.8..4.2).contains(x)), "{xs:?}");
         assert!(xs.len() >= known);
+    }
+
+    #[test]
+    fn floor_grazed_is_not_looked_at() {
+        let mut d = drops();
+        let low = DVec3::new(1.0, 1.0, 0.1);
+        d.see(low, &beams(), 0.0);
+        let p = DVec2::new(2.5, 1.0);
+        assert!(d.known(p) && !d.plain(p));
+        d.see(EYE, &beams(), 1.0);
+        assert!(d.plain(p));
     }
 }

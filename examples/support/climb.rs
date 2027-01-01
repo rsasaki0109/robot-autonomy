@@ -62,8 +62,8 @@ const WALL_M: f64 = 1.2;
 const NOD_M: (f64, f64) = (0.35, 1.3);
 const NOD_S: f64 = 1.2;
 const NOD_ON_M: f64 = 0.3;
-/// Floor seen flatter than this it does not see (rad).
-const GRAZES: f64 = -0.08;
+/// It does not nod for floor it would see flatter than this (rad).
+const GRAZES: f64 = -0.2;
 /// The lowest beams ahead are those this near its heading (the cosine).
 const LOW_COS: f64 = 0.87;
 /// The planner's cells (m).
@@ -473,7 +473,7 @@ impl Climb {
         let eye = from((here, yaw), self.lidar + DVec3::Z * body);
         // It stands there, and where it is first put it is not by a hole.
         let round = if self.looked { self.radius } else { FIRST_M };
-        self.drops.found(o.truncate(), round, t);
+        self.drops.found(o.truncate(), round, t, true);
         self.looked = true;
         self.drops.see(eye, &pts, t);
         self.eye = eye;
@@ -709,7 +709,7 @@ impl Climb {
                 let (q, far) = (p.truncate(), p.truncate().distance(here));
                 let d = self.walk(q) - self.eye.z;
                 (NOD_M.0..NOD_M.1).contains(&far)
-                    && !self.drops.known(q)
+                    && !self.drops.plain(q)
                     && (low..GRAZES).contains(&d.atan2(q.distance(self.eye.truncate())))
             });
         let on = match self.nodding {
@@ -784,17 +784,17 @@ impl Climb {
         let alone = people.all(|p| p.truncate().distance(from) > ALONE_M);
         let name = if whole { "path" } else { "plan" };
         let nod = match &found {
-            // Not where someone would walk into it meanwhile.
-            Ok(way) if !whole && self.nods > 0.0 => {
-                let at = from.extend(self.walk(from));
-                let mut soon = (0..=5).map(|k| t + 0.3 * f64::from(k));
-                let safe = soon.all(|s| {
-                    let risk = problem.forecast.collision_probability(at, self.radius, s);
-                    risk < problem.risk_threshold
-                });
-                safe && self.nods(way, from, t)
-            }
+            Ok(way) if !whole && self.nods > 0.0 => self.nods(way, from, t),
             _ => false,
+        };
+        // It stands for it, but where someone would walk into it meanwhile.
+        let stand = nod && {
+            let at = from.extend(self.walk(from));
+            let mut soon = (0..=5).map(|k| t + 0.3 * f64::from(k));
+            soon.all(|s| {
+                let risk = problem.forecast.collision_probability(at, self.radius, s);
+                risk < problem.risk_threshold
+            })
         };
         if !nod && !whole && self.nodding.take().is_some() {
             self.nodded = (from, t);
@@ -814,7 +814,7 @@ impl Climb {
                 let mut points: Vec<[f64; 3]> = Vec::new();
                 for k in 0..=steps {
                     let s = t + 0.1 * f64::from(k);
-                    if nod {
+                    if stand {
                         points.push([s, from.x, from.y]);
                     } else if let Some(q) = way.position_at(at.min(end)) {
                         points.push([s, q.x, q.y]);
