@@ -182,6 +182,10 @@ impl Drops {
             let since = self.astray.unwrap_or(t) - LATE_S;
             let late = self.known.iter_mut().filter(|at| **at >= since);
             late.for_each(|at| *at = f64::INFINITY);
+            if !lost {
+                // It took them for elsewhere, one place after another.
+                self.seen.retain(|_, seen| seen.first < since);
+            }
         }
         self.astray = lost.then(|| self.astray.unwrap_or(t));
     }
