@@ -11,7 +11,8 @@ anything that speaks `/cmd_vel`) can walk the Go2.
 - `body_pose` (geometry_msgs/Pose, its orientation alone) -> sport API
   `Euler` (id 1007), `{"x": roll, "y": pitch, "z": yaw}`: how the body is
   turned on its legs, as `brain_node` with `--nod` asks for. Sent when it
-  changes.
+  changes. Look the id up in your `unitree_api` before you use this: unlike
+  the rest here, it was not checked against Unitree's definitions.
 - `sportmodestate` (unitree_go/SportModeState: `position` and `velocity` in
   the odometry frame, yaw from `imu_state.rpy`, `yaw_speed`) -> `/odom`
   (nav_msgs/Odometry, twist in the body frame) and TF `odom` -> `base_link`.
@@ -63,13 +64,13 @@ def stop_request():
 
 
 def euler_request(q):
-    """Turns the body on its legs as the quaternion `q`, to 0.75 rad at most."""
+    """Turns the body on its legs as the quaternion `q`, as far as a Go2 can."""
     pitch = math.asin(clamp(2 * (q.w * q.y - q.z * q.x), 1.0))
     roll = math.atan2(2 * (q.w * q.x + q.y * q.z), 1 - 2 * (q.x * q.x + q.y * q.y))
     yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
     req = Request()
     req.header.identity.api_id = API_EULER
-    req.parameter = json.dumps({k: clamp(v, 0.75) for k, v in zip("xyz", (roll, pitch, yaw))})
+    req.parameter = json.dumps({"x": clamp(roll, 0.75), "y": clamp(pitch, 0.75), "z": clamp(yaw, 0.6)})
     return req
 
 
