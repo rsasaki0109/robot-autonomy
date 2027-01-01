@@ -1002,6 +1002,9 @@ before: a place found once, by looser numbers                   100        97   
 does not notice (the program of the section above)               33         0                3         -   3
 before, no leap                                                 100       100                4      18.2   0
 
+(1 January 2027: in the second row everyone stood still from start 147 on, and from 135 on for a part of the climb: the people were only worked
+out for 250 s. So its touches are too few. They are worked out for 600 s now; the first row is not touched by this.)
+
 "Before" once took the opposite corner of the room, which looks much alike, for its own, and said that it was at the goal. The numbers were set
 right after that on 793 places of seven recordings, so the first row's starts had a part in it; the second row's had none. The 14 that are not
 up there now stood and gave the goal up: 12 had not found their place in the 5 s, 2 had (starts 49 and 187). Without a leap it was never
