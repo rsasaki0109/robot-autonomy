@@ -2490,6 +2490,13 @@ Without a hole: got there before 129, now 126 of 132; touched someone 6 and 9. T
 
 CPU of the brain on the same 313 frames, twice each: before 4.1 and 4.0 s, now 3.4 and 4.1 s.
 
+Where "now" fell in: 6 of 9 on the floor at the head of the stairs, the hole's near edge 0.7 to 1.1 m from the top step (house 134 open; house 134,
+148, 149 and room 132, 151 shut); 3 on a level floor, the node having warned (office 142, 156 and house 148, open).
+Tried and left out: keeping 0.15 m further from a hole where there is a way so, and only after 1.5 s without one as near as now. Without ROS:
+  starts 99 to 131, four buildings:          now 2 (open) and 11 (shut) of 132, with it 1 and 10
+  starts 132 to 164, office and house, open: now 2 of 66, with it 1
+Of 10 falls of "now" run again, 8 never had a beam under the floor there before.
+
 now, open: start, there, fell in, times touched, nearest (m), s, hole (x0 y0 x1 y1, depth)
 office: there 28, fell in 2, touched 2, of 33
   132  there  -     0    0.312   28.4  19.3 5.1 20.4 6.6 1.61

@@ -1567,6 +1567,10 @@ making it ([every run](results/stairs_mid360_ros2.txt),
   than some 1.3 m ahead and none beside or behind it: a hole just behind a
   door or a corner may be seen too late. This is no cliff sensor; a robot
   that can fall needs one as well.
+- **Six of those nine were just over the head of the stairs**, 0.7 to 1.1 m
+  on. While it climbs, nose up, its lidar looks over the floor up there, and
+  once it is level that floor is nearer than it sees. Keeping 0.15 m further
+  from holes did not help (fell in 12 of 330, before 15), so it is left out.
 - **A hole shorter than some 0.3 to 0.45 m along its view it cannot tell**
   from floor. Smaller ones were not tried.
 - **Without a hole** it warned of none in 132 climbs, and costs as much as
