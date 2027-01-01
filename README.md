@@ -1554,7 +1554,8 @@ not there when the map was made: where the lidar sees under the floor of
 `heights.txt`, the robot keeps off, goes round if it can and stops if it
 cannot, and the node warns `no floor at X, Y`. In simulation, a hole of 0.6 to
 1.6 m a side somewhere on the way in each climb, on starts that had no part in
-making it ([every run](results/stairs_mid360_ros2.txt)):
+making it ([every run](results/stairs_mid360_ros2.txt),
+[video](https://rsasaki0109.github.io/robot-navigation/hole.mp4)):
 
 | | before: fell in | now: fell in | now: got there | touched someone |
 |---|---:|---:|---:|---:|
