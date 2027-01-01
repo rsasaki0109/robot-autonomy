@@ -1557,25 +1557,30 @@ cannot, and the node warns `no floor at X, Y`. In simulation, a hole of 0.6 to
 making it ([every run](results/stairs_mid360_ros2.txt),
 [video](https://rsasaki0109.github.io/robot-navigation/hole.mp4)):
 
-| | before: fell in | now: fell in | now: got there | touched someone |
-|---|---:|---:|---:|---:|
-| a hole with a way round | 15 of 44 | 4 of 132 | 116 | 5 |
-| a trench from wall to wall | 40 of 44 | 5 of 132 | none can | 5 |
-| no hole | | | 127 of 132 | 1 |
+| | before: fell in | keeps off: fell in | with `--nod`: fell in | got there | touched someone |
+|---|---:|---:|---:|---:|---:|
+| a hole with a way round | 12 of 44 | 3 of 132 | **0 of 132** | 130 | 6 |
+| a trench from wall to wall | 40 of 44 | 7 of 132 | **1 of 132** | none can | 30 |
+| no hole | | | | 130 of 132 | 7 |
 
-- **It still fell in 9 of 264.** The Mid-360 on its back sees no floor nearer
-  than some 1.3 m ahead and none beside or behind it: a hole just behind a
-  door or a corner may be seen too late. This is no cliff sensor; a robot
-  that can fall needs one as well.
-- **Six of those nine were just over the head of the stairs**, 0.7 to 1.1 m
-  on. While it climbs, nose up, its lidar looks over the floor up there, and
-  once it is level that floor is nearer than it sees. Keeping 0.15 m further
-  from holes did not help (fell in 12 of 330, before 15), so it is left out.
+- **It puts its nose down to look.** The Mid-360 on its back sees no floor
+  nearer than some 1.3 m ahead, and while it climbs, nose up, none of the floor
+  above: most falls were just over the head of the stairs. With `--nod 0.35`
+  in `brain_args` it stops where it would step on floor it has not seen, and
+  the node asks on `body_pose` (`geometry_msgs/Pose`) for a body 0.35 rad nose
+  down, for 1.2 s at most, unless someone is about to walk into it there.
+  That costs 0.6 s on the way without holes (median). Your robot has to do as
+  `body_pose` says; `go2_sport_bridge.py` hands it to a Go2, not tried on one.
+- **It can still fall in**: beside and behind it sees no floor at all. This is
+  no cliff sensor; a robot that can fall needs one as well.
+- **Before a trench it stands in people's way**: touched in 30 of 132, and in
+  28 without `--nod`, where it fell in on 7.
 - **A hole shorter than some 0.3 to 0.45 m along its view it cannot tell**
   from floor. Smaller ones were not tried.
-- **Without a hole** it warned of none in 132 climbs, and costs as much as
-  before. The 5 that did not get there stopped 0.5 to 0.7 m off the goal in
-  the hall, as it did before.
+- **Without a hole** it warned of one that was not there in 1 of 132 climbs,
+  and got there all the same; without `--nod` in none.
+- These numbers replace earlier ones (9 of 264 fell in), in which the
+  simulated people stood still for about half of the starts.
 - It keeps a hole in mind until it sees floor there. Once it is filled in, and
   the robot cannot look at it, start the node anew.
 
