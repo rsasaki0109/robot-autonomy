@@ -61,16 +61,20 @@ const ROOM_M: f64 = 0.15;
 /// What stands higher than this over the ground beside it is a wall (m).
 const WALL_M: f64 = 1.2;
 /// It nods to see floor on its way so near and so far (m), no longer than this
-/// (s), and again only so far on (m).
+/// (s), and again only so far on (m) or for floor so far round from there (rad).
 const NOD_M: (f64, f64) = (0.35, 1.3);
 const NOD_S: f64 = 1.2;
 const NOD_ON_M: f64 = 0.3;
+const NOD_ROUND: f64 = 0.5;
 /// It does not nod for floor it would see flatter than this (rad).
 const GRAZES: f64 = -0.2;
 /// So much of its way it has to have not looked at (m: a smaller hole it could
-/// not tell), and it stands to look when that begins so near (m).
+/// not tell), and it stands to look when that begins so near (m): at 1 m/s it
+/// goes on 0.5 m before its nose is down and it knows. Faced away, it goes no
+/// faster than this (m/s) instead: it turns as it goes.
 const GAP_M: f64 = 0.15;
-const STAND_M: f64 = 0.7;
+const STAND_M: f64 = 1.0;
+const TURN_MPS: f64 = 0.1;
 /// The lowest beams ahead are those this near its heading (the cosine).
 const LOW_COS: f64 = 0.87;
 /// The planner's cells (m).
@@ -191,7 +195,9 @@ pub(crate) struct Climb {
     /// when it does, and where and when it last did.
     pub(crate) nods: f64,
     nodding: Option<f64>,
-    nodded: (DVec2, f64),
+    /// Where it last did, for floor which way, and till when.
+    nodded: (DVec2, f64, f64),
+    faces: f64,
     /// Where its lidar is, and how low it sees ahead when it does not (rad).
     eye: DVec3,
     low: f64,
@@ -249,7 +255,8 @@ impl Climb {
             cut: false,
             nods: 0.0,
             nodding: None,
-            nodded: (DVec2::INFINITY, f64::NEG_INFINITY),
+            nodded: (DVec2::INFINITY, 0.0, f64::NEG_INFINITY),
+            faces: 0.0,
             eye: DVec3::ZERO,
             low: 0.0,
             radius,
@@ -560,7 +567,8 @@ impl Climb {
         self.looked = true;
         self.drops.see(eye, &pts, t);
         self.eye = eye;
-        if self.nods > 0.0 && self.nodding.is_none() && t > self.nodded.1 + 0.5 {
+        self.faces = yaw;
+        if self.nods > 0.0 && self.nodding.is_none() && t > self.nodded.2 + 0.5 {
             let on = DVec2::from_angle(yaw);
             let ahead = pts.iter().map(|p| *p - eye).filter_map(|d| {
                 let far = d.truncate().length();
@@ -760,9 +768,9 @@ impl Climb {
     }
 
     /// Whether to put its nose down at `here`, as it walks on along `way`: there
-    /// is floor to step on that it has not looked at, and so it would. And
-    /// whether to stand for it: it is about to step there.
-    fn nods(&mut self, way: &TimedTerrainPath, here: DVec2, t: f64) -> (bool, bool) {
+    /// is floor to step on that it has not looked at, and so it would. And how
+    /// fast it may go meanwhile (m/s).
+    fn nods(&mut self, way: &TimedTerrainPath, here: DVec2, t: f64) -> (bool, f64) {
         let low = self.low - self.nods + 0.03;
         let ahead: Vec<DVec2> = (1..=30)
             .filter_map(|k| way.position_at((t + 0.1 * f64::from(k)).min(way.end_t_s())))
@@ -780,16 +788,26 @@ impl Climb {
             from = unseen(q).then(|| from.unwrap_or(*q));
             from.filter(|a| a.distance(*q) > GAP_M)
         });
-        let on = match self.nodding {
-            Some(since) => gap.is_some() && t - since < NOD_S,
-            None => gap.is_some() && here.distance(self.nodded.0) > NOD_ON_M,
-        };
-        if on {
+        // How far round from where it faces, or faced, that is.
+        let round = |q: DVec2, from: f64| DVec2::from_angle(from).angle_to(q - here).abs();
+        let on = gap.filter(|q| match self.nodding {
+            Some(since) => t - since < NOD_S,
+            None => here.distance(self.nodded.0) > NOD_ON_M || round(*q, self.nodded.1) > NOD_ROUND,
+        });
+        if on.is_some() {
             self.nodding.get_or_insert(t);
         } else if self.nodding.take().is_some() {
-            self.nodded = (here, t);
+            self.nodded = (here, self.faces, t);
         }
-        (on, on && gap.is_some_and(|q| q.distance(here) < STAND_M))
+        // Nose up, as at the head of stairs, it may not see it nodding either.
+        let dark = |q: &DVec2| q.distance(here) < STAND_M && !self.drops.known(*q);
+        let most = match on.filter(|q| q.distance(here) < STAND_M) {
+            Some(q) if round(q, self.faces) > NOD_ROUND => TURN_MPS,
+            Some(_) => 0.0,
+            None if ahead.iter().any(dark) => UNSEEN_MPS,
+            None => f64::INFINITY,
+        };
+        (on.is_some(), most)
     }
 
     /// Into `reply`, the way from `from` to `to` among `forecast` from `t` on,
@@ -870,12 +888,12 @@ impl Climb {
         let mut people = problem.forecast.agents.iter().filter_map(first);
         let alone = people.all(|p| p.truncate().distance(from) > ALONE_M);
         let name = if whole { "path" } else { "plan" };
-        let (nod, stand) = match &found {
+        let (nod, most) = match &found {
             Ok(way) if !whole && self.nods > 0.0 => self.nods(way, from, t),
-            _ => (false, false),
+            _ => (false, f64::INFINITY),
         };
         // It stands for it, but where someone would walk into it meanwhile.
-        let stand = stand && {
+        let slow = most.is_finite() && {
             let at = from.extend(self.walk(from));
             let mut soon = (0..=5).map(|k| t + 0.3 * f64::from(k));
             soon.all(|s| {
@@ -898,12 +916,14 @@ impl Climb {
                 let mut points: Vec<[f64; 3]> = Vec::new();
                 for k in 0..=steps {
                     let s = t + 0.1 * f64::from(k);
-                    if stand {
-                        points.push([s, from.x, from.y]);
-                    } else if let Some(q) = way.position_at(at.min(end)) {
+                    if let Some(q) = way.position_at(at.min(end)) {
                         points.push([s, q.x, q.y]);
+                        let on = way.position_at((at + 0.1).min(end));
+                        let speed = on.map_or(0.0, |n| n.truncate().distance(q.truncate()) / 0.1);
                         at += 0.1
-                            * if whole || !alone {
+                            * if slow && speed > most {
+                                most / speed
+                            } else if whole || !alone {
                                 1.0
                             } else {
                                 self.pace(way, at)
