@@ -1549,6 +1549,31 @@ map it made there itself, one drive each, 33 starts a row
   and on one map of the house it found no way through the doors. Look the
   file over, and drive again.
 
+**Holes that are not on the map.** A cover left open, a stair head that was
+not there when the map was made: where the lidar sees under the floor of
+`heights.txt`, the robot keeps off, goes round if it can and stops if it
+cannot, and the node warns `no floor at X, Y`. In simulation, a hole of 0.6 to
+1.6 m a side somewhere on the way in each climb, on starts that had no part in
+making it ([every run](results/stairs_mid360_ros2.txt)):
+
+| | before: fell in | now: fell in | now: got there | touched someone |
+|---|---:|---:|---:|---:|
+| a hole with a way round | 15 of 44 | 4 of 132 | 116 | 5 |
+| a trench from wall to wall | 40 of 44 | 5 of 132 | none can | 5 |
+| no hole | | | 127 of 132 | 1 |
+
+- **It still fell in 9 of 264.** The Mid-360 on its back sees no floor nearer
+  than some 1.3 m ahead and none beside or behind it: a hole just behind a
+  door or a corner may be seen too late. This is no cliff sensor; a robot
+  that can fall needs one as well.
+- **A hole shorter than some 0.3 to 0.45 m along its view it cannot tell**
+  from floor. Smaller ones were not tried.
+- **Without a hole** it warned of none in 132 climbs, and costs as much as
+  before. The 5 that did not get there stopped 0.5 to 0.7 m off the goal in
+  the hall, as it did before.
+- It keeps a hole in mind until it sees floor there. Once it is filled in, and
+  the robot cannot look at it, start the node anew.
+
 The file is a grid in the map's frame: `# origin: X Y`, then, if you like,
 `# unseen: H` (cells of that height were never seen: a wall to plan round, but
 nothing to tell by whether it is lost), then `nx ny cell`, then `ny` rows of

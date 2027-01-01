@@ -58,6 +58,10 @@
 //!   no plan to its goal then, but looks for itself all over the map
 //!   (`support/lost.rs`), and plans to where it can tell (`support/seek.rs`);
 //!   `"may_be"` lists where it may be, `[x, y, heading]`, `"at"` first.
+//! - **Holes:** with `--ground` and `points`, `"drops": [[x, y]]` are the
+//!   places where the map has floor and the lidar sees under it
+//!   (`support/drops.rs`). It keeps off them till it sees floor there, and if
+//!   its plan went over one the reply has another `plan` without being asked.
 //! - **Flags:** `--radius M` (0.35), `--speed M/S` (1), `--response S`
 //!   (the body's velocity time constant), `--limits F,S,B,T` (forward,
 //!   sideways, backward m/s and turn rad/s from its heading; `1,0,0,1.5`
