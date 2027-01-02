@@ -75,6 +75,10 @@ const GRAZES: f64 = -0.2;
 const GAP_M: f64 = 0.15;
 const STAND_M: f64 = 1.0;
 const TURN_MPS: f64 = 0.1;
+/// It stands to look if nobody walks into it so soon (s). If someone would
+/// however it goes on, it steps so far aside, or twice as far (m).
+const NOBODY_S: f64 = 1.5;
+const ASIDE_M: f64 = 0.5;
 /// The lowest beams ahead are those this near its heading (the cosine).
 const LOW_COS: f64 = 0.87;
 /// The planner's cells (m).
@@ -810,6 +814,98 @@ impl Climb {
         (on.is_some(), most)
     }
 
+    /// `way` from `t` on, every 0.1 s: at up to `most` (m/s), and if `careful`
+    /// slowly onto floor it has not seen.
+    fn timed(
+        &self,
+        way: &TimedTerrainPath,
+        (t, steps): (f64, i32),
+        most: f64,
+        careful: bool,
+    ) -> Vec<[f64; 3]> {
+        let end = way.end_t_s();
+        let mut at = t;
+        let mut points: Vec<[f64; 3]> = Vec::new();
+        for k in 0..=steps {
+            if let Some(q) = way.position_at(at.min(end)) {
+                points.push([t + 0.1 * f64::from(k), q.x, q.y]);
+                let on = way.position_at((at + 0.1).min(end));
+                let speed = on.map_or(0.0, |n| n.truncate().distance(q.truncate()) / 0.1);
+                at += 0.1
+                    * if speed > most {
+                        most / speed
+                    } else if careful {
+                        self.pace(way, at)
+                    } else {
+                        1.0
+                    };
+            }
+        }
+        points
+    }
+
+    /// `way` at up to `most` (m/s), as there is floor on it that it has not
+    /// seen, if nobody walks into it so; else slowly, or standing; and if they
+    /// would all the same, out of their way at up to `speed`, over floor that it
+    /// has seen.
+    fn unhurt(
+        &self,
+        way: &TimedTerrainPath,
+        here: DVec2,
+        (t, speed, most): (f64, f64, f64),
+        problem: &TimedTerrainProblem,
+    ) -> Vec<[f64; 3]> {
+        let risk = |points: &[[f64; 3]], for_s: f64| {
+            let soon = points.iter().take_while(|p| p[0] < t + for_s + 0.05);
+            soon.map(|p| {
+                let at = DVec2::new(p[1], p[2]);
+                let at = at.extend(self.walk(at));
+                problem
+                    .forecast
+                    .collision_probability(at, self.radius, p[0])
+            })
+            .fold(0.0, f64::max)
+        };
+        let mut all: Vec<Vec<[f64; 3]>> = Vec::new();
+        for most in [most, UNSEEN_MPS, 0.0] {
+            let points = self.timed(way, (t, 30), most, false);
+            let for_s = if most < UNSEEN_MPS { NOBODY_S } else { 3.0 };
+            if risk(&points, for_s) < problem.risk_threshold {
+                return points;
+            }
+            all.push(points);
+        }
+        for k in 0..24 {
+            let to = DVec2::from_angle(f64::from(k % 12) * std::f64::consts::TAU / 12.0);
+            let far = ASIDE_M * f64::from(1 + k / 12);
+            let points: Vec<[f64; 3]> = (0..=30)
+                .map(|i| {
+                    let s = 0.1 * f64::from(i);
+                    let q = here + to * (speed * s).min(far);
+                    [t + s, q.x, q.y]
+                })
+                .collect();
+            let steps = 1 + (far / 0.1).ceil() as i32;
+            let on = |i: i32| here + to * (0.1 * f64::from(i)).min(far);
+            let stands = (1..=steps).all(|i| {
+                let (a, b) = (on(i - 1), on(i));
+                self.free(b)
+                    && self.drops.known(b)
+                    && (self.walk(b) - self.walk(a)).abs() <= STEEP * 0.1 + 0.02
+            });
+            if stands {
+                all.push(points);
+            }
+        }
+        let least = all
+            .iter()
+            .map(|p| risk(p, 3.0))
+            .fold(f64::INFINITY, f64::min);
+        // The first as good as any.
+        let good = all.iter().position(|p| risk(p, 3.0) <= least + 0.02);
+        all.swap_remove(good.unwrap_or(0))
+    }
+
     /// Into `reply`, the way from `from` to `to` among `forecast` from `t` on,
     /// at up to `speed`: as `plan`, 3 s of it every 0.1 s, holding to the last
     /// one unless a new one is better; or with `whole` all of it as `path`.
@@ -892,20 +988,6 @@ impl Climb {
             Ok(way) if !whole && self.nods > 0.0 => self.nods(way, from, t),
             _ => (false, f64::INFINITY),
         };
-        // It stands for it, but where someone would walk into it meanwhile: then
-        // it goes on, no faster than onto any floor it has not seen.
-        let most = if most < UNSEEN_MPS && {
-            let at = from.extend(self.walk(from));
-            let mut soon = (0..=5).map(|k| t + 0.3 * f64::from(k));
-            soon.any(|s| {
-                let risk = problem.forecast.collision_probability(at, self.radius, s);
-                risk >= problem.risk_threshold
-            })
-        } {
-            UNSEEN_MPS
-        } else {
-            most
-        };
         if !whole && self.nods > 0.0 {
             reply["nod"] = serde_json::json!(if nod { self.nods } else { 0.0 });
         }
@@ -917,24 +999,11 @@ impl Climb {
                 } else {
                     30.0
                 } as i32;
-                let mut at = t;
-                let mut points: Vec<[f64; 3]> = Vec::new();
-                for k in 0..=steps {
-                    let s = t + 0.1 * f64::from(k);
-                    if let Some(q) = way.position_at(at.min(end)) {
-                        points.push([s, q.x, q.y]);
-                        let on = way.position_at((at + 0.1).min(end));
-                        let speed = on.map_or(0.0, |n| n.truncate().distance(q.truncate()) / 0.1);
-                        at += 0.1
-                            * if speed > most {
-                                most / speed
-                            } else if whole || !alone {
-                                1.0
-                            } else {
-                                self.pace(way, at)
-                            };
-                    }
-                }
+                let points = if most.is_finite() {
+                    self.unhurt(way, from, (t, speed, most), &problem)
+                } else {
+                    self.timed(way, (t, steps), most, !whole && alone)
+                };
                 if !whole {
                     let risk = |p: &[f64; 3]| {
                         let at = DVec2::new(p[1], p[2]);
