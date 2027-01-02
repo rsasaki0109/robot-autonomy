@@ -1553,36 +1553,37 @@ map it made there itself, one drive each, 33 starts a row
 not there when the map was made: where the lidar sees under the floor of
 `heights.txt`, the robot keeps off, goes round if it can and stops if it
 cannot, and the node warns `no floor at X, Y`. In simulation, a hole of 0.6 to
-1.6 m a side somewhere on the way in each climb, on starts that, but for one,
+1.6 m a side somewhere on the way in each climb, on starts that
 had no part in making it ([every run](results/stairs_mid360_ros2.txt),
 [video](https://rsasaki0109.github.io/robot-navigation/hole.mp4)):
 
-| | before: fell in | keeps off: fell in | with `--nod`: fell in | got there | touched someone |
+| | before: fell in | keeps off: fell in | with `--nod`: fell in | got there | touched someone, without and with `--nod` |
 |---|---:|---:|---:|---:|---:|
-| a hole with a way round | 12 of 44 | 3 of 132 | **0 of 132** | 130 | 6 |
-| a trench from wall to wall | 40 of 44 | 7 of 132 | **1 of 132** | none can | 30 |
-| no hole | | | | 130 of 132 | 7 |
+| a hole with a way round | 12 of 44 | 7 of 100 | **0 of 100** | 99 | 3 and 11 |
+| a trench from wall to wall | 40 of 44 | 6 of 100 | **0 of 100** | none can | 20 and 30 |
+| no hole | | | | 99 of 100 | 3 and 12 |
 
 - **It puts its nose down to look.** The Mid-360 on its back sees no floor
   nearer than some 1.3 m ahead, and while it climbs, nose up, none of the floor
   above: most falls were just over the head of the stairs. With `--nod 0.35`
   in `brain_args` it stops where it would step on floor it has not seen, and
   the node asks on `body_pose` (`geometry_msgs/Pose`) for a body 0.35 rad nose
-  down, for 1.2 s at most, unless someone is about to walk into it there.
-  That costs 0.6 s on the way without holes (median). Your robot has to do as
-  `body_pose` says; `go2_sport_bridge.py` hands it to a Go2, not tried on one.
-- **It can still fall in**: beside and behind it sees no floor at all. This is
+  down, for 1.2 s at most; if someone is about to walk into it there, it goes
+  on slowly instead. Your robot has to do as `body_pose` says;
+  `go2_sport_bridge.py` hands it to a Go2, not tried on one.
+- **The price of looking: it touches more people**, also where there is no
+  hole (12 of 100 climbs, 3 without `--nod`), and takes 1.3 s longer there
+  (median). It is off unless you ask for it.
+- **It can still fall in**: none in these 200 is not never. An earlier version
+  fell in on 4 of 132 starts new to it, and this one on 1 of 132 in a faster
+  simulation without ROS. Beside and behind it sees no floor at all. This is
   no cliff sensor; a robot that can fall needs one as well.
-- **Before a trench it stands in people's way**: touched in 30 of 132, and in
-  28 without `--nod`, where it fell in on 7.
 - **A hole shorter than some 0.3 to 0.45 m along its view it cannot tell**
   from floor. Smaller ones were not tried.
-- **Without a hole** it warned of one that was not there in 1 of 132 climbs,
+- **Without a hole** it warned of one that was not there in 1 of 100 climbs,
   and got there all the same; without `--nod` in none.
-- One start, 134 in the house, did have a part in making `--nod`: without
-  that start, it fell in on 1 of 262, and on 8 without `--nod`.
-- These numbers replace earlier ones (9 of 264 fell in), in which the
-  simulated people stood still for about half of the starts.
+- These numbers replace those of earlier versions; the results file keeps
+  their totals. The version was fixed before these starts were run.
 - It keeps a hole in mind until it sees floor there. Once it is filled in, and
   the robot cannot look at it, start the node anew.
 
