@@ -148,7 +148,7 @@ def people_at(people=WORLD.people):
     s, way, wait, out = [p[3] for p in people], [1] * n, [0.0] * n, []
     while True:
         out.append([(a[0] + (b[0] - a[0]) * s[i], a[1] + (b[1] - a[1]) * s[i]) for i, (a, b, _, _) in enumerate(people)])
-        if len(out) > 30 * 600:  # as far as start 290 and what follows it
+        if len(out) > 30 * 900:  # as far as start 400 and what follows it
             return out
         for i, (a, b, v, _) in enumerate(people):
             if wait[i] > 0:
