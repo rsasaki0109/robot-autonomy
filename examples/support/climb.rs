@@ -77,6 +77,17 @@ const STAND_M: f64 = 1.0;
 const TURN_MPS: f64 = 0.1;
 /// It goes slowly for that if nobody walks into it so soon (s).
 const SLOWED_S: f64 = 2.0;
+/// With no way to go on it goes up to so far out of people's way (m), if they
+/// would walk into it so soon (s).
+const ASIDE_M: f64 = 2.4;
+const ASIDE_S: f64 = 4.0;
+/// What that costs besides the risk: a metre, and a step close by a drop.
+const STEP_COST: f64 = 0.02;
+const EDGE_COST: f64 = 0.05;
+/// So much more a step costs for each that it comes later.
+const LATER_COST: f64 = 0.2;
+/// So near its goal it is there (m), as the ROS 2 node has it.
+const THERE_M: f64 = 0.25;
 /// The lowest beams ahead are those this near its heading (the cosine).
 const LOW_COS: f64 = 0.87;
 /// The planner's cells (m).
@@ -879,6 +890,108 @@ impl Climb {
         best.1
     }
 
+    /// Whether a drop leaves no room at `goal`, where there was some.
+    fn taken(&self, goal: DVec2) -> bool {
+        let off = |on: &HeightField| {
+            let (nx, ny) = on.dims();
+            (0..nx * ny)
+                .filter(|k| on.node_height(k % nx, k / nx) < NOT_THERE_M)
+                .map(|k| on.node_position(k % nx, k / nx).distance(goal))
+                .fold(f64::INFINITY, f64::min)
+        };
+        !self.gone.is_empty() && off(&self.open) > off(&self.field).max(THERE_M)
+    }
+
+    /// With no way to go on, out of the way of whoever would walk into it where
+    /// it stands at `here`: of all it can do for [`ASIDE_S`], cell by cell over
+    /// floor that it has seen, what they least walk into. Empty if nobody would.
+    fn aside(
+        &self,
+        here: DVec2,
+        (t, speed): (f64, f64),
+        problem: &TimedTerrainProblem,
+    ) -> Vec<[f64; 3]> {
+        // A step is to one of the cells round it.
+        let step_s = CELL_M * std::f64::consts::SQRT_2 / speed.max(0.1);
+        let steps = (ASIDE_S / step_s).ceil() as usize;
+        let risk = |q: DVec2, k: usize| {
+            let at = q.extend(self.walk(q));
+            let when = t + step_s * k as f64;
+            let on = &problem.forecast;
+            on.collision_probability(at, self.radius, when)
+        };
+        if (0..=steps).all(|k| risk(here, k) < problem.risk_threshold) {
+            return Vec::new();
+        }
+        let n = (ASIDE_M / CELL_M) as i32;
+        let side = 2 * n + 1;
+        let place = |c: usize| {
+            let c = c as i32;
+            here + DVec2::new(f64::from(c % side - n), f64::from(c / side - n)) * CELL_M
+        };
+        let all = (side * side) as usize;
+        let start = all / 2;
+        // Where it may stand, and what that costs: near a drop something.
+        let stands: Vec<Option<f64>> = (0..all)
+            .map(|c| {
+                let q = place(c);
+                let on = self.free(q) && self.drops.known(q);
+                let roomy = self.wide.nearest_node(q);
+                let roomy = roomy.is_some_and(|(i, j)| self.wide.node_height(i, j) < NOT_THERE_M);
+                (c == start || on).then_some(if roomy { 0.0 } else { EDGE_COST })
+            })
+            .collect();
+        // To every cell, from which and at what cost, step by step.
+        let mut cost = vec![f64::INFINITY; all];
+        cost[start] = 0.0;
+        let mut came: Vec<Vec<usize>> = Vec::new();
+        for k in 1..=steps {
+            let mut next = vec![f64::INFINITY; all];
+            let mut from = vec![start; all];
+            for c in 0..all {
+                let Some(edge) = stands[c] else { continue };
+                let q = place(c);
+                let (x, y) = (c as i32 % side, c as i32 / side);
+                for (dx, dy) in (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (dx, dy))) {
+                    let (a, b) = (x + dx, y + dy);
+                    if !(0..side).contains(&a) || !(0..side).contains(&b) {
+                        continue;
+                    }
+                    let was = (b * side + a) as usize;
+                    let far = place(was).distance(q);
+                    let climbs = (self.walk(q) - self.walk(place(was))).abs();
+                    // The sooner the better: put off, it would be each time anew.
+                    let costs = cost[was] + STEP_COST * far * (1.0 + LATER_COST * k as f64);
+                    if costs < next[c] && climbs <= STEEP * far + 0.02 {
+                        (next[c], from[c]) = (costs, was);
+                    }
+                }
+                if next[c] < f64::INFINITY {
+                    next[c] += edge + risk(q, k);
+                }
+            }
+            cost = next;
+            came.push(from);
+        }
+        let mut c = (0..all)
+            .min_by(|a, b| cost[*a].total_cmp(&cost[*b]))
+            .unwrap_or(start);
+        let mut way = vec![place(c)];
+        for from in came.iter().rev() {
+            c = from[c];
+            way.push(place(c));
+        }
+        way.reverse();
+        (0..=(ASIDE_S / 0.1) as usize)
+            .map(|i| {
+                let s = 0.1 * i as f64;
+                let k = ((s / step_s) as usize).min(steps - 1);
+                let q = way[k].lerp(way[k + 1], (s / step_s - k as f64).min(1.0));
+                [t + s, q.x, q.y]
+            })
+            .collect()
+    }
+
     /// Into `reply`, the way from `from` to `to` among `forecast` from `t` on,
     /// at up to `speed`: as `plan`, 3 s of it every 0.1 s, holding to the last
     /// one unless a new one is better; or with `whole` all of it as `path`.
@@ -895,7 +1008,9 @@ impl Climb {
         self.open = self.wide.clone();
         let mut near = (self.near(ends.0), self.near(ends.1));
         // Once it goes close by, it does so till it is past.
-        self.close = self.close && !self.free(ends.0) || !Self::leads(&self.open, near.0, near.1);
+        self.close = self.close && !self.free(ends.0)
+            || !Self::leads(&self.open, near.0, near.1)
+            || self.taken(ends.1);
         if self.close {
             self.open = self.tight.clone();
             near = (self.near(ends.0), self.near(ends.1));
@@ -918,8 +1033,15 @@ impl Climb {
             risk_threshold: 0.05,
             max_duration_s: 60.0,
         };
-        let mut new = search(&mut problem);
-        if new.is_err() && !self.close {
+        // It does not go to stand beside where it was to go, as if it were there.
+        let taken = self.close && self.taken(ends.1);
+        let blocked = "the goal is blocked: no floor there, where the map has some";
+        let mut new = if taken {
+            Err(ForesightError::NoSolution(blocked.to_owned()))
+        } else {
+            search(&mut problem)
+        };
+        if new.is_err() && !self.close && !taken {
             self.close = true;
             self.open = self.tight.clone();
             problem.field = self.open.clone();
@@ -944,7 +1066,7 @@ impl Climb {
         // Not over a drop it has seen since.
         let mut rest = kept.points.iter().skip(1);
         let holds = self.gone.is_empty() || rest.all(|p| self.free(p.truncate()));
-        let found = if holds && kept_there(&kept, &problem) {
+        let found = if !taken && holds && kept_there(&kept, &problem) {
             let cost = |way| TerrainSpaceTimeAstar::cost_s(&problem, way, RISK_S);
             match new {
                 Ok(new) if cost(&new) + GAIN_S < cost(&kept) => Ok(new),
@@ -991,7 +1113,12 @@ impl Climb {
                 reply[name] = serde_json::json!(points);
             }
             Err(e) => {
-                reply[name] = serde_json::json!([]);
+                let aside = if whole {
+                    Vec::new()
+                } else {
+                    self.aside(from, (t, speed), &problem)
+                };
+                reply[name] = serde_json::json!(aside);
                 reply[format!("{name}_error")] = serde_json::json!(e.to_string());
             }
         }

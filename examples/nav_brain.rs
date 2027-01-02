@@ -39,7 +39,8 @@
 //! - **Out** (stdout), one line per scan: `{"tracks": [[x, y, vx, vy]],
 //!   (the confirmed and lost tracks the forecast is made of)
 //!   "plan": [[t, x, y]]}` (`plan` only when asked: 3 s of it every 0.1 s,
-//!   empty when there is none, with why in `plan_error`, and how long
+//!   empty when there is none (with `--ground`, 4 s out of the way of who
+//!   would walk into it there), with why in `plan_error`, and how long
 //!   the planner took in `plan_ms`, and `plan_risk`: the highest collision
 //!   probability along those 3 s on its own forecast; with a footprint,
 //!   `facing`: the heading the outline was checked at for each point, so
